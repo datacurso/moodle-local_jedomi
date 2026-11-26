@@ -81,7 +81,8 @@ class hook_callbacks {
         $configurl = (new \moodle_url('/local/jedomi/ajax/sidebar_config.php', [
             'sesskey' => sesskey(),
             'courseid' => (int) $PAGE->course->id,
-            'cmid' => !empty($PAGE->cm) ? (int) $PAGE->cm->id : 0,
+            // The property is read, not tested with empty(): moodle_page has no __isset, so empty() is always true.
+            'cmid' => $PAGE->cm ? (int) $PAGE->cm->id : 0,
             'pagetype' => (string) $PAGE->pagetype,
             'pagepath' => self::page_path(),
         ]))->out(false);
