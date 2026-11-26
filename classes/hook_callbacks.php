@@ -40,6 +40,12 @@ class hook_callbacks {
     private const EXCLUDED_PAGETYPES = ['mod-quiz-attempt', 'mod-quiz-summary'];
 
     /**
+     * @var string[] Embedded pages that do show the panel: the Jedomi 3D player is a full page whose tutor talks to
+     * the student through the chat of that same page.
+     */
+    private const EMBEDDED_PAGETYPES_WITH_PANEL = ['mod-jedomiar-player'];
+
+    /**
      * Inject the Jedomi sidebar before the footer is rendered.
      *
      * @param before_footer_html_generation $hook The hook instance.
@@ -56,11 +62,8 @@ class hook_callbacks {
             return;
         }
 
-        // Never during a quiz attempt nor in pop-up, embedded or secure windows.
-        if (
-            in_array($PAGE->pagelayout, self::EXCLUDED_LAYOUTS, true)
-                || in_array($PAGE->pagetype, self::EXCLUDED_PAGETYPES, true)
-        ) {
+        // Never during a quiz attempt nor in pop-up, embedded or secure windows, except the embedded pages that need it.
+        if (self::is_excluded_page($PAGE->pagelayout, $PAGE->pagetype)) {
             return;
         }
 
@@ -95,6 +98,23 @@ class hook_callbacks {
                 'config_load_retry' => get_string('config_load_retry', 'local_jedomi'),
             ],
         ]]);
+    }
+
+    /**
+     * Whether the panel is never shown on a page of this layout and type.
+     *
+     * @param string $layout Page layout.
+     * @param string $pagetype Page type.
+     * @return bool True when the panel must not be shown.
+     */
+    private static function is_excluded_page(string $layout, string $pagetype): bool {
+        if (in_array($pagetype, self::EXCLUDED_PAGETYPES, true)) {
+            return true;
+        }
+        if ($layout === 'embedded' && in_array($pagetype, self::EMBEDDED_PAGETYPES_WITH_PANEL, true)) {
+            return false;
+        }
+        return in_array($layout, self::EXCLUDED_LAYOUTS, true);
     }
 
     /**

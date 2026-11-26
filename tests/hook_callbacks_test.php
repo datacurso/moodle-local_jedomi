@@ -125,6 +125,26 @@ final class hook_callbacks_test extends \advanced_testcase {
     }
 
     /**
+     * The Jedomi 3D player is an embedded page that shows the panel, and only with its own page type and layout.
+     *
+     * @return void
+     */
+    public function test_panel_is_shown_in_the_jedomi_3d_player(): void {
+        [$course] = $this->student_in_course_with_quiz();
+        $url = new \moodle_url('/mod/jedomiar/player.php', ['id' => 1]);
+
+        $this->assertTrue($this->panel_injected($url, 'mod-jedomiar-player', 'embedded', $course));
+        $this->assertFalse(
+            $this->panel_injected($url, 'mod-jedomiar-player', 'popup', $course),
+            'The exception covers the embedded layout only'
+        );
+        $this->assertFalse(
+            $this->panel_injected($url, 'mod-jedomiar-parts3d', 'embedded', $course),
+            'Other embedded pages of the module keep the panel hidden'
+        );
+    }
+
+    /**
      * The panel of an activity page asks for its configuration with the activity of the page, and a course page with none.
      *
      * @return void
