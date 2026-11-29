@@ -34,6 +34,7 @@ use local_jedomi\form\general_settings_form;
 use local_jedomi\form\personalization_settings_form;
 use local_jedomi\form\privacy_settings_form;
 use local_jedomi\form\telegram_settings_form;
+use local_jedomi\form\whatsapp_settings_form;
 use local_jedomi\local\service\admin_settings_service;
 use local_jedomi\output\admin\agents_tab;
 use local_jedomi\output\admin\apis_tab;
@@ -173,7 +174,32 @@ switch ($tab) {
             $defaults['telegram_role_visible_' . $role['id']] = (int) !in_array($role['id'], $telegram['hidden_role_ids'], true);
         }
         $form->set_data($defaults);
-        $content = new integrations_tab($telegram, $form->render());
+
+        $whatsapp = admin_settings_service::get_whatsapp_settings();
+        $waform = new whatsapp_settings_form($pageurl, ['roles' => $roles, 'secretsset' => $whatsapp['secrets_set']]);
+        if ($waform->is_submitted() && optional_param('whatsapphealthcheck', '', PARAM_RAW) !== '') {
+            // The connection check uses the saved settings: nothing typed in the form is saved.
+            require_sesskey();
+            [$message, $type] = admin_settings_service::describe_whatsapp_health(
+                admin_settings_service::check_whatsapp_connection()
+            );
+            redirect($pageurl, $message, null, $type);
+        }
+        if ($wadata = $waform->get_data()) {
+            require_sesskey();
+            $settings = whatsapp_settings_form::settings($wadata);
+            $enabled = admin_settings_service::save_whatsapp_settings(
+                $settings,
+                whatsapp_settings_form::visible_role_ids($wadata, $roles)
+            );
+            if ($settings['enabled'] && !$enabled) {
+                $refused = get_string('whatsapp_enable_not_configured', 'local_jedomi');
+                redirect($pageurl, $refused, null, notification::NOTIFY_WARNING);
+            }
+            redirect($pageurl, $saved, null, notification::NOTIFY_SUCCESS);
+        }
+        $waform->set_data(admin_settings_service::whatsapp_form_defaults($whatsapp, $roles));
+        $content = new integrations_tab($telegram, $form->render(), $whatsapp, $waform->render());
         break;
 
     case 'apis':

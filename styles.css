@@ -2043,3 +2043,18 @@
         right: 16px;
     }
 }
+
+/* WhatsApp settings: keep long secrets (access tokens) inside the form column. */
+[data-passwordunmaskid^="id_whatsapp_"] input,
+[data-passwordunmaskid^="id_whatsapp_"] [data-passwordunmask="edit"] {
+    max-width: 30rem;
+}
+
+[data-passwordunmaskid^="id_whatsapp_"] [data-passwordunmask="displayvalue"] {
+    display: inline-block;
+    max-width: 26rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
+}

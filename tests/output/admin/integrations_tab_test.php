@@ -454,4 +454,111 @@ final class integrations_tab_test extends \advanced_testcase {
         $this->assertStringNotContainsString($warning, $this->render_with(['bot_token_unreadable' => false]));
         $this->assertStringNotContainsString($warning, $this->render_with([]));
     }
+
+    /**
+     * Render the tab with the WhatsApp card of the saved settings, overridden by the given values.
+     *
+     * @param array $overrides WhatsApp settings to override.
+     * @return string
+     */
+    private function render_whatsapp(array $overrides = []): string {
+        global $PAGE;
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
+        $whatsapp = $overrides + admin_settings_service::get_whatsapp_settings();
+        $tab = new integrations_tab($this->telegram_settings(), '', $whatsapp, '<form data-test="wa"></form>');
+        return $PAGE->get_renderer('local_jedomi')->render($tab);
+    }
+
+    /**
+     * The WhatsApp card shows its form, the read-only webhook URL to copy into Meta and the verify token instructions.
+     *
+     * @return void
+     */
+    public function test_whatsapp_card_shows_the_webhook_url_and_the_form(): void {
+        global $CFG;
+        $this->resetAfterTest();
+
+        $html = $this->render_whatsapp();
+
+        $this->assertStringContainsString('data-region="local_jedomi/admin/integrations/whatsapp"', $html);
+        $this->assertStringContainsString('data-test="wa"', $html);
+        $this->assertMatchesRegularExpression(
+            '~<input[^>]*readonly[^>]*value="' . preg_quote($CFG->wwwroot . '/local/jedomi/whatsapp_webhook.php', '~') . '"~',
+            $html
+        );
+        $this->assertStringContainsString(get_string('whatsapp_webhook_url_help', 'local_jedomi'), $html);
+        $this->assertStringContainsString(get_string('whatsapp_setup_guide', 'local_jedomi'), $html);
+        foreach (range(1, 9) as $step) {
+            $this->assertStringContainsString(get_string('whatsapp_step' . $step . '_title', 'local_jedomi'), $html);
+        }
+    }
+
+    /**
+     * The WhatsApp guide, as the Telegram one, has the administrator steps and, after them, the steps each student
+     * follows once: open the profile section, accept the consent to get the code, send JEDOMI and the code, chat with
+     * the commands and unlink.
+     *
+     * @return void
+     */
+    public function test_whatsapp_guide_has_admin_and_user_steps(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
+        $tab = new integrations_tab(
+            $this->telegram_settings(),
+            '',
+            admin_settings_service::get_whatsapp_settings(),
+            '<form data-test="wa"></form>'
+        );
+
+        $data = $tab->export_for_template($PAGE->get_renderer('local_jedomi'))['whatsapp'];
+        $full = $this->render_whatsapp();
+        $html = substr($full, (int) strpos($full, 'data-region="local_jedomi/admin/integrations/whatsapp"'));
+
+        $this->assertArrayNotHasKey('steps', $data);
+        $this->assertCount(9, $data['adminsteps']);
+        $this->assertCount(5, $data['usersteps']);
+        $this->assertSame(['U1', 'U2', 'U3', 'U4', 'U5'], array_column($data['usersteps'], 'number'));
+        $this->assertStringContainsString(get_string('whatsapp_link_title', 'local_jedomi'), $data['usersteps'][0]['desc']);
+        $this->assertStringContainsString('JEDOMI', $data['usersteps'][2]['desc']);
+        $this->assertStringContainsString(get_string('whatsapp_step_admin_title', 'local_jedomi'), $html);
+        $this->assertStringContainsString(get_string('whatsapp_step_user_title', 'local_jedomi'), $html);
+        $this->assertSame(5, substr_count($html, 'local_jedomi-admin-step-number-user'));
+        foreach (range(1, 5) as $step) {
+            $this->assertStringContainsString(get_string('whatsapp_stepU' . $step . '_title', 'local_jedomi'), $html);
+        }
+    }
+
+    /**
+     * The status of the WhatsApp card follows the settings: not configured, configured but off, or on.
+     *
+     * @return void
+     */
+    public function test_whatsapp_status_follows_the_settings(): void {
+        $this->resetAfterTest();
+
+        $this->assertStringContainsString(
+            get_string('whatsapp_status_not_configured', 'local_jedomi'),
+            $this->render_whatsapp(['is_configured' => false, 'enabled' => false])
+        );
+        $this->assertStringContainsString(
+            get_string('whatsapp_status_disabled', 'local_jedomi'),
+            $this->render_whatsapp(['is_configured' => true, 'enabled' => false])
+        );
+        $this->assertStringContainsString(
+            get_string('whatsapp_status_enabled', 'local_jedomi'),
+            $this->render_whatsapp(['is_configured' => true, 'enabled' => true])
+        );
+    }
+
+    /**
+     * Without WhatsApp settings the tab shows only the Telegram card, as before.
+     *
+     * @return void
+     */
+    public function test_without_whatsapp_settings_no_whatsapp_card_is_shown(): void {
+        $this->resetAfterTest();
+
+        $this->assertStringNotContainsString('local_jedomi/admin/integrations/whatsapp', $this->render_with([]));
+    }
 }

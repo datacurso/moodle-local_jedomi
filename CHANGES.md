@@ -1,5 +1,22 @@
 # Changes
 
+## Unreleased
+
+**Compatibility note:** This version is compatible only with **Moodle 4.5**.
+
+### Added
+
+- WhatsApp channel through the Meta WhatsApp Cloud API, with no intermediary: each institution connects its own Meta
+  app, WhatsApp Business Account and number
+- Students link their account from the profile with a one-time code and a consent text, choose chat and grade
+  notifications, and use `AYUDA`, `NUEVO`, `BAJA`/`STOP`, `ALTA`/`START` and `DESVINCULAR` on WhatsApp
+- Answers from the AI with the tools of students (courses, grades, assignments), voice notes, photos and documents
+- Grade notifications with the `grade_posted` template, the `reply_ready` template when the 24-hour window is closed,
+  delivery statuses, opt-out error codes and a monthly message limit per student
+- WhatsApp card in the Integrations tab: encrypted write-only credentials, webhook URL, connection check, templates,
+  limits, role access and a setup guide for the institution
+- Signed webhook (`X-Hub-Signature-256`) with inline or background processing and a rescue task
+
 ## 1.0.0 (2026-11-23)
 
 First public release of Jedomi, an AI assistant for Moodle 4.5 that works through the Datacurso AI provider

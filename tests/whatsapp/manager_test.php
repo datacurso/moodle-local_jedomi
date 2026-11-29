@@ -340,4 +340,40 @@ final class manager_test extends \advanced_testcase {
         }
         $this->assertSame('', manager::get_display_number());
     }
+
+    /**
+     * The contact of a person is saved trimmed, cleared when empty and refused above its length.
+     *
+     * @return void
+     */
+    public function test_escalation_contact_is_saved_cleared_and_limited(): void {
+        $this->resetAfterTest();
+
+        manager::set_escalation_contact('  soporte@inst.example  ');
+        $this->assertSame('soporte@inst.example', manager::get_escalation_contact());
+        manager::set_escalation_contact(str_repeat('x', manager::ESCALATION_CONTACT_LENGTH));
+        $this->assertSame(manager::ESCALATION_CONTACT_LENGTH, \core_text::strlen(manager::get_escalation_contact()));
+        manager::set_escalation_contact('');
+        $this->assertFalse(get_config('local_jedomi', 'whatsapp_escalation_contact'));
+
+        $this->expectException(\moodle_exception::class);
+        manager::set_escalation_contact(str_repeat('x', manager::ESCALATION_CONTACT_LENGTH + 1));
+    }
+
+    /**
+     * The validators shared with the settings form accept and refuse the same values as the setters.
+     *
+     * @return void
+     */
+    public function test_validators_shared_with_the_settings_form(): void {
+        $this->assertSame('573001234567', manager::normalise_display_number('+57 (300) 123-4567'));
+        $this->assertNull(manager::normalise_display_number('+57 300'));
+        $this->assertTrue(manager::is_valid_template_name('grade_posted'));
+        $this->assertFalse(manager::is_valid_template_name('Grade posted'));
+        $this->assertTrue(manager::is_valid_template_language('pt_BR'));
+        $this->assertFalse(manager::is_valid_template_language('pt-br'));
+        $this->assertSame([131050, 131049], manager::parse_opt_out_error_codes('131050, 131049 131050'));
+        $this->assertSame([], manager::parse_opt_out_error_codes('  '));
+        $this->assertNull(manager::parse_opt_out_error_codes('131050, x'));
+    }
 }

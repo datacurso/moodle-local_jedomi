@@ -315,11 +315,40 @@ class manager {
             unset_config(self::DISPLAY_NUMBER, self::COMPONENT);
             return;
         }
-        $digits = preg_replace('/^\+|[\s\-().]/', '', $number);
-        if (preg_match(self::DISPLAY_NUMBER_PATTERN, (string) $digits) !== 1) {
+        $digits = self::normalise_display_number($number);
+        if ($digits === null) {
             throw new \moodle_exception('config_value_invalid_msg', 'local_jedomi', '', self::DISPLAY_NUMBER);
         }
         set_config(self::DISPLAY_NUMBER, $digits, self::COMPONENT);
+    }
+
+    /**
+     * Digits of an E.164 number written with spaces, dashes, brackets, dots or a leading +.
+     *
+     * @param string $number Phone number.
+     * @return string|null The digits, or null when it is not an E.164 number.
+     */
+    public static function normalise_display_number(string $number): ?string {
+        $digits = (string) preg_replace('/^\+|[\s\-().]/', '', trim($number));
+        return preg_match(self::DISPLAY_NUMBER_PATTERN, $digits) === 1 ? $digits : null;
+    }
+
+    /**
+     * Save the contact of a person offered when a student needs one; empty clears it.
+     *
+     * @param string $contact One line of at most ESCALATION_CONTACT_LENGTH characters.
+     * @throws \moodle_exception config_value_invalid_msg when it is longer.
+     */
+    public static function set_escalation_contact(string $contact): void {
+        $contact = trim($contact);
+        if (\core_text::strlen($contact) > self::ESCALATION_CONTACT_LENGTH) {
+            throw new \moodle_exception('config_value_invalid_msg', 'local_jedomi', '', self::ESCALATION_CONTACT);
+        }
+        if ($contact === '') {
+            unset_config(self::ESCALATION_CONTACT, self::COMPONENT);
+            return;
+        }
+        set_config(self::ESCALATION_CONTACT, $contact, self::COMPONENT);
     }
 
     /**
@@ -347,10 +376,30 @@ class manager {
             unset_config($setting, self::COMPONENT);
             return;
         }
-        if (preg_match(self::TEMPLATE_NAME_PATTERN, $name) !== 1) {
+        if (!self::is_valid_template_name($name)) {
             throw new \moodle_exception('config_value_invalid_msg', 'local_jedomi', '', $setting);
         }
         set_config($setting, $name, self::COMPONENT);
+    }
+
+    /**
+     * Whether a value is a template name of Meta: lowercase letters, digits and underscores.
+     *
+     * @param string $name Name.
+     * @return bool
+     */
+    public static function is_valid_template_name(string $name): bool {
+        return preg_match(self::TEMPLATE_NAME_PATTERN, $name) === 1;
+    }
+
+    /**
+     * Whether a value is a template language code of Meta, such as es, es_MX or pt_BR.
+     *
+     * @param string $code Code.
+     * @return bool
+     */
+    public static function is_valid_template_language(string $code): bool {
+        return preg_match(self::LANGUAGE_PATTERN, $code) === 1;
     }
 
     /**
@@ -377,7 +426,7 @@ class manager {
             unset_config(self::TEMPLATE_LANGUAGE, self::COMPONENT);
             return;
         }
-        if (preg_match(self::LANGUAGE_PATTERN, $code) !== 1) {
+        if (!self::is_valid_template_language($code)) {
             throw new \moodle_exception('config_value_invalid_msg', 'local_jedomi', '', self::TEMPLATE_LANGUAGE);
         }
         set_config(self::TEMPLATE_LANGUAGE, $code, self::COMPONENT);
@@ -431,17 +480,31 @@ class manager {
      * @throws \moodle_exception config_value_invalid_msg when a code is not a number.
      */
     public static function set_opt_out_error_codes(string $codes): void {
-        $parts = preg_split('/[\s,]+/', trim($codes), -1, PREG_SPLIT_NO_EMPTY);
-        if ($parts === [] || $parts === false) {
+        $parsed = self::parse_opt_out_error_codes($codes);
+        if ($parsed === null) {
+            throw new \moodle_exception('config_value_invalid_msg', 'local_jedomi', '', self::OPT_OUT_ERROR_CODES);
+        }
+        if ($parsed === []) {
             unset_config(self::OPT_OUT_ERROR_CODES, self::COMPONENT);
             return;
         }
+        set_config(self::OPT_OUT_ERROR_CODES, implode(',', $parsed), self::COMPONENT);
+    }
+
+    /**
+     * Error codes written separated by commas or spaces, without repetitions.
+     *
+     * @param string $codes Error codes.
+     * @return int[]|null The codes (empty when none is written), or null when one is not a number.
+     */
+    public static function parse_opt_out_error_codes(string $codes): ?array {
+        $parts = preg_split('/[\s,]+/', trim($codes), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         foreach ($parts as $part) {
             if (preg_match('/^\d{1,10}$/D', $part) !== 1) {
-                throw new \moodle_exception('config_value_invalid_msg', 'local_jedomi', '', self::OPT_OUT_ERROR_CODES);
+                return null;
             }
         }
-        set_config(self::OPT_OUT_ERROR_CODES, implode(',', array_unique(array_map('intval', $parts))), self::COMPONENT);
+        return array_values(array_unique(array_map('intval', $parts)));
     }
 
     /**

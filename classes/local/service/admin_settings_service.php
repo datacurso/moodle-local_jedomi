@@ -19,6 +19,11 @@ namespace local_jedomi\local\service;
 use local_jedomi\local\personalization;
 use local_jedomi\telegram\api_client;
 use local_jedomi\telegram\manager;
+use local_jedomi\whatsapp\cloud_api_client;
+use local_jedomi\whatsapp\cloud_api_exception;
+use local_jedomi\whatsapp\manager as whatsapp_manager;
+use local_jedomi\whatsapp\templates as whatsapp_templates;
+use local_jedomi\whatsapp\whatsapp_channel;
 
 /**
  * Reads and saves the settings shown in the tabs of the Jedomi admin page.
@@ -355,6 +360,167 @@ class admin_settings_service {
         self::save_logged('telegram_hidden_roles', implode(',', self::hidden_role_ids($visibleroleids)));
         set_config('telegram_require_pin', (int) $requirepin, 'local_jedomi');
         \local_jedomi\event\settings_updated::create_for_tab('telegram')->trigger();
+    }
+
+    /**
+     * Settings and state of the WhatsApp channel. The access token, the App Secret and the verify token are never
+     * returned: only whether each one is saved.
+     *
+     * @return array{enabled: bool, is_configured: bool, webhook_url: string, phone_number_id: string, waba_id: string,
+     *     secrets_set: array<string, bool>, graph_api_version: string, processing_mode: string, display_number: string,
+     *     escalation_contact: string, template_grade_posted: string, template_reply_ready: string,
+     *     template_language: string, monthly_cap: int, optout_error_codes: string, rate_limit: int, cooldown: int,
+     *     max_turns: int, gateway_timeout: int, hidden_role_ids: int[]}
+     */
+    public static function get_whatsapp_settings(): array {
+        $channel = new whatsapp_channel();
+        $maxturns = get_config('local_jedomi', 'whatsapp_max_turns');
+        return [
+            'enabled' => whatsapp_manager::is_enabled(),
+            'is_configured' => whatsapp_manager::is_configured(),
+            'webhook_url' => (new \moodle_url('/local/jedomi/whatsapp_webhook.php'))->out(false),
+            'phone_number_id' => whatsapp_manager::get_phone_number_id(),
+            'waba_id' => whatsapp_manager::get_waba_id(),
+            'secrets_set' => [
+                'whatsapp_access_token' => whatsapp_manager::get_access_token() !== '',
+                'whatsapp_app_secret' => whatsapp_manager::get_app_secret() !== '',
+                'whatsapp_verify_token' => whatsapp_manager::get_verify_token() !== '',
+            ],
+            'graph_api_version' => whatsapp_manager::get_graph_api_version(),
+            'processing_mode' => whatsapp_manager::get_processing_mode(),
+            'display_number' => whatsapp_manager::get_display_number(),
+            'escalation_contact' => whatsapp_manager::get_escalation_contact(),
+            'template_grade_posted' => whatsapp_manager::get_template_name(whatsapp_templates::GRADE_POSTED),
+            'template_reply_ready' => whatsapp_manager::get_template_name(whatsapp_templates::REPLY_READY),
+            'template_language' => whatsapp_manager::get_template_language(),
+            'monthly_cap' => whatsapp_manager::get_monthly_cap(),
+            'optout_error_codes' => implode(', ', whatsapp_manager::get_opt_out_error_codes()),
+            'rate_limit' => $channel->rate_limiter()->limit(),
+            'cooldown' => $channel->rate_limiter()->cooldown_minutes(),
+            'max_turns' => ($maxturns === false || $maxturns === '') ? 10 : (int) $maxturns,
+            'gateway_timeout' => $channel->ai_timeout(),
+            'hidden_role_ids' => self::parse_ids((string) (get_config('local_jedomi', 'whatsapp_hidden_roles') ?: '')),
+        ];
+    }
+
+    /**
+     * Values of the WhatsApp form for the given settings, without any secret.
+     *
+     * @param array $settings Settings from get_whatsapp_settings().
+     * @param array $roles Roles the form is built with, from get_roles().
+     * @return array<string, mixed>
+     */
+    public static function whatsapp_form_defaults(array $settings, array $roles): array {
+        $defaults = ['whatsapp_enabled' => (int) $settings['enabled']];
+        $fields = [
+            'phone_number_id', 'waba_id', 'graph_api_version', 'processing_mode', 'display_number', 'escalation_contact',
+            'template_grade_posted', 'template_reply_ready', 'template_language', 'monthly_cap', 'optout_error_codes',
+            'rate_limit', 'cooldown', 'max_turns', 'gateway_timeout',
+        ];
+        foreach ($fields as $name) {
+            $defaults['whatsapp_' . $name] = $settings[$name];
+        }
+        foreach ($roles as $role) {
+            $defaults['whatsapp_role_visible_' . $role['id']] = (int) !in_array($role['id'], $settings['hidden_role_ids'], true);
+        }
+        return $defaults;
+    }
+
+    /**
+     * Save the settings of the WhatsApp channel and log the change (without the values).
+     *
+     * A secret left empty keeps the saved one. The channel is turned on only when every credential is saved, so a
+     * caller that skipped the form validation cannot turn on a channel that would fail every message.
+     *
+     * @param array $settings Settings from whatsapp_settings_form::settings().
+     * @param int[] $visibleroleids Roles that can use the channel; every other role is hidden.
+     * @return bool Whether the channel is on after saving.
+     * @throws \moodle_exception config_value_invalid_msg for a value the form would have rejected.
+     */
+    public static function save_whatsapp_settings(array $settings, array $visibleroleids): bool {
+        whatsapp_manager::set_phone_number_id((string) $settings['phone_number_id']);
+        whatsapp_manager::set_waba_id((string) $settings['waba_id']);
+        $secretsetters = ['access_token' => 'set_access_token', 'app_secret' => 'set_app_secret',
+            'verify_token' => 'set_verify_token'];
+        foreach ($secretsetters as $name => $setter) {
+            $secret = trim((string) ($settings[$name] ?? ''));
+            if ($secret !== '') {
+                whatsapp_manager::$setter($secret);
+            }
+        }
+        whatsapp_manager::set_graph_api_version((string) $settings['graph_api_version']);
+        whatsapp_manager::set_processing_mode((string) $settings['processing_mode']);
+        whatsapp_manager::set_display_number((string) $settings['display_number']);
+        whatsapp_manager::set_escalation_contact((string) $settings['escalation_contact']);
+        whatsapp_manager::set_template_name(whatsapp_templates::GRADE_POSTED, (string) $settings['template_grade_posted']);
+        whatsapp_manager::set_template_name(whatsapp_templates::REPLY_READY, (string) $settings['template_reply_ready']);
+        whatsapp_manager::set_template_language((string) $settings['template_language']);
+        whatsapp_manager::set_monthly_cap((int) $settings['monthly_cap']);
+        whatsapp_manager::set_opt_out_error_codes((string) $settings['optout_error_codes']);
+        set_config('whatsapp_rate_limit', (int) $settings['rate_limit'], 'local_jedomi');
+        set_config('whatsapp_cooldown', (int) $settings['cooldown'], 'local_jedomi');
+        set_config('whatsapp_max_turns', (int) $settings['max_turns'], 'local_jedomi');
+        set_config('whatsapp_gateway_timeout', (int) $settings['gateway_timeout'], 'local_jedomi');
+        self::save_logged('whatsapp_hidden_roles', implode(',', self::hidden_role_ids($visibleroleids)));
+        $enabled = !empty($settings['enabled']) && whatsapp_manager::is_configured();
+        self::save_logged('whatsapp_enabled', $enabled ? '1' : '0');
+        \local_jedomi\event\settings_updated::create_for_tab('whatsapp')->trigger();
+        return $enabled;
+    }
+
+    /**
+     * Check the saved WhatsApp settings with one read of the phone number in the Graph API. Only for site administrators.
+     *
+     * The result carries the HTTP status and the error code of Meta, never the text Meta answered, so it can be shown.
+     *
+     * @return array{status: string, name: string, httpcode: int, metacode: int} Status ok, not_configured or failed;
+     *     name is the verified name of the number when the check succeeded.
+     * @throws \required_capability_exception When the user cannot configure the site.
+     */
+    public static function check_whatsapp_connection(): array {
+        require_capability('moodle/site:config', \context_system::instance());
+        $result = ['status' => 'failed', 'name' => '', 'httpcode' => 0, 'metacode' => 0];
+        if (whatsapp_manager::get_phone_number_id() === '' || whatsapp_manager::get_access_token() === '') {
+            return array_merge($result, ['status' => 'not_configured']);
+        }
+        try {
+            $answer = cloud_api_client::instance()->health_check();
+        } catch (cloud_api_exception $e) {
+            return array_merge($result, ['httpcode' => $e->get_http_code(), 'metacode' => $e->get_meta_code()]);
+        } catch (\moodle_exception $e) {
+            // Network failures and invalid settings: the detail stays in the log of the client.
+            return $result;
+        }
+        return array_merge($result, ['status' => 'ok', 'name' => (string) ($answer['verified_name'] ?? '')]);
+    }
+
+    /**
+     * Message and notification type that report a result of check_whatsapp_connection(), safe to show as HTML.
+     *
+     * @param array $result Result of check_whatsapp_connection().
+     * @return array{0: string, 1: string} Message and one of the notification types.
+     */
+    public static function describe_whatsapp_health(array $result): array {
+        switch ($result['status']) {
+            case 'ok':
+                return [
+                    get_string('whatsapp_health_ok', 'local_jedomi', s((string) $result['name'])),
+                    \core\output\notification::NOTIFY_SUCCESS,
+                ];
+            case 'not_configured':
+                return [
+                    get_string('whatsapp_health_not_configured', 'local_jedomi'),
+                    \core\output\notification::NOTIFY_WARNING,
+                ];
+            default:
+                return [
+                    get_string('whatsapp_health_failed', 'local_jedomi', [
+                        'http' => (int) $result['httpcode'],
+                        'code' => (int) $result['metacode'],
+                    ]),
+                    \core\output\notification::NOTIFY_ERROR,
+                ];
+        }
     }
 
     /**

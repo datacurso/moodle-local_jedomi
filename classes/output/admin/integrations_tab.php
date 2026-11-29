@@ -17,7 +17,7 @@
 namespace local_jedomi\output\admin;
 
 /**
- * Integrations tab of the Jedomi settings: the Telegram bot card.
+ * Integrations tab of the Jedomi settings: the Telegram bot card and the WhatsApp card.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -27,15 +27,25 @@ class integrations_tab extends form_tab {
     /** @var array Telegram settings from admin_settings_service::get_telegram_settings(). */
     protected array $telegram;
 
+    /** @var array WhatsApp settings from admin_settings_service::get_whatsapp_settings(); empty hides the card. */
+    protected array $whatsapp;
+
+    /** @var string HTML of the WhatsApp settings form. */
+    protected string $whatsappformhtml;
+
     /**
-     * Store the Telegram settings and the rendered form.
+     * Store the settings and the rendered forms.
      *
      * @param array $telegram Telegram settings from admin_settings_service::get_telegram_settings().
      * @param string $formhtml HTML of the Telegram settings form.
+     * @param array $whatsapp WhatsApp settings from admin_settings_service::get_whatsapp_settings(); empty hides its card.
+     * @param string $whatsappformhtml HTML of the WhatsApp settings form.
      */
-    public function __construct(array $telegram, string $formhtml) {
+    public function __construct(array $telegram, string $formhtml, array $whatsapp = [], string $whatsappformhtml = '') {
         parent::__construct($formhtml);
         $this->telegram = $telegram;
+        $this->whatsapp = $whatsapp;
+        $this->whatsappformhtml = $whatsappformhtml;
     }
 
     /**
@@ -95,6 +105,49 @@ class integrations_tab extends form_tab {
             'showerroralert' => $tokenset && !empty($tg['webhook_error']),
             // The update could not register the webhook with its new secret: the bot is silent until the token is saved.
             'needsregistration' => !empty($tg['needs_registration']),
+            'adminsteps' => $adminsteps,
+            'usersteps' => $usersteps,
+            'haswhatsapp' => $this->whatsapp !== [],
+            'whatsapp' => $this->export_whatsapp(),
+        ];
+    }
+
+    /**
+     * Data of the WhatsApp card: its state, the webhook URL to copy into Meta, its form and its setup guide.
+     *
+     * @return array
+     */
+    protected function export_whatsapp(): array {
+        if ($this->whatsapp === []) {
+            return [];
+        }
+        $wa = $this->whatsapp;
+        $configured = !empty($wa['is_configured']);
+        $enabled = !empty($wa['enabled']);
+        $adminsteps = [];
+        foreach (range(1, 9) as $step) {
+            $adminsteps[] = [
+                'number' => (string) $step,
+                'title' => get_string('whatsapp_step' . $step . '_title', 'local_jedomi'),
+                'desc' => get_string('whatsapp_step' . $step . '_desc', 'local_jedomi'),
+            ];
+        }
+        // The profile section is named as the profile page shows it.
+        $section = get_string('whatsapp_link_title', 'local_jedomi');
+        $usersteps = [];
+        foreach (range(1, 5) as $step) {
+            $usersteps[] = [
+                'number' => 'U' . $step,
+                'title' => get_string('whatsapp_stepU' . $step . '_title', 'local_jedomi'),
+                'desc' => get_string('whatsapp_stepU' . $step . '_desc', 'local_jedomi', $section),
+            ];
+        }
+        return [
+            'webhookurl' => (string) $wa['webhook_url'],
+            'notconfigured' => !$configured,
+            'disabled' => $configured && !$enabled,
+            'enabled' => $configured && $enabled,
+            'form' => $this->whatsappformhtml,
             'adminsteps' => $adminsteps,
             'usersteps' => $usersteps,
         ];

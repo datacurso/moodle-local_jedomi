@@ -232,6 +232,124 @@ tab: leave the field empty to keep it, or type a new one to replace it.
   writes for 15 minutes. Until the PIN is set their writes are refused with a link to set it; queries keep working.
   Relinking the chat, or a revocation, removes the PIN.
 
+## WhatsApp
+
+Students can chat with Jedomi on WhatsApp and receive their grade notifications there. Jedomi talks directly to the
+Meta WhatsApp Cloud API, with no intermediary: each institution owns its Meta app, its WhatsApp Business Account
+(WABA), its number and its tokens, and pays Meta for the messages delivered. Jedomi only connects them to Moodle.
+
+### Requirements
+
+- A Meta business portfolio of the institution, with the business verification started (it can take several days).
+- A Meta app with the WhatsApp use case, linked to that portfolio, and a WhatsApp Business Account with its own
+  number (not in use in the WhatsApp app), an approved display name and a payment method.
+- A system user with a permanent token that has the `whatsapp_business_messaging` and `whatsapp_business_management`
+  permissions, and the App Secret of the app.
+- A Moodle site reachable over HTTPS with a valid certificate.
+
+### Settings
+
+Site administration > Plugins > Local plugins > Jedomi AI Sidebar > Integrations > WhatsApp:
+
+- **Credentials**: phone number ID, WhatsApp Business Account ID, access token, App Secret and a verify token you
+  choose. They are stored encrypted with the encryption key of the site. The access token, the App Secret and the verify
+  token are never shown again: leave the field empty to keep the saved value.
+- **Graph API version** (default `v25.0`) and **processing mode**: immediately, after answering Meta (default), or in a
+  background task for sites whose proxies hold the early answer back.
+- **Enable WhatsApp integration**: refused until every credential is saved.
+- **Webhook URL**: `https://<site>/local/jedomi/whatsapp_webhook.php`, shown read-only with a copy button.
+- **Check connection**: reads the number from Meta with the saved settings and shows its verified name, or only the
+  HTTP status and the Meta error code when it fails (never the text Meta answered).
+- **Institution**: the WhatsApp number shown to students (E.164, such as `+57 300 123 4567`) and the contact of a
+  person (email address, phone or office, up to 200 characters) that Jedomi offers when a student needs one.
+- **Templates**: the names of the approved templates and their language code (default: the site language).
+- **Limits and costs**: messages per minute, block time, conversation turns, AI response timeout, monthly message limit
+  per student and opt-out error codes.
+- **Access by role**: the roles whose users can use Jedomi on WhatsApp. Site administrators always have access.
+
+### Institution setup
+
+Do these steps once, in this order. The Jedomi step goes before the webhook, because Meta checks the verify token as
+soon as the webhook is saved.
+
+1. Create the business portfolio at business.facebook.com with the Facebook account of the administrator, and start
+   the business verification (Business settings > Security center > Business verification).
+2. Create the app at developers.facebook.com (My Apps > Create App) with the WhatsApp use case, linked to the
+   portfolio. This creates the WhatsApp Business Account of the institution.
+3. Register the number of the institution (Use cases > Customize (WhatsApp) > API Setup > Add phone number), verify it by SMS or call and
+   request the display name.
+4. Add a payment method to the WhatsApp Business Account (WhatsApp Manager > Settings > Payment methods).
+5. Create a system user (Business settings > Users > System users) and give it full control of three assets, each
+   under Business settings > Accounts > the asset > Assign people:
+   - **Apps**: the Meta app. Without it, the token wizard shows no permissions.
+   - **Messaging accounts**: the WhatsApp Business Account (WABA) that owns the number (for the test number, *Test
+     WhatsApp Business Account*). Without it, every send fails with `code=10 (#10) Viewer cannot access the provided
+     Paid Message Account`. **Check connection** can still pass, because it only reads the number.
+   - **WhatsApp accounts**: the phone number.
+
+   Only a business portfolio admin can assign people, so request the three assignments at once, and check that the
+   system user is listed in the People tab of each asset. Then generate a permanent token (expiration Never) with
+   `whatsapp_business_messaging` and `whatsapp_business_management`. Assets assigned later apply to the same token;
+   generate a new one only if its permissions change or it is revoked. Copy the App Secret from App settings > Basic >
+   App secret (Show).
+6. In Jedomi AI Sidebar > Integrations > WhatsApp, enter the phone number ID, the WhatsApp Business Account ID, the token, the App
+   Secret and a verify token you choose, save, and select **Check connection**.
+7. In the app, go to Use cases > Customize (WhatsApp) > Configuration > Webhook: paste the webhook URL shown by Jedomi as the Callback URL,
+   enter the same verify token and select Verify and save. Then, under Webhook fields, subscribe to `messages`.
+8. In WhatsApp Manager, create the utility templates below and wait for their approval. Enter their names, if you
+   changed them, and their language in Jedomi.
+9. Enter the contact of a person, the roles allowed and the limits, enable the integration and save.
+
+Students then link their account from their profile (Jedomi on WhatsApp): they accept the consent text, choose the
+messages they want (chat and grade notifications) and send the one-time code (valid for 10 minutes) from their own
+WhatsApp account. On WhatsApp, `AYUDA` lists the commands, `BAJA`/`STOP` stops the messages, `ALTA`/`START` restarts
+them and `DESVINCULAR` removes the link and its data.
+
+### Templates to approve in Meta
+
+Both templates use the utility category and the language set in Jedomi. The variables must be exactly these:
+
+| Template | Variables of the body | Sent when |
+|---|---|---|
+| `grade_posted` | `{{1}}` course, `{{2}}` activity, `{{3}}` grade | A grade is posted and the student accepted grade notifications |
+| `reply_ready` | none | An answer is ready while the 24-hour window of the student is closed |
+
+### Local development with the Meta test number
+
+1. Create a test app with the WhatsApp use case. Meta assigns a test number (free messages for 90 days, according to
+   its console) and the pre-approved `hello_world` template.
+2. Add up to five recipient numbers in Use cases > Customize (WhatsApp) > API Setup and confirm each one with the code Meta sends. Sending to
+   any other number fails with error 131030.
+3. Copy the temporary access token (it expires within a few hours; use it only for a quick test, then create the permanent system-user token) and the App Secret.
+4. Open an HTTPS tunnel (for example a Cloudflare tunnel) to the local Moodle and set it as `wwwroot`.
+5. Enter the settings in Jedomi AI Sidebar > Integrations > WhatsApp, then configure the webhook in the app with the tunnel URL and
+   the verify token, and subscribe to `messages`.
+6. Send `hello_world` to your phone from API Setup to open the conversation, then write to the test number.
+
+There is no sandbox: the test number is the development environment. The tunnel URL changes on every start, so
+update the webhook in the app each time.
+
+### Limits
+
+- **Student tools only**: in this version, Jedomi on WhatsApp answers with the tools of students (their courses,
+  grades and assignments).
+- **24-hour window**: Meta allows free-form messages only within 24 hours of the last message of the student. A reply
+  that finds the window closed is held, and the `reply_ready` template tells the student to write any message to see
+  it. Outside the window only approved templates are sent.
+- **Monthly limit**: messages Jedomi sends to each student per month (answers, notices and templates); 0 means no
+  limit. At the limit the student gets one notice and Jedomi stops answering until the next month.
+- **Opt-out error codes**: a failed delivery with one of these codes marks the student as opted out. Meta documents only
+  `131050`; confirm the list with your number before relying on it.
+- **Grade notifications**: enable them in only one plugin, Message Hub or Jedomi, so students do not get the same
+  notification twice.
+
+### Privacy
+
+Messages, the answers of Jedomi and the course data needed to answer them go through WhatsApp, a service of Meta, and
+are processed by Meta under its terms. Students accept this in the consent text before linking. Jedomi logs WhatsApp
+users only by a pseudonym, never by their number, profile name or the text of their messages. Unlinking removes the
+link and the conversation data of the student.
+
 ## Anonymisation
 
 Personal data is replaced by placeholders such as `[person_1]` or `[id_1]` before it reaches the AI service (messages,
