@@ -16,6 +16,23 @@
 - WhatsApp card in the Integrations tab: encrypted write-only credentials, webhook URL, connection check, templates,
   limits, role access and a setup guide for the institution
 - Signed webhook (`X-Hub-Signature-256`) with inline or background processing and a rescue task
+- Staff tools on WhatsApp, off by default: read tools for teachers, managers and administrators, and optional changes
+  (non-critical only, or all with the confirmation word for critical ones), with a shorter link expiry for the staff
+  (7 days by default) and unlinking when the number of a member of the staff changes
+- Confirmation cards with interactive **Confirm**/**Cancel** buttons, a short action reference and a 15-minute expiry;
+  `SÍ`/`NO` still answers when only one action is waiting
+- `action_refused` event when a change is refused (PIN needed, severity not allowed, card not delivered)
+- WhatsApp setting "Block changes of administrators and managers" (`whatsapp_require_pin`, off by default): when on,
+  administrators and managers are not offered the write tools on WhatsApp and are sent to Telegram or the web chat;
+  the Telegram PIN setting no longer affects WhatsApp
+- WhatsApp prompt rules for the staff: call a write tool directly (the confirmation card asks for confirmation) and
+  never name internal functions or tools to the user
+
+### Fixed
+
+- A button pressed on WhatsApp while replies were held is answered, then the held replies are delivered
+- A held action is not run when its tool is no longer offered by the channel at confirmation time
+- Held WhatsApp actions are kept for the same 15 minutes the confirmation allows, instead of 5
 
 ## 1.0.0 (2026-11-23)
 

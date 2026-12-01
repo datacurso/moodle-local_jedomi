@@ -47,12 +47,14 @@ class telegram_confirmation_ui implements confirmation_ui {
     }
 
     #[\Override]
-    public function show(string $chatkey, confirmation_card $card): void {
+    public function show(string $chatkey, confirmation_card $card): bool {
         api_client::instance()->send_message(
             $chatkey,
             $this->text($card),
             ['inline_keyboard' => [$this->buttons($card)]]
         );
+        // As before the confirmations of WhatsApp, a card of Telegram is always taken as shown.
+        return true;
     }
 
     #[\Override]

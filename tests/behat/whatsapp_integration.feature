@@ -24,6 +24,10 @@ Feature: WhatsApp configuration in the Integrations tab
       | Contact of a person                 | support@example.com  |
       | WhatsApp rate limit                 | 12                   |
       | Monthly message limit per student   | 300                  |
+      | Staff tools on WhatsApp             | 1                    |
+      | Staff changes on WhatsApp           | Non-critical only    |
+      | Days a staff link can go unused     | 10                   |
+      | Block changes of administrators and managers | 1                 |
       | Enable WhatsApp integration         | 1                    |
     And I click on "Save changes" "button" in the "[data-region='local_jedomi/admin/integrations/whatsapp']" "css_element"
     Then I should see "Changes saved"
@@ -34,6 +38,10 @@ Feature: WhatsApp configuration in the Integrations tab
       | Contact of a person                 | support@example.com  |
       | WhatsApp rate limit                 | 12                   |
       | Monthly message limit per student   | 300                  |
+      | Staff tools on WhatsApp             | 1                    |
+      | Staff changes on WhatsApp           | Non-critical only    |
+      | Days a staff link can go unused     | 10                   |
+      | Block changes of administrators and managers | 1                 |
       | Enable WhatsApp integration         | 1                    |
     And "//input[@name='whatsapp_access_token' and @value='']" "xpath_element" should exist
     And "//input[@name='whatsapp_app_secret' and @value='']" "xpath_element" should exist
@@ -53,10 +61,12 @@ Feature: WhatsApp configuration in the Integrations tab
       | Phone number ID                    | 12345abc |
       | WhatsApp number of the institution | +57 300  |
       | Graph API version                  | 25       |
+      | Days a staff link can go unused    | 31       |
     And I click on "Save changes" "button" in the "[data-region='local_jedomi/admin/integrations/whatsapp']" "css_element"
     Then I should see "Enter digits only."
     And I should see "Enter the number in international format with the country code, such as +57 300 123 4567."
     And I should see "Enter a version in the form v25.0."
+    And I should see "Enter a value between 1 and 30."
     And I should not see "Changes saved"
 
   # The connection check never calls Meta here: without credentials it stops before any request. A check against Meta

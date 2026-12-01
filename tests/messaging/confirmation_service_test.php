@@ -429,6 +429,193 @@ final class confirmation_service_test extends \advanced_testcase {
     }
 
     /**
+     * An action held while the channel ran its tool is not run once the channel no longer runs it (the tools of the
+     * channel changed between the hold and the confirmation): the confirmation is denied and the action removed.
+     */
+    public function test_held_action_is_not_run_when_the_channel_no_longer_runs_the_tool(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $adminid = (int) get_admin()->id;
+        $this->links[self::CHAT] = $adminid;
+        $args = ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'];
+        $this->service(self::OTHER_TABLE)->hold(self::CHAT, $adminid, 'create_agent', $args);
+        $actionid = $this->ui->shown[0][1]->actionid;
+
+        $narrowed = $this->service(self::OTHER_TABLE, 3000, true, ['list_agents']);
+
+        $this->assertSame(
+            get_string('pending_action_denied', 'local_jedomi'),
+            $narrowed->resolve(self::CHAT, $actionid, confirmation_service::MODE_BUTTON)
+        );
+        $this->assertSame(0, $DB->count_records('local_jedomi_agents', ['name' => 'Digest']));
+        $this->assertSame(0, $DB->count_records(self::OTHER_TABLE));
+    }
+
+    /**
+     * A channel with a severity policy holds only the writes it allows: a high write is held while the policy allows
+     * the non-critical writes, a critical one is refused without a row, a card or a run, and the refusal is recorded
+     * without the arguments.
+     */
+    public function test_severity_policy_refuses_the_writes_it_does_not_allow(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $adminid = (int) get_admin()->id;
+        $policy = static fn(string $severity): bool => $severity !== pending_action_service::SEVERITY_CRITICAL;
+        $service = $this->service(self::OTHER_TABLE, 3000, false, ['create_agent', 'delete_agent', 'admin_execute'], $policy);
+        $high = ['setting' => 'debug', 'value' => '0'];
+        $this->assertSame(pending_action_service::SEVERITY_HIGH, pending_action_service::severity('admin_execute', $high));
+
+        $held = json_decode((string) $service->hold(self::CHAT, $adminid, 'admin_execute', $high), true);
+        $this->assertSame('awaiting_confirmation', $held['status']);
+        $this->assertSame(1, $DB->count_records(self::OTHER_TABLE));
+
+        $sink = $this->redirectEvents();
+        $refused = json_decode((string) $service->hold(self::CHAT, $adminid, 'delete_agent', ['id' => 5]), true);
+        $events = array_values(array_filter($sink->get_events(), static fn($e): bool =>
+            $e instanceof \local_jedomi\event\action_refused));
+        $sink->close();
+
+        $this->assertSame(['refused', 'severity_not_allowed'], [$refused['status'], $refused['reason']]);
+        $this->assertStringContainsString('Do not call it again', $refused['note']);
+        $this->assertSame(1, $DB->count_records(self::OTHER_TABLE), 'The critical write is not held');
+        $this->assertCount(1, $this->ui->shown);
+        $this->assertCount(1, $events);
+        $this->assertSame(
+            ['action' => 'delete_agent', 'channel' => 'testchannel', 'reason' => 'severity_not_allowed'],
+            $events[0]->other
+        );
+        $this->assertSame($adminid, (int) $events[0]->userid);
+    }
+
+    /**
+     * A policy that allows every write holds a critical one, which then waits for the confirmation word; a policy that
+     * allows none refuses every write.
+     */
+    public function test_severity_policy_all_and_none(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $adminid = (int) get_admin()->id;
+        $all = $this->service(self::OTHER_TABLE, 3000, false, ['create_agent', 'delete_agent'], static fn(): bool => true);
+        $held = json_decode((string) $all->hold(self::CHAT, $adminid, 'delete_agent', ['id' => 5]), true);
+        $this->assertSame('awaiting_confirmation', $held['status']);
+        $this->assertStringContainsString('type the confirmation word', $held['note']);
+        $this->assertTrue($this->ui->shown[0][1]->is_critical());
+
+        $none = $this->service(self::OTHER_TABLE, 3000, false, ['create_agent', 'delete_agent'], static fn(): bool => false);
+        $args = ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'];
+        $refused = json_decode((string) $none->hold(self::CHAT, $adminid, 'create_agent', $args), true);
+        $this->assertSame('severity_not_allowed', $refused['reason']);
+        $this->assertSame(1, $DB->count_records(self::OTHER_TABLE));
+        // A tool that changes nothing still runs at once.
+        $this->assertNull($none->hold(self::CHAT, $adminid, 'list_agents', []));
+    }
+
+    /**
+     * A write held while the policy allowed it is not run when the policy no longer allows it at the confirmation: it
+     * is denied, removed and recorded as refused; a cancel still cancels.
+     */
+    public function test_severity_policy_is_checked_again_at_the_confirmation(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $adminid = (int) get_admin()->id;
+        $this->links[self::CHAT] = $adminid;
+        $allowed = true;
+        $policy = static function () use (&$allowed): bool {
+            return $allowed;
+        };
+        $service = $this->service(self::OTHER_TABLE, 3000, false, ['create_agent', 'delete_agent'], $policy);
+        $args = ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'];
+        $service->hold(self::CHAT, $adminid, 'create_agent', $args);
+        $first = $this->ui->shown[0][1]->actionid;
+        $service->hold(self::CHAT, $adminid, 'create_agent', $args);
+        $second = $this->ui->shown[1][1]->actionid;
+        $allowed = false;
+
+        $sink = $this->redirectEvents();
+        $message = $service->resolve(self::CHAT, $first, confirmation_service::MODE_BUTTON);
+        $refused = array_values(array_filter($sink->get_events(), static fn($e): bool =>
+            $e instanceof \local_jedomi\event\action_refused));
+        $sink->close();
+
+        $this->assertSame(get_string('pending_action_denied', 'local_jedomi'), $message);
+        $this->assertSame(0, $DB->count_records('local_jedomi_agents', ['name' => 'Digest']));
+        $this->assertCount(1, $refused);
+        $this->assertSame('severity_not_allowed', $refused[0]->other['reason']);
+        $this->assertSame(
+            get_string('confirm_cancelled', 'local_jedomi'),
+            $service->resolve(self::CHAT, $second, confirmation_service::MODE_CANCEL)
+        );
+        $this->assertSame(0, $DB->count_records(self::OTHER_TABLE));
+    }
+
+    /**
+     * Without a severity policy (Telegram) every write is held as before.
+     */
+    public function test_without_a_severity_policy_every_write_is_held(): void {
+        $this->resetAfterTest();
+        $service = $this->service(self::TELEGRAM_TABLE);
+
+        $held = json_decode((string) $service->hold(self::CHAT, (int) get_admin()->id, 'delete_agent', ['id' => 5]), true);
+
+        $this->assertSame('awaiting_confirmation', $held['status']);
+    }
+
+    /**
+     * A card the channel could not deliver (e.g. the 24-hour window of WhatsApp is closed) leaves nothing held: the
+     * action is removed, the AI is told to have the user ask again, and the refusal is recorded without arguments.
+     */
+    public function test_a_card_not_delivered_leaves_nothing_held(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $adminid = (int) get_admin()->id;
+        $service = $this->service(self::OTHER_TABLE);
+        $this->ui->delivers = false;
+        $args = ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'];
+
+        $sink = $this->redirectEvents();
+        $result = json_decode((string) $service->hold(self::CHAT, $adminid, 'create_agent', $args), true);
+        $refused = array_values(array_filter($sink->get_events(), static fn($e): bool =>
+            $e instanceof \local_jedomi\event\action_refused));
+        $sink->close();
+
+        $this->assertSame(['refused', 'not_delivered'], [$result['status'], $result['reason']]);
+        $this->assertStringContainsString('ask again', $result['note']);
+        $this->assertSame(0, $DB->count_records(self::OTHER_TABLE));
+        $this->assertNull($service->waiting(self::CHAT));
+        $this->assertCount(1, $refused);
+        $this->assertSame(
+            ['action' => 'create_agent', 'channel' => 'testchannel', 'reason' => 'not_delivered'],
+            $refused[0]->other
+        );
+    }
+
+    /**
+     * A card whose sending fails with an error is handled as a card not delivered: nothing stays held for the
+     * confirmation word, the AI is told to have the user ask again, and the refusal is recorded.
+     */
+    public function test_a_card_that_fails_to_send_leaves_nothing_held(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $adminid = (int) get_admin()->id;
+        $service = $this->service(self::OTHER_TABLE);
+        $this->ui->failure = new \moodle_exception('error');
+        $args = ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'];
+
+        $sink = $this->redirectEvents();
+        $result = json_decode((string) $service->hold(self::CHAT, $adminid, 'create_agent', $args), true);
+        $refused = array_values(array_filter($sink->get_events(), static fn($e): bool =>
+            $e instanceof \local_jedomi\event\action_refused));
+        $sink->close();
+
+        $this->assertSame(['refused', 'not_delivered'], [$result['status'], $result['reason']]);
+        $this->assertSame(0, $DB->count_records(self::OTHER_TABLE));
+        $this->assertNull($service->waiting(self::CHAT));
+        $this->assertSame(0, $service->count_waiting(self::CHAT));
+        $this->assertCount(1, $refused);
+        $this->assertSame('not_delivered', $refused[0]->other['reason']);
+    }
+
+    /**
      * An action held for one user never runs for another user linked to the chat later, nor without a link.
      */
     public function test_confirm_is_denied_to_another_or_no_linked_user(): void {
@@ -598,9 +785,17 @@ final class confirmation_service_test extends \advanced_testcase {
      * @param string $table Table of held actions.
      * @param int $detailslength Characters of the data the channel shows whole.
      * @param bool $pinconfirmation Whether the channel can confirm with a PIN.
+     * @param string[] $tools Tools the channel runs.
+     * @param \Closure|null $severityallowed Severity policy of the channel; none allows every write.
      * @return confirmation_service
      */
-    private function service(string $table, int $detailslength = 3000, bool $pinconfirmation = true): confirmation_service {
+    private function service(
+        string $table,
+        int $detailslength = 3000,
+        bool $pinconfirmation = true,
+        array $tools = ['create_agent', 'delete_agent', 'list_agents'],
+        ?\Closure $severityallowed = null
+    ): confirmation_service {
         if ($table === self::OTHER_TABLE) {
             $this->create_other_table();
         }
@@ -610,6 +805,12 @@ final class confirmation_service_test extends \advanced_testcase {
 
             /** @var array[] Messages sent, as [chatkey, message]. */
             public array $notified = [];
+
+            /** @var bool Whether the cards are delivered. */
+            public bool $delivers = true;
+
+            /** @var \Throwable|null Error thrown when a card is shown; null for none. */
+            public ?\Throwable $failure = null;
 
             /**
              * Constructor.
@@ -628,8 +829,12 @@ final class confirmation_service_test extends \advanced_testcase {
             }
 
             #[\Override]
-            public function show(string $chatkey, confirmation_card $card): void {
+            public function show(string $chatkey, confirmation_card $card): bool {
                 $this->shown[] = [$chatkey, $card];
+                if ($this->failure !== null) {
+                    throw $this->failure;
+                }
+                return $this->delivers;
             }
 
             #[\Override]
@@ -659,7 +864,7 @@ final class confirmation_service_test extends \advanced_testcase {
             'Test channel',
             $this->ui,
             new access_guard('testchannel'),
-            new tool_runner('testchannel', 'Test channel', ['create_agent', 'delete_agent', 'list_agents']),
+            new tool_runner('testchannel', 'Test channel', $tools),
             static function (string $chatkey) use (&$links, &$beforelookup): ?int {
                 if ($beforelookup !== null) {
                     $run = $beforelookup;
@@ -670,7 +875,8 @@ final class confirmation_service_test extends \advanced_testcase {
             },
             $pinconfirmation
                 ? new \local_jedomi\telegram\telegram_pin_policy()
-                : new no_pin_policy(static fn(int $userid): bool => telegram_pin_service::is_required($userid))
+                : new no_pin_policy(static fn(int $userid): bool => telegram_pin_service::is_required($userid)),
+            $severityallowed
         );
     }
 

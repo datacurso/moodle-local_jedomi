@@ -30,14 +30,15 @@ require_once(__DIR__ . '/../../lib.php');
 /**
  * Message processor of the WhatsApp channel: link, consent, commands and the hand-off to the conversation.
  *
- * For each message: the link is found by BSUID and, when there is none, by phone (the link then keeps the new BSUID
- * and its chat); a phone the link did not have is filled and never cleared; the inbound time is recorded. A link code
- * (with or without the JEDOMI prefix; only with it when the sender is already linked) links the identity with the
- * consent given on the profile page. An identity that is not linked only gets the linking instructions. BAJA/STOP
- * and ALTA/START stop and resume the messages, DESVINCULAR removes the link with the data of the channel and AYUDA
- * shows the help. A student who stopped the messages gets no other reply. Any other text, NUEVO included, goes to the
- * conversation_handler (whatsapp_conversation_handler unless another one is registered). Link code attempts of an
- * identity that is not linked are limited by the message limit per minute of the channel.
+ * For each message: the link is found by BSUID and, when there is none, by phone (the link of a student then keeps
+ * the new BSUID and its chat; the link of anyone else is removed, D4); a phone the link did not have is filled and
+ * never cleared; the inbound time is recorded. A link code (with or without the JEDOMI prefix; only with it when the
+ * sender is already linked) links the identity with the consent given on the profile page. An identity that is not
+ * linked only gets the linking instructions. BAJA/STOP and ALTA/START stop and resume the messages, DESVINCULAR
+ * removes the link with the data of the channel and AYUDA shows the help. A student who stopped the messages gets no
+ * other reply. Any other text, NUEVO included, goes to the conversation_handler (whatsapp_conversation_handler unless
+ * another one is registered). Link code attempts of an identity that is not linked are limited by the message limit
+ * per minute of the channel.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -61,6 +62,9 @@ final class chat_processor implements message_processor {
         if ($link !== null && self::is_expired($link)) {
             whatsapp_link_service::unlink((int) $link->userid);
             $link = null;
+        }
+        if ($link !== null && $message->bsuid !== '' && $link->bsuid !== $message->bsuid) {
+            $link = self::follow_identity($link, $message);
         }
 
         $denial = $guard->channel_denial();
@@ -282,8 +286,24 @@ final class chat_processor implements message_processor {
     }
 
     /**
-     * Record the message on the link: a link found by phone keeps the new BSUID with its chat, a phone the link did
-     * not have is filled (never cleared), and the inbound and use times are updated.
+     * Follow a new BSUID of a link found by phone with the rule of the identity changes (unit 13, D4): the link of a
+     * student keeps the new BSUID with its chat; the link of anyone else is removed with the data of its chat, so the
+     * message is from an unlinked sender.
+     *
+     * @param \stdClass $link Link found by phone.
+     * @param inbound $message Message with a BSUID the link does not have.
+     * @return \stdClass|null The link as stored now; null when it was removed.
+     */
+    private static function follow_identity(\stdClass $link, inbound $message): ?\stdClass {
+        global $DB;
+        whatsapp_link_service::apply_identity_change((string) $link->bsuid, $message->bsuid, $message->waid);
+        $current = $DB->get_record(self::LINKS, ['id' => $link->id]);
+        return $current ?: null;
+    }
+
+    /**
+     * Record the message on the link: a phone the link did not have is filled (never cleared), and the inbound and use
+     * times are updated.
      *
      * @param \stdClass $link Link of the sender.
      * @param inbound $message Message.
@@ -291,9 +311,6 @@ final class chat_processor implements message_processor {
      */
     private static function touch(\stdClass $link, inbound $message): \stdClass {
         global $DB;
-        if ($message->bsuid !== '' && $link->bsuid !== $message->bsuid) {
-            whatsapp_link_service::change_identity($link->bsuid, $message->bsuid, $message->waid);
-        }
         $now = self::now();
         $update = (object) ['id' => $link->id, 'lastinbound' => $now, 'lastused' => $now];
         if ($message->waid !== null && $message->waid !== '' && empty($link->waid)) {

@@ -16,7 +16,6 @@
 
 namespace local_jedomi\whatsapp;
 
-use local_jedomi\local\service\telegram_pin_service;
 use local_jedomi\local\service\whatsapp_link_service;
 use local_jedomi\messaging\access_guard;
 use local_jedomi\messaging\channel;
@@ -39,7 +38,8 @@ use local_jedomi\messaging\transport;
  * WhatsApp tables; answers go through whatsapp_transport (phone or BSUID, 24-hour window, parts); held actions are
  * confirmed by text; voice notes, photos and documents are downloaded by whatsapp_media_source and read by the media
  * pipeline; long questions continue with a signed self-ping. WhatsApp cannot ask for
- * the PIN, so a write of a user who needs one is refused with a note to use the web chat.
+ * the PIN: with whatsapp_require_pin on, administrators and managers are not offered the write tools, and a write of
+ * theirs is refused with a note to use the web chat. The Telegram setting telegram_require_pin does not apply here.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -131,7 +131,13 @@ class whatsapp_channel implements channel {
 
     #[\Override]
     public function tool_runner(): tool_runner {
-        return new tool_runner(self::NAME, $this->label(), whatsapp_limits::SUPPORTED_TOOLS);
+        // A user who needs a PIN on WhatsApp is not offered the write tools (whatsapp_limits::pin_required()).
+        return new tool_runner(
+            self::NAME,
+            $this->label(),
+            whatsapp_limits::supported_tools(),
+            static fn(int $userid): array => whatsapp_limits::supported_tools($userid)
+        );
     }
 
     #[\Override]
@@ -139,12 +145,15 @@ class whatsapp_channel implements channel {
         return new confirmation_service(
             whatsapp_link_service::PENDING_TABLE,
             $this->label(),
-            new whatsapp_confirmation_ui($this->transport()),
+            new whatsapp_confirmation_ui(new whatsapp_transport(new whatsapp_limits())),
             $this->access_guard(),
             $this->tool_runner(),
             fn(string $chatkey): ?int => $this->linked_userid($chatkey),
-            // Who needs a PIN is the rule of the user in every channel; WhatsApp cannot ask for it (version 1).
-            new no_pin_policy(static fn(int $userid): bool => telegram_pin_service::is_required($userid))
+            // WhatsApp cannot ask for a PIN: with whatsapp_require_pin on, the writes of administrators and managers are
+            // refused before they are held (defence in depth: the write tools are not offered to them either).
+            new no_pin_policy(static fn(int $userid): bool => whatsapp_limits::pin_required($userid)),
+            // The staff writes setting decides which writes can be held at all (unit 13).
+            static fn(string $severity): bool => whatsapp_limits::allows_severity($severity)
         );
     }
 

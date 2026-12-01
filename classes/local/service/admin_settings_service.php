@@ -24,6 +24,7 @@ use local_jedomi\whatsapp\cloud_api_exception;
 use local_jedomi\whatsapp\manager as whatsapp_manager;
 use local_jedomi\whatsapp\templates as whatsapp_templates;
 use local_jedomi\whatsapp\whatsapp_channel;
+use local_jedomi\whatsapp\whatsapp_limits;
 
 /**
  * Reads and saves the settings shown in the tabs of the Jedomi admin page.
@@ -370,7 +371,8 @@ class admin_settings_service {
      *     secrets_set: array<string, bool>, graph_api_version: string, processing_mode: string, display_number: string,
      *     escalation_contact: string, template_grade_posted: string, template_reply_ready: string,
      *     template_language: string, monthly_cap: int, optout_error_codes: string, rate_limit: int, cooldown: int,
-     *     max_turns: int, gateway_timeout: int, hidden_role_ids: int[]}
+     *     max_turns: int, gateway_timeout: int, hidden_role_ids: int[], staff_tools: bool, staff_writes: string,
+     *     staff_link_expiry: int, require_pin: bool}
      */
     public static function get_whatsapp_settings(): array {
         $channel = new whatsapp_channel();
@@ -400,7 +402,23 @@ class admin_settings_service {
             'max_turns' => ($maxturns === false || $maxturns === '') ? 10 : (int) $maxturns,
             'gateway_timeout' => $channel->ai_timeout(),
             'hidden_role_ids' => self::parse_ids((string) (get_config('local_jedomi', 'whatsapp_hidden_roles') ?: '')),
+            'staff_tools' => whatsapp_limits::staff_tools(),
+            'staff_writes' => self::whatsapp_staff_writes(),
+            'staff_link_expiry' => (int) (whatsapp_limits::staff_link_expiry() / DAYSECS),
+            'require_pin' => !empty(get_config('local_jedomi', 'whatsapp_require_pin')),
         ];
+    }
+
+    /**
+     * Saved staff writes setting of WhatsApp, whatever the staff tools switch: one of the whatsapp_limits::STAFF_WRITES_*
+     * constants, none for an unknown value.
+     *
+     * @return string
+     */
+    private static function whatsapp_staff_writes(): string {
+        $writes = (string) get_config('local_jedomi', 'whatsapp_staff_writes');
+        $known = [whatsapp_limits::STAFF_WRITES_NONCRITICAL, whatsapp_limits::STAFF_WRITES_ALL];
+        return in_array($writes, $known, true) ? $writes : whatsapp_limits::STAFF_WRITES_NONE;
     }
 
     /**
@@ -415,11 +433,13 @@ class admin_settings_service {
         $fields = [
             'phone_number_id', 'waba_id', 'graph_api_version', 'processing_mode', 'display_number', 'escalation_contact',
             'template_grade_posted', 'template_reply_ready', 'template_language', 'monthly_cap', 'optout_error_codes',
-            'rate_limit', 'cooldown', 'max_turns', 'gateway_timeout',
+            'rate_limit', 'cooldown', 'max_turns', 'gateway_timeout', 'staff_writes', 'staff_link_expiry',
         ];
         foreach ($fields as $name) {
             $defaults['whatsapp_' . $name] = $settings[$name];
         }
+        $defaults['whatsapp_staff_tools'] = (int) $settings['staff_tools'];
+        $defaults['whatsapp_require_pin'] = (int) $settings['require_pin'];
         foreach ($roles as $role) {
             $defaults['whatsapp_role_visible_' . $role['id']] = (int) !in_array($role['id'], $settings['hidden_role_ids'], true);
         }
@@ -461,6 +481,15 @@ class admin_settings_service {
         set_config('whatsapp_cooldown', (int) $settings['cooldown'], 'local_jedomi');
         set_config('whatsapp_max_turns', (int) $settings['max_turns'], 'local_jedomi');
         set_config('whatsapp_gateway_timeout', (int) $settings['gateway_timeout'], 'local_jedomi');
+        // The staff settings send data of other users to Meta: their changes are logged; a value the form would refuse
+        // opens nothing more than the form allows.
+        self::save_logged('whatsapp_staff_tools', !empty($settings['staff_tools']) ? '1' : '0');
+        $writes = (string) ($settings['staff_writes'] ?? whatsapp_limits::STAFF_WRITES_NONE);
+        $writes = in_array($writes, whatsapp_limits::STAFF_WRITES, true) ? $writes : whatsapp_limits::STAFF_WRITES_NONE;
+        self::save_logged('whatsapp_staff_writes', $writes);
+        $expiry = (int) ($settings['staff_link_expiry'] ?? whatsapp_limits::STAFF_LINK_EXPIRY_DAYS);
+        self::save_logged('whatsapp_staff_link_expiry', (string) max(1, min(30, $expiry)));
+        self::save_logged('whatsapp_require_pin', !empty($settings['require_pin']) ? '1' : '0');
         self::save_logged('whatsapp_hidden_roles', implode(',', self::hidden_role_ids($visibleroleids)));
         $enabled = !empty($settings['enabled']) && whatsapp_manager::is_configured();
         self::save_logged('whatsapp_enabled', $enabled ? '1' : '0');

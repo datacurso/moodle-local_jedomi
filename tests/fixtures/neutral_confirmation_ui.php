@@ -39,14 +39,18 @@ class neutral_confirmation_ui implements confirmation_ui {
     /** @var array[] Notices sent, as [chatkey, message]. */
     public array $notified = [];
 
+    /** @var bool Whether the cards are delivered. */
+    public bool $delivers = true;
+
     #[\Override]
     public function details_length(): int {
         return 3000;
     }
 
     #[\Override]
-    public function show(string $chatkey, confirmation_card $card): void {
+    public function show(string $chatkey, confirmation_card $card): bool {
         $this->shown[] = [$chatkey, $card];
+        return $this->delivers;
     }
 
     #[\Override]

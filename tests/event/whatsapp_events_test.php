@@ -254,6 +254,43 @@ final class whatsapp_events_test extends \advanced_testcase {
     }
 
     /**
+     * The link of a member of the staff (anyone who is not a student) expires after whatsapp_staff_link_expiry days
+     * unused (7 by default, from 1 to 30), the link of a student after 30.
+     */
+    public function test_staff_links_expire_sooner(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $student = $this->getDataGenerator()->create_user();
+        $teacher = $this->getDataGenerator()->create_user();
+        $course = $this->getDataGenerator()->create_course();
+        $this->getDataGenerator()->enrol_user((int) $teacher->id, (int) $course->id, 'editingteacher');
+        foreach ([$student, $teacher] as $user) {
+            $DB->insert_record(whatsapp_link_service::LINKS_TABLE, (object) ['userid' => $user->id,
+                'bsuid' => 'US.' . $user->id, 'confirmed' => 1, 'timecreated' => time()]);
+            $old = time() - 8 * DAYSECS;
+            $DB->set_field(whatsapp_link_service::LINKS_TABLE, 'lastused', $old, ['userid' => $user->id]);
+            $DB->set_field(whatsapp_link_service::LINKS_TABLE, 'timecreated', $old, ['userid' => $user->id]);
+        }
+        $link = static fn(\stdClass $user): \stdClass => $DB->get_record(
+            whatsapp_link_service::LINKS_TABLE,
+            ['userid' => $user->id],
+            '*',
+            MUST_EXIST
+        );
+        $this->assertFalse(whatsapp_link_service::is_expired($link($student)));
+        $this->assertTrue(whatsapp_link_service::is_expired($link($teacher)));
+
+        set_config('whatsapp_staff_link_expiry', 10, 'local_jedomi');
+        $this->assertFalse(whatsapp_link_service::is_expired($link($teacher)));
+        $this->assertSame(0, whatsapp_link_service::unlink_expired());
+
+        set_config('whatsapp_staff_link_expiry', 7, 'local_jedomi');
+        $this->assertSame(1, whatsapp_link_service::unlink_expired());
+        $this->assertFalse($DB->record_exists(whatsapp_link_service::LINKS_TABLE, ['userid' => $teacher->id]));
+        $this->assertTrue($DB->record_exists(whatsapp_link_service::LINKS_TABLE, ['userid' => $student->id]));
+    }
+
+    /**
      * Unlinking keeps the usage counters (the monthly limit must not reset on a new link); deleting the user removes
      * them, while a suspension or a password change keeps them.
      */

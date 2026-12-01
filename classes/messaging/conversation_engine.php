@@ -312,7 +312,8 @@ class conversation_engine {
             $userlang,
             $toolnames,
             $coursesbyrole,
-            $this->channel->limits()
+            $this->channel->limits(),
+            $userid
         );
 
         $messages[0] = ['role' => 'system', 'content' => $systemcontent];

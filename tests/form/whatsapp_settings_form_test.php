@@ -61,6 +61,10 @@ final class whatsapp_settings_form_test extends \advanced_testcase {
             'whatsapp_cooldown' => 5,
             'whatsapp_max_turns' => 10,
             'whatsapp_gateway_timeout' => 45,
+            'whatsapp_staff_tools' => 1,
+            'whatsapp_staff_writes' => 'noncritical',
+            'whatsapp_staff_link_expiry' => 7,
+            'whatsapp_require_pin' => 1,
             'whatsapp_role_visible_3' => 0,
             'whatsapp_role_visible_5' => 1,
         ];
@@ -99,6 +103,12 @@ final class whatsapp_settings_form_test extends \advanced_testcase {
         $this->assertSame('123456789012345', $data->whatsapp_phone_number_id);
         $this->assertSame(45, (int) $data->whatsapp_gateway_timeout);
         $this->assertSame([5], whatsapp_settings_form::visible_role_ids($data, self::ROLES));
+        $settings = whatsapp_settings_form::settings($data);
+        $this->assertTrue($settings['staff_tools']);
+        $this->assertSame('noncritical', $settings['staff_writes']);
+        $this->assertSame(7, $settings['staff_link_expiry']);
+        $this->assertTrue($settings['require_pin']);
+        $this->assertFalse(whatsapp_settings_form::settings((object) [])['require_pin'], 'Off when not sent');
         $this->assertEmpty($data->whatsapphealthcheck ?? '');
     }
 
@@ -147,6 +157,9 @@ final class whatsapp_settings_form_test extends \advanced_testcase {
             'negative cooldown' => ['whatsapp_cooldown', -1],
             'zero max turns' => ['whatsapp_max_turns', 0],
             'timeout below 5' => ['whatsapp_gateway_timeout', 4],
+            'unknown staff writes' => ['whatsapp_staff_writes', 'everything'],
+            'staff link expiry of 0 days' => ['whatsapp_staff_link_expiry', 0],
+            'staff link expiry above 30 days' => ['whatsapp_staff_link_expiry', 31],
         ];
     }
 

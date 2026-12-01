@@ -36,7 +36,7 @@ class telegram_limits implements channel_limits {
     }
 
     #[\Override]
-    public function format_rules(string $userlang): string {
+    public function format_rules(string $userlang, int $userid = 0): string {
         return "⚡ TELEGRAM RULES:\n"
             . "- The user is WAITING. Don't do extra iterations.\n"
             . "- Use ONLY Telegram HTML: <b>bold</b>, <i>italic</i>, <code>code</code>.\n"

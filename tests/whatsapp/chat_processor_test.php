@@ -446,6 +446,40 @@ final class chat_processor_test extends \advanced_testcase {
     }
 
     /**
+     * Without a link for the BSUID, the phone of a teacher (anyone who is not a student) does not move the link to the
+     * new BSUID (unit 13, D4): the link is removed with the data of its chat and the message is answered as from an
+     * unlinked sender, never handed to the conversation as the teacher.
+     */
+    public function test_phone_fallback_unlinks_a_teacher(): void {
+        global $DB;
+        $this->setup_channel();
+        $user = $this->getDataGenerator()->create_user();
+        $course = $this->getDataGenerator()->create_course();
+        $this->getDataGenerator()->enrol_user((int) $user->id, (int) $course->id, 'editingteacher');
+        $this->assertSame('teacher', \local_jedomi_get_user_role_for_user((int) $user->id));
+        self::insert_link((int) $user->id, self::OTHER, self::WAID);
+        $DB->insert_record(whatsapp_link_service::SESSIONS_TABLE, (object) [
+            'chatid' => whatsapp_link_service::chatkey(self::OTHER), 'messages' => '[]', 'lastactivity' => self::NOW]);
+
+        self::process($this->text('Hello'));
+
+        $this->assertNull(self::link_of((int) $user->id));
+        $this->assertFalse($DB->record_exists(
+            whatsapp_link_service::SESSIONS_TABLE,
+            ['chatid' => whatsapp_link_service::chatkey(self::BSUID)]
+        ));
+        $this->assertFalse($DB->record_exists(
+            whatsapp_link_service::SESSIONS_TABLE,
+            ['chatid' => whatsapp_link_service::chatkey(self::OTHER)]
+        ));
+        $this->assertSame([], $this->conversation->received);
+        $this->assertSame(
+            [get_string('whatsapp_msg_link_first', 'local_jedomi')],
+            array_column($this->sent(), 'text')
+        );
+    }
+
+    /**
      * A phone that the link did not have is filled; a later message without phone never clears it. Each message
      * records the inbound time.
      */

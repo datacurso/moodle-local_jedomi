@@ -127,7 +127,7 @@ class inbox_processor {
 
         try {
             if ($message->is_identity_change()) {
-                whatsapp_link_service::change_identity(
+                whatsapp_link_service::apply_identity_change(
                     $message->previousbsuid,
                     $message->bsuid,
                     $message->newwaid,

@@ -16,6 +16,7 @@
 
 namespace local_jedomi\task;
 
+use local_jedomi\local\service\pending_action_service;
 use local_jedomi\local\service\whatsapp_link_service;
 use local_jedomi\whatsapp\held_replies;
 use local_jedomi\whatsapp\usage_meter;
@@ -26,8 +27,8 @@ use local_jedomi\whatsapp\whatsapp_media_source;
  *
  * Removes idle conversations, held replies nobody came back for, expired held actions, message limit records no
  * longer needed, inbox rows past the deduplication time whatever their state, links unused for 30 days with their data
- * and the usage counters of past months of users without a link. Also removes the temporary media files a process
- * killed mid-media left behind.
+ * (7 days by default for the staff) and the usage counters of past months of users without a link. Also removes the
+ * temporary media files a process killed mid-media left behind.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -37,8 +38,11 @@ class cleanup_whatsapp extends \core\task\scheduled_task {
     /** @var int Seconds of inactivity after which a conversation is removed. */
     public const SESSION_TTL = 30 * MINSECS;
 
-    /** @var int Seconds a held action stays valid; claimed rows are removed too (confirmation_service relies on it). */
-    public const ACTION_TTL = 5 * MINSECS;
+    /**
+     * @var int Seconds a held action stays valid, the expiry of confirmation_service and of the card (15 minutes);
+     *      claimed rows are removed too (confirmation_service relies on it).
+     */
+    public const ACTION_TTL = pending_action_service::EXPIRY;
 
     /** @var int Seconds after its window starts from which an unblocked message limit record is no longer needed. */
     public const RATE_LIMIT_TTL = HOURSECS;

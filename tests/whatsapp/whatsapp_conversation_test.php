@@ -216,7 +216,7 @@ final class whatsapp_conversation_test extends \advanced_testcase {
         $this->assertStringContainsString('WHATSAPP', $system);
         $this->assertSame($userid, $this->ai->calls[0]['userid']);
         $toolnames = array_map(static fn(array $tool): string => $tool['function']['name'], $this->ai->calls[0]['tools']);
-        $this->assertSame([], array_diff($toolnames, whatsapp_limits::SUPPORTED_TOOLS));
+        $this->assertSame([], array_diff($toolnames, whatsapp_limits::STUDENT_TOOLS));
 
         $answered = array_values(array_filter(
             $sink->get_events(),
@@ -364,6 +364,8 @@ final class whatsapp_conversation_test extends \advanced_testcase {
      */
     public function test_si_and_no_answer_a_held_action(): void {
         global $DB;
+        set_config('whatsapp_staff_tools', 1, 'local_jedomi');
+        set_config('whatsapp_staff_writes', whatsapp_limits::STAFF_WRITES_NONCRITICAL, 'local_jedomi');
         $userid = $this->student();
         $channel = new whatsapp_channel();
         $chatkey = 'wa_' . self::BSUID;
@@ -379,6 +381,257 @@ final class whatsapp_conversation_test extends \advanced_testcase {
         $channel->confirmation_service()->hold($chatkey, $userid, 'create_agent', $args);
         $this->say('Sí');
         $this->assertSame(0, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+        $this->assertSame([], $this->ai->calls);
+    }
+
+    /**
+     * Press a reply button of a WhatsApp message.
+     *
+     * @param string $id Id of the button, as the card sent it.
+     * @param string $kind button_reply or list_reply.
+     * @return string Wamid.
+     */
+    private function press(string $id, string $kind = 'button_reply'): string {
+        return $this->deliver(['type' => 'interactive', 'interactive' => ['type' => $kind, $kind => ['id' => $id,
+            'title' => 'Confirmar']]]);
+    }
+
+    /**
+     * Turn on the staff tools with the given writes.
+     *
+     * @param string $writes One of the whatsapp_limits::STAFF_WRITES_* constants.
+     */
+    private static function staff(string $writes = whatsapp_limits::STAFF_WRITES_NONCRITICAL): void {
+        set_config('whatsapp_staff_tools', 1, 'local_jedomi');
+        set_config('whatsapp_staff_writes', $writes, 'local_jedomi');
+    }
+
+    /**
+     * Hold an action in the chat of the tests and return its id.
+     *
+     * @param int $userid User of the action.
+     * @param string $tool Tool.
+     * @param array $args Arguments.
+     * @return string Id of the held action.
+     */
+    private static function held_action(int $userid, string $tool, array $args): string {
+        global $DB;
+        $chatkey = 'wa_' . self::BSUID;
+        $result = json_decode(
+            (string) (new whatsapp_channel())->confirmation_service()->hold($chatkey, $userid, $tool, $args),
+            true
+        );
+        self::assertSame('awaiting_confirmation', $result['status'] ?? $result['reason'] ?? '');
+        $records = $DB->get_records(
+            whatsapp_link_service::PENDING_TABLE,
+            ['chatid' => $chatkey],
+            'id DESC',
+            'id, callbackid',
+            0,
+            1
+        );
+        return (string) reset($records)->callbackid;
+    }
+
+    /**
+     * Texts sent, without the cards of the held actions.
+     *
+     * @return string[]
+     */
+    private function texts(): array {
+        return array_column($this->sent(), 'text');
+    }
+
+    /**
+     * The Confirm button runs the held action once, as the linked user, records it for the whatsapp channel and
+     * answers with the result; a second press finds nothing. The AI is not called.
+     */
+    public function test_the_confirm_button_runs_the_action_once(): void {
+        global $DB;
+        self::staff();
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        $actionid = self::held_action($adminid, 'create_agent', ['name' => 'Digest', 'prompt' => 'Summarise',
+            'schedule_cron' => '0 8 * * 1']);
+        $this->assertSame(
+            ['confirm:' . $actionid, 'cancel:' . $actionid],
+            array_keys($this->client->calls_to('send_buttons')[0]['args'][2])
+        );
+
+        $sink = $this->redirectEvents();
+        $this->press('confirm:' . $actionid);
+        $confirmed = array_values(array_filter($sink->get_events(), static fn($e): bool =>
+            $e instanceof \local_jedomi\event\action_confirmed));
+        $sink->close();
+
+        $this->assertSame(1, $DB->count_records('local_jedomi_agents', ['name' => 'Digest']));
+        $this->assertCount(1, $confirmed);
+        $this->assertSame(['action' => 'create_agent', 'channel' => 'whatsapp'], $confirmed[0]->other);
+        $this->assertSame([get_string('confirm_done', 'local_jedomi')], $this->texts());
+
+        $this->press('confirm:' . $actionid);
+        $this->assertSame(1, $DB->count_records('local_jedomi_agents', ['name' => 'Digest']), 'It runs once');
+        $texts = $this->texts();
+        $this->assertSame(get_string('pending_action_not_found', 'local_jedomi'), end($texts));
+        $this->assertSame([], $this->ai->calls);
+    }
+
+    /**
+     * The Cancel button cancels the held action and records it for the whatsapp channel.
+     */
+    public function test_the_cancel_button_cancels_the_action(): void {
+        global $DB;
+        self::staff();
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        $actionid = self::held_action($adminid, 'create_agent', ['name' => 'Digest', 'prompt' => 'Summarise',
+            'schedule_cron' => '0 8 * * 1']);
+
+        $sink = $this->redirectEvents();
+        $this->press('cancel:' . $actionid);
+        $cancelled = array_values(array_filter($sink->get_events(), static fn($e): bool =>
+            $e instanceof \local_jedomi\event\action_cancelled));
+        $sink->close();
+
+        $this->assertSame(0, $DB->count_records('local_jedomi_agents', ['name' => 'Digest']));
+        $this->assertSame(0, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+        $this->assertSame('whatsapp', $cancelled[0]->other['channel']);
+        $this->assertSame([get_string('confirm_cancelled', 'local_jedomi')], $this->texts());
+    }
+
+    /**
+     * The button of an action held in another chat finds nothing, and that action stays waiting.
+     */
+    public function test_the_button_of_another_chat_finds_nothing(): void {
+        global $DB;
+        self::staff();
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        // Held in the chat of another identity (its card went there).
+        $actionid = 'OtherChatAction01';
+        $DB->insert_record(whatsapp_link_service::PENDING_TABLE, (object) ['callbackid' => $actionid,
+            'chatid' => 'wa_US.OTHER', 'actionjson' => json_encode(['name' => 'create_agent', 'params' => ['name' => 'Digest',
+            'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'], 'userid' => $adminid]), 'courseid' => 0,
+            'timecreated' => time()]);
+
+        $this->press('confirm:' . $actionid);
+
+        $this->assertSame([get_string('pending_action_not_found', 'local_jedomi')], $this->texts());
+        $this->assertSame(1, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+        $this->assertSame(0, $DB->count_records('local_jedomi_agents', ['name' => 'Digest']));
+    }
+
+    /**
+     * The Confirm button of a critical action (from an older card) asks for the confirmation word and keeps the action;
+     * the word runs it.
+     */
+    public function test_a_critical_action_runs_only_with_the_word(): void {
+        global $DB;
+        self::staff(whatsapp_limits::STAFF_WRITES_ALL);
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        $owner = $this->getDataGenerator()->create_user();
+        $agentid = \local_jedomi\agent\agent_manager::create_agent((object) ['userid' => $owner->id, 'name' => 'Report',
+            'prompt' => 'List', 'schedule_cron' => '0 8 * * 1', 'context_type' => 'site']);
+        $actionid = self::held_action($adminid, 'delete_agent', ['id' => $agentid]);
+        $this->assertSame(['cancel:' . $actionid], array_keys($this->client->calls_to('send_buttons')[0]['args'][2]));
+
+        $this->press('confirm:' . $actionid);
+        $this->assertSame([(new whatsapp_confirmation_ui())->keyword_prompt()], $this->texts());
+        $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $agentid]));
+
+        $this->say(\core_text::strtoupper(get_string('confirm_btn_yes', 'local_jedomi')));
+        $this->assertFalse($DB->record_exists('local_jedomi_agents', ['id' => $agentid]));
+        $texts = $this->texts();
+        $this->assertSame(get_string('confirm_done', 'local_jedomi'), end($texts));
+        $this->assertSame([], $this->ai->calls);
+    }
+
+    /**
+     * The button of an expired action tells the user it expired and removes it.
+     */
+    public function test_the_button_of_an_expired_action(): void {
+        global $DB;
+        self::staff();
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        $actionid = self::held_action($adminid, 'create_agent', ['name' => 'Digest', 'prompt' => 'Summarise',
+            'schedule_cron' => '0 8 * * 1']);
+        $DB->set_field(whatsapp_link_service::PENDING_TABLE, 'timecreated', time() - 901, ['callbackid' => $actionid]);
+
+        $this->press('confirm:' . $actionid);
+
+        $this->assertSame([get_string('pending_action_expired', 'local_jedomi')], $this->texts());
+        $this->assertSame(0, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+    }
+
+    /**
+     * With replies held while the window was closed, a press of a button still answers the action, and then the held
+     * replies are delivered.
+     */
+    public function test_a_button_with_held_replies_answers_and_delivers_them(): void {
+        global $DB;
+        self::staff();
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        $actionid = self::held_action($adminid, 'create_agent', ['name' => 'Digest', 'prompt' => 'Summarise',
+            'schedule_cron' => '0 8 * * 1']);
+        $link = $DB->get_record(whatsapp_link_service::LINKS_TABLE, ['bsuid' => self::BSUID], '*', MUST_EXIST);
+        held_replies::hold($link, 'Tiene *2* cursos.');
+
+        $this->press('confirm:' . $actionid);
+
+        $this->assertSame([get_string('confirm_done', 'local_jedomi'), 'Tiene *2* cursos.'], $this->texts());
+        $this->assertSame(1, $DB->count_records('local_jedomi_agents', ['name' => 'Digest']));
+        $this->assertSame([], $this->held());
+    }
+
+    /**
+     * A reply id that is not of a held action (a list option, an unknown button) is ignored: nothing runs, nothing is
+     * sent and the AI is not called.
+     */
+    public function test_an_unknown_reply_is_ignored(): void {
+        global $DB;
+        self::staff();
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        self::held_action($adminid, 'create_agent', ['name' => 'Digest', 'prompt' => 'Summarise',
+            'schedule_cron' => '0 8 * * 1']);
+
+        $this->press('option:1', 'list_reply');
+
+        $this->assertSame([], $this->texts());
+        $this->assertSame([], $this->ai->calls);
+        $this->assertSame(1, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+    }
+
+    /**
+     * An administrator who needs a PIN (whatsapp_require_pin on), which WhatsApp cannot ask for, cannot confirm with
+     * the button: the action is not run and the user is sent to the web chat.
+     */
+    public function test_the_button_of_a_user_who_needs_a_pin(): void {
+        global $DB;
+        self::staff();
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        $actionid = self::held_action($adminid, 'create_agent', ['name' => 'Digest', 'prompt' => 'Summarise',
+            'schedule_cron' => '0 8 * * 1']);
+        set_config('whatsapp_require_pin', 1, 'local_jedomi');
+
+        $this->press('confirm:' . $actionid);
+
+        $this->assertSame([get_string('whatsapp_pin_unavailable', 'local_jedomi')], $this->texts());
+        $this->assertSame(0, $DB->count_records('local_jedomi_agents', ['name' => 'Digest']));
+    }
+
+    /**
+     * With two actions waiting, SÍ or NO answers none of them and asks to use the buttons of the card.
+     */
+    public function test_si_with_two_actions_waiting_asks_for_the_button(): void {
+        global $DB;
+        self::staff();
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        $args = ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'];
+        self::held_action($adminid, 'create_agent', $args);
+        self::held_action($adminid, 'create_agent', $args);
+
+        $this->say('Sí');
+
+        $this->assertSame([get_string('whatsapp_confirm_use_button', 'local_jedomi')], $this->texts());
+        $this->assertSame(2, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+        $this->assertSame(0, $DB->count_records('local_jedomi_agents', ['name' => 'Digest']));
         $this->assertSame([], $this->ai->calls);
     }
 
@@ -400,7 +653,7 @@ final class whatsapp_conversation_test extends \advanced_testcase {
      */
     public function test_a_write_tool_is_not_run_on_whatsapp(): void {
         global $DB;
-        set_config('telegram_require_pin', 1, 'local_jedomi');
+        set_config('whatsapp_require_pin', 1, 'local_jedomi');
         $this->student(self::WAID, [], (int) get_admin()->id);
         $this->ai->enqueue_tool_calls([['id' => 'call_1', 'type' => 'function', 'function' => ['name' => 'create_agent',
             'arguments' => json_encode(['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'])]]]);
@@ -530,25 +783,34 @@ final class whatsapp_conversation_test extends \advanced_testcase {
     }
 
     /**
-     * When no held reply can be sent, every one stays held and the message is not routed to the AI either: the
-     * student gets them with the next message.
+     * When no held reply can be sent, every one stays held, but the message is not swallowed: it is routed to the AI
+     * and answered, so a reply that keeps failing never silences the student. The next message delivers the held ones.
      */
-    public function test_when_no_held_reply_is_sent_all_stay_held(): void {
+    public function test_when_no_held_reply_is_sent_the_message_is_answered(): void {
         $this->student(self::WAID, ['lastinbound' => self::NOW - DAYSECS]);
         $this->hold(['One', 'Two']);
-        $this->client->responses['send_text'] = new cloud_api_exception(500, 131000, 'Something went wrong');
+        $attempts = 0;
+        $this->client->responses['send_text'] = function () use (&$attempts): array {
+            $attempts++;
+            if ($attempts === 1) {
+                throw new cloud_api_exception(500, 131000, 'Something went wrong');
+            }
+            return ['messages' => [['id' => 'wamid.ok' . $attempts]]];
+        };
+        $this->ai->enqueue_text('Hola.');
 
         $this->say('Hola');
 
         $this->assertSame(['One', 'Two'], $this->held());
-        $this->assertSame([], $this->ai->calls);
+        $this->assertCount(1, $this->ai->calls, 'The message reached the AI');
+        $this->assertSame(['One', 'Hola.'], array_column($this->sent(), 'text'));
 
         unset($this->client->responses['send_text']);
         $this->say('Hola');
 
-        $this->assertSame(['One', 'One', 'Two'], array_column($this->sent(), 'text'));
+        $this->assertSame(['One', 'Hola.', 'One', 'Two'], array_column($this->sent(), 'text'));
         $this->assertSame([], $this->held());
-        $this->assertSame([], $this->ai->calls);
+        $this->assertCount(1, $this->ai->calls);
     }
 
     /**

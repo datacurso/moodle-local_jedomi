@@ -71,6 +71,10 @@ final class admin_settings_service_whatsapp_test extends \advanced_testcase {
             'cooldown' => 7,
             'max_turns' => 20,
             'gateway_timeout' => 30,
+            'staff_tools' => true,
+            'staff_writes' => 'noncritical',
+            'staff_link_expiry' => 10,
+            'require_pin' => true,
         ];
     }
 
@@ -100,6 +104,10 @@ final class admin_settings_service_whatsapp_test extends \advanced_testcase {
         $this->assertSame(10, $settings['max_turns']);
         $this->assertSame(\local_jedomi\messaging\conversation_engine::MAX_AI_TIMEOUT, $settings['gateway_timeout']);
         $this->assertSame([], $settings['hidden_role_ids']);
+        $this->assertFalse($settings['staff_tools']);
+        $this->assertSame('none', $settings['staff_writes']);
+        $this->assertSame(7, $settings['staff_link_expiry']);
+        $this->assertFalse($settings['require_pin']);
     }
 
     /**
@@ -134,6 +142,16 @@ final class admin_settings_service_whatsapp_test extends \advanced_testcase {
         $this->assertSame(7, $settings['cooldown']);
         $this->assertSame(20, $settings['max_turns']);
         $this->assertSame(30, $settings['gateway_timeout']);
+        $this->assertTrue($settings['staff_tools']);
+        $this->assertSame('noncritical', $settings['staff_writes']);
+        $this->assertSame(10, $settings['staff_link_expiry']);
+        $this->assertTrue($settings['require_pin']);
+        $this->assertSame('1', get_config('local_jedomi', 'whatsapp_require_pin'));
+        $this->assertSame(
+            \local_jedomi\whatsapp\whatsapp_limits::STAFF_WRITES_NONCRITICAL,
+            \local_jedomi\whatsapp\whatsapp_limits::staff_writes()
+        );
+        $this->assertSame(10 * DAYSECS, \local_jedomi\whatsapp\whatsapp_limits::staff_link_expiry());
         $this->assertNotContains($student, $settings['hidden_role_ids']);
         $this->assertNotEmpty($settings['hidden_role_ids'], 'Every role not left visible is hidden');
         $flat = json_encode($settings);
@@ -142,6 +160,24 @@ final class admin_settings_service_whatsapp_test extends \advanced_testcase {
         }
         $this->assertSame(['whatsapp_access_token' => true, 'whatsapp_app_secret' => true,
             'whatsapp_verify_token' => true], $settings['secrets_set']);
+    }
+
+    /**
+     * A staff writes value the form would refuse is saved as no writes, and the staff link expiry is kept within 1 to
+     * 30 days, so a caller that skipped the form cannot open more than the form allows.
+     *
+     * @return void
+     */
+    public function test_staff_settings_out_of_range_are_kept_safe(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        admin_settings_service::save_whatsapp_settings(self::submission(['staff_writes' => 'everything',
+            'staff_link_expiry' => 90]), []);
+
+        $settings = admin_settings_service::get_whatsapp_settings();
+        $this->assertSame('none', $settings['staff_writes']);
+        $this->assertSame(30, $settings['staff_link_expiry']);
     }
 
     /**
@@ -238,6 +274,10 @@ final class admin_settings_service_whatsapp_test extends \advanced_testcase {
         $this->assertSame('131050, 131049', $defaults['whatsapp_optout_error_codes']);
         $this->assertSame(0, $defaults['whatsapp_role_visible_3']);
         $this->assertSame(1, $defaults['whatsapp_role_visible_5']);
+        $this->assertSame(1, $defaults['whatsapp_staff_tools']);
+        $this->assertSame('noncritical', $defaults['whatsapp_staff_writes']);
+        $this->assertSame(10, $defaults['whatsapp_staff_link_expiry']);
+        $this->assertSame(1, $defaults['whatsapp_require_pin']);
         foreach (['whatsapp_access_token', 'whatsapp_app_secret', 'whatsapp_verify_token'] as $secret) {
             $this->assertArrayNotHasKey($secret, $defaults);
         }

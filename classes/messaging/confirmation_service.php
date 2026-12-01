@@ -41,6 +41,11 @@ use local_jedomi\local\service\pending_action_service;
  * user who needs a PIN before holding them and never runs them. The PIN texts come from the policy. An action runs
  * once, only for the user still linked to the chat and still served by the channel, never after it expires, through
  * the tool runner of the channel; confirmations and cancellations are recorded as events with the channel name.
+ *
+ * A channel may also give a severity policy (WhatsApp: the staff writes setting): a write of a severity it does not
+ * allow is refused before it is held, and again when it is confirmed if the policy changed meanwhile. Refused writes
+ * (no PIN in the channel, severity not allowed, card not delivered) are recorded with action_refused, without their
+ * arguments.
  */
 class confirmation_service {
     /** @var string A held action is cancelled. */
@@ -55,6 +60,15 @@ class confirmation_service {
     /** @var string A held action is confirmed with the right PIN typed in the chat. */
     public const MODE_PIN = 'pin';
 
+    /** @var string Reason of a refused write: the user needs a PIN that the channel cannot ask for. */
+    public const REFUSED_PIN = 'pin_unsupported';
+
+    /** @var string Reason of a refused write: the channel does not allow writes of its severity. */
+    public const REFUSED_SEVERITY = 'severity_not_allowed';
+
+    /** @var string Reason of a refused write: the card of the action could not be shown in the chat. */
+    public const REFUSED_NOT_DELIVERED = 'not_delivered';
+
     /** @var string Start of the id of a held action while a request claims it (see claim()). */
     private const CLAIMED_PREFIX = 'claimed:';
 
@@ -68,6 +82,8 @@ class confirmation_service {
      * @param tool_runner $tools Tool runner of the channel; its channel name is recorded with each answer.
      * @param \Closure $linkeduser Id of the user linked to a chat key: fn(string $chatkey): ?int.
      * @param pin_policy $pins PIN of the channel: who needs one, whether the channel can ask for it, and its texts.
+     * @param \Closure|null $severityallowed Severity policy of the channel: fn(string $severity): bool, whether a write
+     *     of that severity (pending_action_service::SEVERITY_*) can be held and run; null allows every write.
      */
     public function __construct(
         /** @var string Table of the held actions. */
@@ -84,6 +100,8 @@ class confirmation_service {
         private readonly \Closure $linkeduser,
         /** @var pin_policy PIN of the channel. */
         private readonly pin_policy $pins,
+        /** @var \Closure|null Severity policy of the channel; null allows every write. */
+        private readonly ?\Closure $severityallowed = null,
     ) {
     }
 
@@ -133,13 +151,21 @@ class confirmation_service {
         }
         $askpin = false;
         if ($this->pins->is_required($userid)) {
-            $refusal = $this->pin_refusal($chatkey, $userid);
+            $refusal = $this->pin_refusal($chatkey, $userid, $name);
             if ($refusal !== null) {
                 return $refusal;
             }
             // A right PIN in the last 15 minutes only skips asking it again: the write is still held and shown with its
             // card, and the user confirms it with the button or the confirmation word (JEDOMI-SEC-016).
             $askpin = !$this->pins->in_window($userid);
+        }
+        if (!$this->severity_allowed($severity)) {
+            // The channel does not allow writes of this severity: nothing is held nor shown (unit 13, D1 and D2).
+            \local_jedomi_log($this->label . ': write refused, severity not allowed user=' . self::userref($userid));
+            $this->refused_event($name, $userid, self::REFUSED_SEVERITY);
+            return json_encode(['status' => 'refused', 'reason' => self::REFUSED_SEVERITY,
+                'note' => 'This change is not allowed in ' . $this->label . '. Tell the user to make it in the Jedomi web '
+                    . 'chat. Do not call it again.']);
         }
         $card = pending_action_service::card($userid, $name, $args, $severity, $this->ui->details_length());
         if ($card['truncated']) {
@@ -149,7 +175,7 @@ class confirmation_service {
                     . 'it in the Jedomi web chat. Do not call it again.']);
         }
         $actionid = random_string(16);
-        $DB->insert_record($this->table, (object) [
+        $rowid = $DB->insert_record($this->table, (object) [
             'callbackid' => $actionid,
             'chatid' => $chatkey,
             'actionjson' => json_encode(['name' => $name, 'params' => $args, 'userid' => $userid], JSON_UNESCAPED_UNICODE),
@@ -158,7 +184,24 @@ class confirmation_service {
             'timecreated' => time(),
         ]);
 
-        $this->ui->show($chatkey, new confirmation_card($actionid, $name, $severity, $askpin, $card));
+        try {
+            $shown = $this->ui->show($chatkey, new confirmation_card($actionid, $name, $severity, $askpin, $card));
+        } catch (\Throwable $e) {
+            // A card that failed to send is a card not delivered: the action must not stay held for the word unseen.
+            \local_jedomi_log($this->label . ': confirmation card failed ' . \local_jedomi\local\safe_error::describe($e)
+                . ' user=' . self::userref($userid));
+            $shown = false;
+        }
+        if (!$shown) {
+            // The user cannot see the card now (WhatsApp: the window closed while the AI worked), so it would expire
+            // unseen: nothing is held and the user asks again.
+            $DB->delete_records($this->table, ['id' => $rowid]);
+            \local_jedomi_log($this->label . ': write refused, card not delivered user=' . self::userref($userid));
+            $this->refused_event($name, $userid, self::REFUSED_NOT_DELIVERED);
+            return json_encode(['status' => 'refused', 'reason' => self::REFUSED_NOT_DELIVERED,
+                'note' => 'The confirmation could not be shown to the user in ' . $this->label . ', so nothing was held. '
+                    . 'Tell the user to ask again. Do not call it again.']);
+        }
         if ($askpin) {
             return json_encode(['status' => 'awaiting_confirmation',
                 'note' => 'The action waits for the user to type their PIN in the chat. Do not call it again.']);
@@ -189,6 +232,18 @@ class confirmation_service {
         );
         $record = reset($records);
         return $record ? (string) $record->callbackid : null;
+    }
+
+    /**
+     * Number of actions of a chat still waiting for confirmation.
+     *
+     * @param string $chatkey Chat key of the channel.
+     * @return int
+     */
+    public function count_waiting(string $chatkey): int {
+        global $DB;
+        [$select, $params] = $this->waiting_select($chatkey);
+        return $DB->count_records_select($this->table, $select, $params);
     }
 
     /**
@@ -268,6 +323,12 @@ class confirmation_service {
         ) {
             return get_string('pending_action_denied', 'local_jedomi');
         }
+        $severity = pending_action_service::severity((string) ($action['name'] ?? ''), (array) ($action['params'] ?? []));
+        if ($severity !== null && !$this->severity_allowed($severity)) {
+            // The policy of the channel changed after the action was held: it is not run.
+            $this->refused_event((string) ($action['name'] ?? ''), (int) $user->id, self::REFUSED_SEVERITY);
+            return get_string('pending_action_denied', 'local_jedomi');
+        }
 
         $USER = $user;
         pending_action_service::action_event(true, (string) ($action['name'] ?? ''), $this->tools->channel(), (int) $user->id);
@@ -330,11 +391,13 @@ class confirmation_service {
      *
      * @param string $chatkey Chat key of the channel.
      * @param int $userid Linked Moodle user.
+     * @param string $name Tool name, recorded when the write is refused because the channel has no PIN.
      * @return string|null Result for the AI when the write is refused, or null when the user can confirm with the PIN.
      */
-    private function pin_refusal(string $chatkey, int $userid): ?string {
+    private function pin_refusal(string $chatkey, int $userid, string $name): ?string {
         if (!$this->pins->available()) {
             \local_jedomi_log($this->label . ': write refused, PIN required but not available user=' . self::userref($userid));
+            $this->refused_event($name, $userid, self::REFUSED_PIN);
             return json_encode(['status' => 'refused', 'reason' => 'pin_unsupported',
                 'note' => 'Changes of this user need a PIN, which ' . $this->label . ' cannot ask for. Tell the user to '
                     . 'make the change in the Jedomi web chat. Do not call it again.']);
@@ -403,6 +466,32 @@ class confirmation_service {
         }
         $DB->delete_records($this->table, ['id' => $pending->id, 'callbackid' => $token]);
         return true;
+    }
+
+    /**
+     * Whether the severity policy of the channel allows a write of a severity.
+     *
+     * @param string $severity One of the pending_action_service::SEVERITY_* constants.
+     * @return bool
+     */
+    private function severity_allowed(string $severity): bool {
+        return $this->severityallowed === null || (bool) ($this->severityallowed)($severity);
+    }
+
+    /**
+     * Record that the channel refused an action, with its name, the channel and the reason; never its arguments.
+     *
+     * @param string $name Tool name.
+     * @param int $userid User of the action.
+     * @param string $reason One of the REFUSED_* constants.
+     * @return void
+     */
+    private function refused_event(string $name, int $userid, string $reason): void {
+        \local_jedomi\event\action_refused::create([
+            'context' => \context_system::instance(),
+            'userid' => $userid,
+            'other' => ['action' => $name, 'channel' => $this->tools->channel(), 'reason' => $reason],
+        ])->trigger();
     }
 
     /**

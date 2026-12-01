@@ -16,18 +16,18 @@
 
 namespace local_jedomi\whatsapp;
 
+use local_jedomi\local\service\pending_action_service;
 use local_jedomi\messaging\confirmation_card;
 use local_jedomi\messaging\confirmation_reply;
 use local_jedomi\messaging\confirmation_service;
 use local_jedomi\messaging\confirmation_ui;
-use local_jedomi\messaging\transport;
 
 /**
- * Confirmation UI of the WhatsApp channel, text only: the card of a held action is a text message that asks to reply
- * SÍ or NO, or the confirmation word for a critical action. The data of the action is escaped, so it cannot format
- * the message.
- *
- * The button payloads confirm:<id> and cancel:<id> are read already, for the interactive reply buttons.
+ * Confirmation UI of the WhatsApp channel: the card of a held action is an interactive message with the reply buttons
+ * Confirm (confirm:<id>) and Cancel (cancel:<id>), or Cancel only for a critical action, which runs only with the
+ * confirmation word. The card also asks to reply SÍ or NO (or the word), names the action with a short reference
+ * derived from its id (never the id itself) and says when it expires. The card is sent only while the 24-hour window is
+ * open; when the buttons fail it goes as text. The data of the action is escaped, so it cannot format the message.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -46,15 +46,15 @@ class whatsapp_confirmation_ui implements confirmation_ui {
     /** @var string[] Replies that cancel a held action (upper case), besides the cancel button label. */
     private const NO = ['NO', 'CANCELAR', 'CANCEL'];
 
-    /** @var transport Transport of the messages. */
-    private transport $transport;
+    /** @var whatsapp_transport Transport of the messages. */
+    private whatsapp_transport $transport;
 
     /**
-     * UI that sends through a transport.
+     * UI that sends through the WhatsApp transport.
      *
-     * @param transport|null $transport Transport; the WhatsApp one when null.
+     * @param whatsapp_transport|null $transport Transport; a new one when null.
      */
-    public function __construct(?transport $transport = null) {
+    public function __construct(?whatsapp_transport $transport = null) {
         $this->transport = $transport ?? new whatsapp_transport();
     }
 
@@ -64,8 +64,45 @@ class whatsapp_confirmation_ui implements confirmation_ui {
     }
 
     #[\Override]
-    public function show(string $chatkey, confirmation_card $card): void {
-        $this->transport->send_text($chatkey, $this->text($card));
+    public function show(string $chatkey, confirmation_card $card): bool {
+        if ($card->askpin) {
+            // WhatsApp never asks for the PIN (no_pin_policy); such a card would have no button to press.
+            return $this->transport->send_now($chatkey, $this->text($card));
+        }
+        $reference = self::reference($card->actionid);
+        $buttons = [];
+        if (!$card->is_critical()) {
+            $buttons[self::PAYLOAD_CONFIRM . $card->actionid] = self::button_title('confirm_btn_yes');
+            $shortbody = get_string('whatsapp_confirm_buttons_body', 'local_jedomi', $reference);
+        } else {
+            $shortbody = get_string('whatsapp_confirm_critical_body', 'local_jedomi', [
+                'ref' => $reference,
+                'keyword' => self::keyword(),
+            ]);
+        }
+        $buttons[self::PAYLOAD_CANCEL . $card->actionid] = self::button_title('confirm_btn_no');
+        return $this->transport->send_card($chatkey, $this->text($card), $buttons, $shortbody);
+    }
+
+    /**
+     * Short reference of a held action shown on its card, so the user can tell two cards apart. It is derived from the
+     * id of the action with a hash and never reveals the id.
+     *
+     * @param string $actionid Id of the held action.
+     * @return string Four characters, 0-9 and A-F.
+     */
+    public static function reference(string $actionid): string {
+        return strtoupper(substr(sha1($actionid), 0, 4));
+    }
+
+    /**
+     * Title of a reply button, cut to the length Meta accepts.
+     *
+     * @param string $identifier String of the title.
+     * @return string
+     */
+    private static function button_title(string $identifier): string {
+        return \core_text::substr(get_string($identifier, 'local_jedomi'), 0, whatsapp_limits::BUTTON_TITLE_LENGTH);
     }
 
     #[\Override]
@@ -136,7 +173,11 @@ class whatsapp_confirmation_ui implements confirmation_ui {
         if ((string) $data['details'] !== '') {
             $text .= "\n" . formatter::escape((string) $data['details']);
         }
-        $message = get_string('whatsapp_confirm_action', 'local_jedomi', $text);
+        $message = get_string('whatsapp_confirm_action', 'local_jedomi', $text) . "\n" . get_string(
+            'whatsapp_confirm_reference',
+            'local_jedomi',
+            ['ref' => self::reference($card->actionid), 'minutes' => (int) (pending_action_service::EXPIRY / MINSECS)]
+        );
         if ($card->askpin) {
             return $message . "\n\n" . $this->pin_prompt();
         }

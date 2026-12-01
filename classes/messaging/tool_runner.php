@@ -52,12 +52,22 @@ use local_jedomi\schema\ws_indexer;
  * the translations do not change.
  */
 class tool_runner {
+    /** @var string[] Tools execute() can run, by their canonical name (see canonical_tool_name()). */
+    private const RUNNABLE_TOOLS = [
+        'describe_table', 'search_tables', 'execute_sql', 'get_site_config', 'site_overview', 'ws_search', 'ws_describe',
+        'ws_execute', 'admin_search', 'admin_describe', 'admin_execute', 'create_agent', 'list_agents', 'delete_agent',
+        'my_courses', 'my_grades', 'my_assignments',
+    ];
+
     /**
      * Constructor.
      *
      * @param string $channel Channel name, e.g. telegram.
      * @param string $label Channel name shown to the user, e.g. Telegram.
      * @param string[] $supportedtools Tools the channel can run.
+     * @param \Closure|null $offeredtools Tools offered to a user, a subset of $supportedtools: fn(int $userid): string[].
+     *     Null offers every supported tool. execute() still runs every supported tool, so a write of a tool that is
+     *     not offered keeps its other checks (e.g. the PIN refusal of the confirmation service).
      */
     public function __construct(
         /** @var string Channel name. */
@@ -66,6 +76,8 @@ class tool_runner {
         private readonly string $label,
         /** @var string[] Tools the channel can run. */
         private readonly array $supportedtools,
+        /** @var \Closure|null Tools offered to a user: fn(int $userid): string[]. */
+        private readonly ?\Closure $offeredtools = null,
     ) {
     }
 
@@ -80,7 +92,7 @@ class tool_runner {
 
     /**
      * Tools of the role offered in the channel: the tool definitions of the role for the channel, limited to the
-     * tools the channel can run.
+     * tools the channel can run and, when the channel gives it, to the tools it offers to the user.
      *
      * @param string $role Jedomi role (admin|manager|teacher|student).
      * @param int $userid Moodle user id the tools are offered to.
@@ -88,6 +100,9 @@ class tool_runner {
      */
     public function tool_definitions(string $role, int $userid): array {
         $supported = $this->supportedtools;
+        if ($this->offeredtools !== null) {
+            $supported = array_values(array_intersect($supported, ($this->offeredtools)($userid)));
+        }
         return array_values(array_filter(
             \local_jedomi_get_tool_definitions($role, $userid, $this->channel),
             static fn(array $tool): bool => in_array($tool['function']['name'] ?? '', $supported, true)
@@ -216,6 +231,9 @@ class tool_runner {
      * Execute a tool by name with given arguments.
      * Respects role-based access — only safe read operations.
      *
+     * A tool outside the list of the channel is refused with a permission_denied error, so a held action whose tool
+     * the channel no longer runs is never executed when it is confirmed; an unknown tool gets the unsupported message.
+     *
      * SECURITY: the caller-supplied $role is NEVER trusted for authorization.
      * It is immediately overwritten with the role re-derived from $userid
      * (the only value taken from the authenticated chat link), so a spoofed
@@ -242,6 +260,13 @@ class tool_runner {
         int $courseid = 0
     ): string {
         global $DB, $CFG;
+
+        // A tool this runner can run but the channel does not offer is refused, even when the caller skipped the list
+        // of the channel: a held action confirmed after the channel stopped offering its tool never runs.
+        $canonical = self::canonical_tool_name($name);
+        if (in_array($canonical, self::RUNNABLE_TOOLS, true) && !in_array($canonical, $this->supportedtools, true)) {
+            return json_encode(['error' => 'permission_denied']);
+        }
 
         // Re-derive the authoritative role from $userid — never trust the
         // caller-supplied $role string for authorization decisions.

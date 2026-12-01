@@ -19,6 +19,7 @@ namespace local_jedomi\form;
 use local_jedomi\whatsapp\cloud_api_client;
 use local_jedomi\whatsapp\manager;
 use local_jedomi\whatsapp\templates;
+use local_jedomi\whatsapp\whatsapp_limits;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -26,7 +27,8 @@ global $CFG;
 require_once($CFG->libdir . '/formslib.php');
 
 /**
- * WhatsApp form of the Integrations tab of the Jedomi settings: Cloud API credentials, templates, limits and role access.
+ * WhatsApp form of the Integrations tab of the Jedomi settings: Cloud API credentials, templates, limits, the tools of
+ * the staff and role access.
  *
  * The access token, the App Secret and the verify token are write-only: the form never shows them, and an empty field
  * keeps the saved value. The channel cannot be turned on while a credential is missing. The Check connection button is
@@ -54,7 +56,11 @@ class whatsapp_settings_form extends \moodleform {
         'whatsapp_cooldown' => [0, 1440],
         'whatsapp_max_turns' => [1, 100],
         'whatsapp_gateway_timeout' => [5, \local_jedomi\messaging\conversation_engine::MAX_AI_TIMEOUT],
+        'whatsapp_staff_link_expiry' => [1, 30],
     ];
+
+    /** @var string[] Fields of the range list shown in the Staff section instead of the limits. */
+    private const STAFF_RANGE_FIELDS = ['whatsapp_staff_link_expiry'];
 
     /**
      * Define the form fields.
@@ -141,7 +147,7 @@ class whatsapp_settings_form extends \moodleform {
         $mform->addHelpButton('whatsapp_template_language', 'whatsapp_template_language', 'local_jedomi');
 
         $this->add_subsection('whatsapplimitsheader', get_string('whatsapp_limits_heading', 'local_jedomi'));
-        foreach (array_keys(self::RANGES) as $field) {
+        foreach (array_diff(array_keys(self::RANGES), self::STAFF_RANGE_FIELDS) as $field) {
             $mform->addElement('text', $field, get_string($field, 'local_jedomi'), ['size' => 6]);
             $mform->setType($field, PARAM_INT);
             $mform->addHelpButton($field, $field, 'local_jedomi');
@@ -154,6 +160,37 @@ class whatsapp_settings_form extends \moodleform {
         ]);
         $mform->setType('whatsapp_optout_error_codes', PARAM_RAW_TRIMMED);
         $mform->addHelpButton('whatsapp_optout_error_codes', 'whatsapp_optout_error_codes', 'local_jedomi');
+
+        $this->add_subsection('whatsappstaffheader', get_string('whatsapp_staff_heading', 'local_jedomi'));
+        $mform->addElement(
+            'advcheckbox',
+            'whatsapp_staff_tools',
+            get_string('whatsapp_staff_tools', 'local_jedomi'),
+            get_string('whatsapp_staff_tools_desc', 'local_jedomi')
+        );
+        $mform->addHelpButton('whatsapp_staff_tools', 'whatsapp_staff_tools', 'local_jedomi');
+        $mform->addElement('select', 'whatsapp_staff_writes', get_string('whatsapp_staff_writes', 'local_jedomi'), [
+            whatsapp_limits::STAFF_WRITES_NONE => get_string('whatsapp_staff_writes_none', 'local_jedomi'),
+            whatsapp_limits::STAFF_WRITES_NONCRITICAL => get_string('whatsapp_staff_writes_noncritical', 'local_jedomi'),
+            whatsapp_limits::STAFF_WRITES_ALL => get_string('whatsapp_staff_writes_all', 'local_jedomi'),
+        ]);
+        $mform->addHelpButton('whatsapp_staff_writes', 'whatsapp_staff_writes', 'local_jedomi');
+        $mform->addElement(
+            'advcheckbox',
+            'whatsapp_require_pin',
+            get_string('whatsapp_require_pin', 'local_jedomi'),
+            get_string('whatsapp_require_pin_desc', 'local_jedomi')
+        );
+        $mform->addHelpButton('whatsapp_require_pin', 'whatsapp_require_pin', 'local_jedomi');
+        $mform->setDefault('whatsapp_require_pin', 0);
+        $mform->addElement(
+            'text',
+            'whatsapp_staff_link_expiry',
+            get_string('whatsapp_staff_link_expiry', 'local_jedomi'),
+            ['size' => 4]
+        );
+        $mform->setType('whatsapp_staff_link_expiry', PARAM_INT);
+        $mform->addHelpButton('whatsapp_staff_link_expiry', 'whatsapp_staff_link_expiry', 'local_jedomi');
 
         $this->add_subsection('whatsappaccessheader', get_string('whatsapp_access_heading', 'local_jedomi'));
         $mform->addElement(
@@ -221,6 +258,9 @@ class whatsapp_settings_form extends \moodleform {
                 $errors[$field] = get_string('error_value_range', 'local_jedomi', ['min' => $min, 'max' => $max]);
             }
         }
+        if (!in_array($text('whatsapp_staff_writes'), whatsapp_limits::STAFF_WRITES, true)) {
+            $errors['whatsapp_staff_writes'] = get_string('whatsapp_error_staff_writes', 'local_jedomi');
+        }
         if ((int) ($data['whatsapp_monthly_cap'] ?? 0) < 0) {
             $errors['whatsapp_monthly_cap'] = get_string('whatsapp_error_monthly_cap', 'local_jedomi');
         }
@@ -287,9 +327,12 @@ class whatsapp_settings_form extends \moodleform {
         foreach ($textfields as $name) {
             $settings[$name] = trim((string) ($data->{'whatsapp_' . $name} ?? ''));
         }
-        foreach (['monthly_cap', 'rate_limit', 'cooldown', 'max_turns', 'gateway_timeout'] as $name) {
+        foreach (['monthly_cap', 'rate_limit', 'cooldown', 'max_turns', 'gateway_timeout', 'staff_link_expiry'] as $name) {
             $settings[$name] = (int) ($data->{'whatsapp_' . $name} ?? 0);
         }
+        $settings['staff_tools'] = !empty($data->whatsapp_staff_tools);
+        $settings['staff_writes'] = trim((string) ($data->whatsapp_staff_writes ?? whatsapp_limits::STAFF_WRITES_NONE));
+        $settings['require_pin'] = !empty($data->whatsapp_require_pin);
         return $settings;
     }
 }

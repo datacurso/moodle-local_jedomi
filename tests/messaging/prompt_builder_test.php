@@ -40,7 +40,7 @@ final class prompt_builder_test extends \advanced_testcase {
     private static function test_limits(): channel_limits {
         return new class implements channel_limits {
             #[\Override]
-            public function format_rules(string $userlang): string {
+            public function format_rules(string $userlang, int $userid = 0): string {
                 return "⚡ TEST CHANNEL RULES:\n- Plain text only, in {$userlang}.\n\n";
             }
 
@@ -65,6 +65,32 @@ final class prompt_builder_test extends \advanced_testcase {
         );
         $this->assertStringNotContainsString('TELEGRAM', $prompt);
         $this->assertSame(1, substr_count($prompt, 'TEST CHANNEL RULES'));
+    }
+
+    /**
+     * The format rules are asked for the user of the conversation, so a channel can give rules of that user.
+     */
+    public function test_format_rules_are_asked_for_the_user(): void {
+        $limits = new class implements channel_limits {
+            /** @var int[] Users the rules were asked for. */
+            public array $users = [];
+
+            #[\Override]
+            public function format_rules(string $userlang, int $userid = 0): string {
+                $this->users[] = $userid;
+                return '';
+            }
+
+            #[\Override]
+            public function progress_messages(): bool {
+                return true;
+            }
+        };
+
+        prompt_builder::build('admin', 'en', ['ws_search'], [], $limits, 42);
+        prompt_builder::build('admin', 'en', ['ws_search'], [], $limits);
+
+        $this->assertSame([42, 0], $limits->users);
     }
 
     /**

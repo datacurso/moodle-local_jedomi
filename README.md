@@ -265,6 +265,12 @@ Site administration > Plugins > Local plugins > Jedomi AI Sidebar > Integrations
 - **Templates**: the names of the approved templates and their language code (default: the site language).
 - **Limits and costs**: messages per minute, block time, conversation turns, AI response timeout, monthly message limit
   per student and opt-out error codes.
+- **Staff**: tools for teachers, managers and administrators, off by default. **Staff tools on WhatsApp** offers the
+  read tools of Telegram (database queries, site overview, web service and admin setting search, agent list) with
+  their usual role and permission checks. **Staff changes on WhatsApp**: none (default, read only), non-critical (web
+  service functions allowed for the role, admin settings and agents) or all (critical changes too, with the
+  confirmation word). **Days a staff link can go unused**: 1 to 30, default 7 (students: 30). Turning the staff tools
+  on sends data of other users (names, grades, query results) to Meta in the answers and confirmation cards.
 - **Access by role**: the roles whose users can use Jedomi on WhatsApp. Site administrators always have access.
 
 ### Institution setup
@@ -299,6 +305,24 @@ soon as the webhook is saved.
 8. In WhatsApp Manager, create the utility templates below and wait for their approval. Enter their names, if you
    changed them, and their language in Jedomi.
 9. Enter the contact of a person, the roles allowed and the limits, enable the integration and save.
+
+### Confirmations and staff links
+
+A change asked for on WhatsApp is held until the user answers its card, which shows the data of the change, a short
+reference (such as `Action #3FA2`) and that it expires in 15 minutes. A non-critical change has the **Confirm** and
+**Cancel** buttons, and `SÍ`/`NO` also work while it is the only change waiting; a critical change has only **Cancel**
+and runs when the user types the confirmation word (`CONFIRMAR`). A card is sent only while the 24-hour window is
+open: otherwise nothing is held and the user asks again. When the number or WhatsApp identity of a member of the staff
+changes, the link is removed and must be created again from the profile; a student's link moves to the new identity.
+
+WhatsApp cannot hold a PIN safely (a message cannot be deleted and stays in the history of Meta), so it has its own
+setting, **Block changes of administrators and managers** (staff section, off by default); the Telegram PIN setting does not
+affect WhatsApp. When it is on, administrators and managers are not offered the write tools on WhatsApp and the AI
+tells them to make changes on Telegram or in the Jedomi web chat; a write called anyway is still refused. When it is
+off, their changes are protected by the verified link, the staff link expiry (7 days by default), the unlinking when
+their number changes, the confirmation card and the `CONFIRMAR` word for critical actions. With the staff tools on,
+the AI calls a write tool directly instead of asking for confirmation in its own words (the card does that), and never
+names internal functions or tools to the user.
 
 Students then link their account from their profile (Jedomi on WhatsApp): they accept the consent text, choose the
 messages they want (chat and grade notifications) and send the one-time code (valid for 10 minutes) from their own

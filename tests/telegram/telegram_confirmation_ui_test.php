@@ -72,7 +72,7 @@ final class telegram_confirmation_ui_test extends \advanced_testcase {
             ['description' => 'Create <agent>', 'details' => 'Name: A & B']
         );
 
-        (new telegram_confirmation_ui())->show('5001', $card);
+        $this->assertTrue((new telegram_confirmation_ui())->show('5001', $card), 'Telegram always reports the card shown');
 
         $this->assertSame([[
             'chatid' => '5001',

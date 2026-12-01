@@ -37,13 +37,14 @@ interface confirmation_ui {
     public function details_length(): int;
 
     /**
-     * Show the card of a held action with its buttons.
+     * Show the card of a held action with its buttons, now: a card is never kept to be sent later.
      *
      * @param string $chatkey Chat key of the channel.
      * @param confirmation_card $card Card of the action.
-     * @return void
+     * @return bool Whether the card reached the chat; when it did not (WhatsApp: the 24-hour window is closed, the
+     *     monthly limit is reached), confirmation_service removes the held action.
      */
-    public function show(string $chatkey, confirmation_card $card): void;
+    public function show(string $chatkey, confirmation_card $card): bool;
 
     /**
      * Send a plain message about a held action (e.g. why a change is refused).

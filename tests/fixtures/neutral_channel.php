@@ -174,7 +174,7 @@ class neutral_channel implements channel {
     public function limits(): channel_limits {
         return new class implements channel_limits {
             #[\Override]
-            public function format_rules(string $userlang): string {
+            public function format_rules(string $userlang, int $userid = 0): string {
                 return 'Plain text only.';
             }
 

@@ -28,10 +28,11 @@ namespace local_jedomi\messaging;
  * The PIN with which an administrator or manager confirms the actions that change data, as a channel (Telegram,
  * WhatsApp) offers it to the confirmation service and the router.
  *
- * Whether a user needs a PIN depends on the user (role and settings), never on the channel: is_required() gives that
- * rule in every channel. available() tells whether this channel can ask for the PIN. A channel that cannot (see
- * no_pin_policy) never reads a text as a PIN, never confirms one, and its writes of a user who needs a PIN are refused
- * before they are held (fail closed). The texts are only asked for where available() is true.
+ * Whether a user needs a PIN depends on the role of the user (administrators and managers) and on the PIN setting of
+ * the channel (telegram_require_pin, whatsapp_require_pin): is_required() gives that rule. available() tells whether
+ * this channel can ask for the PIN. A channel that cannot (see no_pin_policy) never reads a text as a PIN, never
+ * confirms one, and its writes of a user who needs a PIN are refused before they are held (fail closed). The
+ * texts are only asked for where available() is true.
  */
 interface pin_policy {
     /** @var string The PIN is right: the window of confirmations without the PIN opens. */

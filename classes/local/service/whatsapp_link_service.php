@@ -51,7 +51,7 @@ final class whatsapp_link_service {
     /** @var string Prefix of the session row that keeps the replies held while the window was closed (held_replies). */
     public const HELD_PREFIX = 'held_';
 
-    /** @var int Seconds a link can go unused before it expires. */
+    /** @var int Seconds the link of a student can go unused before it expires (staff: whatsapp_limits::staff_link_expiry()). */
     public const EXPIRY = 30 * DAYSECS;
 
     /** @var int Seconds after the last message of the user in which Meta allows free-form replies (service window). */
@@ -116,6 +116,61 @@ final class whatsapp_link_service {
         if ($bsuids) {
             \local_jedomi\event\whatsapp_unlinked::create_for_user($userid, $actorid)->trigger();
         }
+    }
+
+    /**
+     * Handle a WhatsApp identity that Meta replaced (system message user_changed_user_id or user_changed_number). The
+     * link of a student moves to the new BSUID (change_identity()); the link of anyone else (teacher, manager,
+     * administrator), who can see the data of other users, is removed instead, with the data of its chat, and must be
+     * linked again from the profile with a Moodle session (unit 13, D4): a new SIM or number must not inherit it.
+     *
+     * @param string $previous BSUID Meta gave in system.previous_user_id.
+     * @param string $new New BSUID of the user.
+     * @param string|null $newwaid New phone (wa_id) of a number change; null when Meta did not share it.
+     * @param bool $numberchanged Whether the phone changed.
+     * @return bool Whether a link was moved or removed.
+     */
+    public static function apply_identity_change(
+        string $previous,
+        string $new,
+        ?string $newwaid = null,
+        bool $numberchanged = false
+    ): bool {
+        global $DB;
+        if ($previous === '' || $new === '' || $previous === $new) {
+            return false;
+        }
+        $userid = $DB->get_field(self::LINKS_TABLE, 'userid', ['bsuid' => $previous]);
+        if ($userid !== false && self::is_staff((int) $userid)) {
+            self::unlink((int) $userid);
+            \local_jedomi_log('WhatsApp: identity changed, staff link removed', [
+                'user' => \local_jedomi_log_pseudonym('user', (int) $userid),
+            ]);
+            return true;
+        }
+        return self::change_identity($previous, $new, $newwaid, $numberchanged);
+    }
+
+    /**
+     * Whether a user is not a student for Jedomi (teacher, manager or administrator): the stricter rules of the staff
+     * links apply to them.
+     *
+     * @param int $userid User id.
+     * @return bool
+     */
+    public static function is_staff(int $userid): bool {
+        return \local_jedomi_get_user_role_for_user($userid) !== 'student';
+    }
+
+    /**
+     * Seconds the link of a user can go unused before it expires: EXPIRY for a student, the staff link expiry of the
+     * settings (7 days by default) for anyone else.
+     *
+     * @param int $userid User id.
+     * @return int
+     */
+    public static function expiry_of(int $userid): int {
+        return self::is_staff($userid) ? \local_jedomi\whatsapp\whatsapp_limits::staff_link_expiry() : self::EXPIRY;
     }
 
     /**
@@ -191,33 +246,42 @@ final class whatsapp_link_service {
     }
 
     /**
-     * Whether a link went unused for more than EXPIRY (since its last use, or since it was created when never used).
+     * Whether a link went unused for longer than the expiry of its user (expiry_of(): EXPIRY for a student, the staff
+     * link expiry for anyone else), since its last use, or since it was created when never used.
      *
      * @param \stdClass $link Link.
      * @return bool
      */
     public static function is_expired(\stdClass $link): bool {
-        $cutoff = \core\di::get(\core\clock::class)->time() - self::EXPIRY;
+        $cutoff = \core\di::get(\core\clock::class)->time() - self::expiry_of((int) $link->userid);
         return (int) ($link->lastused ?? 0) < $cutoff && (int) $link->timecreated < $cutoff;
     }
 
     /**
-     * Remove every link unused for more than EXPIRY (since its last use, or since it was created when never used),
-     * with the data of its chat.
+     * Remove every link unused for longer than the expiry of its user (see is_expired()), with the data of its chat.
      *
      * @return int Number of users whose link was removed.
      */
     public static function unlink_expired(): int {
         global $DB;
-        $cutoff = \core\di::get(\core\clock::class)->time() - self::EXPIRY;
-        $userids = $DB->get_fieldset_select(
+        // The shortest expiry first: only those links can have expired, then each one with the expiry of its user.
+        $shortest = min(self::EXPIRY, \local_jedomi\whatsapp\whatsapp_limits::staff_link_expiry());
+        $cutoff = \core\di::get(\core\clock::class)->time() - $shortest;
+        $links = $DB->get_records_select(
             self::LINKS_TABLE,
-            'DISTINCT userid',
             'lastused < :lastused AND timecreated < :timecreated',
-            ['lastused' => $cutoff, 'timecreated' => $cutoff]
+            ['lastused' => $cutoff, 'timecreated' => $cutoff],
+            'id',
+            'id, userid, lastused, timecreated'
         );
-        foreach ($userids as $userid) {
-            self::unlink((int) $userid);
+        $userids = [];
+        foreach ($links as $link) {
+            if (!isset($userids[(int) $link->userid]) && self::is_expired($link)) {
+                $userids[(int) $link->userid] = true;
+            }
+        }
+        foreach (array_keys($userids) as $userid) {
+            self::unlink($userid);
         }
         return count($userids);
     }

@@ -67,6 +67,8 @@ final class prompt_builder {
      * @param  array  $toolnames      Names of the tools exposed to the model.
      * @param  array  $coursesbyrole Courses grouped by the user's role in them.
      * @param  channel_limits $limits Limits of the channel, which give its format rules.
+     * @param  int    $userid         Moodle user of the conversation, for the format rules of that user; never written
+     *                                in the prompt.
      * @return string The complete system prompt.
      */
     public static function build(
@@ -74,7 +76,8 @@ final class prompt_builder {
         string $userlang,
         array $toolnames,
         array $coursesbyrole,
-        channel_limits $limits
+        channel_limits $limits,
+        int $userid = 0
     ): string {
         global $CFG;
 
@@ -133,7 +136,7 @@ final class prompt_builder {
         $prompt .= "\n"
             . "⚡ PARALLEL TOOLS: You can call MULTIPLE tools in a single response.\n"
             . "  This is MUCH faster than doing them one by one.\n\n"
-            . $limits->format_rules($userlang)
+            . $limits->format_rules($userlang, $userid)
             . "⚡ YOU HAVE MANY ITERATIONS — DO NOT GIVE UP:\n"
             . "- You have up to 50 tool call rounds. Use them.\n"
             . "- Never say 'too many steps' or 'simplify your request'.\n"

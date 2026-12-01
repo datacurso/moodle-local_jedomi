@@ -192,6 +192,29 @@ final class tool_runner_test extends \advanced_testcase {
     }
 
     /**
+     * A tool the runner knows but the channel does not run is refused as a permission error, even when the caller
+     * skips the tool list (a held action confirmed after the channel stopped offering the tool).
+     */
+    public function test_execute_refuses_a_tool_outside_the_channel_list(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $adminid = (int) get_admin()->id;
+        $runner = new tool_runner('testchannel', 'Test', ['ws_search']);
+        $args = ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'];
+
+        $this->assertSame(json_encode(['error' => 'permission_denied']), $runner->execute('create_agent', $args, $adminid));
+        $this->assertSame(json_encode(['error' => 'permission_denied']), $runner->execute('create_agents', $args, $adminid));
+        $this->assertSame(json_encode(['error' => 'permission_denied']), $runner->execute('list_agents', [], $adminid));
+        $this->assertFalse($DB->record_exists('local_jedomi_agents', ['name' => 'Digest']));
+
+        $this->assertStringNotContainsString(
+            'permission_denied',
+            (new tool_runner('testchannel', 'Test', ['list_agents']))->execute('list_agent', [], $adminid),
+            'A plural or singular alias of a tool of the list runs'
+        );
+    }
+
+    /**
      * Existing tools give the same result through the runner and through the Telegram facade.
      */
     public function test_facade_delegates_to_the_telegram_runner(): void {
@@ -224,7 +247,7 @@ final class tool_runner_test extends \advanced_testcase {
     public function test_spoofed_role_is_ignored(): void {
         $this->resetAfterTest();
         $user = $this->getDataGenerator()->create_user();
-        $runner = new tool_runner('testchannel', 'Test', []);
+        $runner = new tool_runner('testchannel', 'Test', ['get_site_config', 'describe_table']);
 
         $this->assertSame(
             json_encode(['error' => 'permission_denied']),
@@ -245,7 +268,7 @@ final class tool_runner_test extends \advanced_testcase {
         $args = ['sql' => 'SELECT id, name FROM {capabilities}'];
 
         $telegram = manager::tool_runner()->execute('execute_sql', $args, $adminid);
-        $web = (new tool_runner('web', 'Web', []))->execute('execute_sql', $args, $adminid);
+        $web = (new tool_runner('web', 'Web', ['execute_sql']))->execute('execute_sql', $args, $adminid);
 
         $this->assertStringContainsString('More than 50 rows returned', $telegram);
         $this->assertStringContainsString('More than 100 rows returned', $web);

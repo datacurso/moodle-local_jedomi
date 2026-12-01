@@ -201,6 +201,25 @@ final class whatsapp_channel_test extends \advanced_testcase {
     }
 
     /**
+     * With the staff tools on, the rules widen the topic to this Moodle site and its data, and keep lists short: at
+     * most 10 items, with the web chat offered for the full list. With them off the student rules stay as they were.
+     */
+    public function test_the_prompt_rules_with_the_staff_tools(): void {
+        $student = (new whatsapp_limits())->format_rules('Spanish');
+        $this->assertStringContainsString("the user's courses", $student);
+        $this->assertStringNotContainsString('10 items', $student);
+
+        set_config('whatsapp_staff_tools', 1, 'local_jedomi');
+        $staff = (new whatsapp_limits())->format_rules('Spanish');
+
+        $this->assertStringContainsString('this Moodle site (its courses, users and the data the tools return)', $staff);
+        $this->assertStringContainsString('never more than 10 items', $staff);
+        $this->assertStringContainsString('web chat', $staff);
+        $this->assertStringContainsString('*bold*', $staff);
+        $this->assertStringContainsString('teacher', $staff);
+    }
+
+    /**
      * The contact for a person is one line of at most 200 characters.
      */
     public function test_the_escalation_contact_is_one_short_line(): void {
@@ -222,39 +241,122 @@ final class whatsapp_channel_test extends \advanced_testcase {
         $this->assertSame(4, $limits->max_parts());
         $this->assertSame(3, $limits->max_buttons());
         $this->assertSame(1200, (new whatsapp_confirmation_ui())->details_length());
-        $this->assertSame(['my_courses', 'my_grades', 'my_assignments'], whatsapp_limits::SUPPORTED_TOOLS);
+        $this->assertSame(['my_courses', 'my_grades', 'my_assignments'], whatsapp_limits::STUDENT_TOOLS);
     }
 
     /**
-     * The WhatsApp version 1 offers only the read tools of the students over their own data: none of them is ever held
-     * for confirmation, whatever its arguments, and an administrator or a teacher gets no admin or teacher tool (SQL,
-     * site configuration, web services, admin settings, agents), since the data leaves to Meta; the students keep
-     * their own data tools.
+     * Names of tool definitions.
+     *
+     * @param array $tools Tool definitions in function-calling format.
+     * @return string[]
      */
-    public function test_the_channel_offers_read_only_tools_only(): void {
+    private static function names(array $tools): array {
+        return array_map(static fn(array $tool): string => $tool['function']['name'], $tools);
+    }
+
+    /**
+     * With the staff tools off (the default) the channel offers only the read tools of the students over their own
+     * data: none of them is ever held for confirmation, whatever its arguments, and an administrator or a teacher gets
+     * no staff tool (SQL, site configuration, web services, admin settings, agents); the students keep their own tools.
+     */
+    public function test_without_staff_tools_only_the_student_tools_are_offered(): void {
         $writeargs = ['wsname' => 'core_group_create_groups', 'name' => 'Digest', 'prompt' => 'Summarise'];
-        $this->assertSame(['my_courses', 'my_grades', 'my_assignments'], whatsapp_limits::SUPPORTED_TOOLS);
-        foreach (whatsapp_limits::SUPPORTED_TOOLS as $tool) {
+        $this->assertSame(whatsapp_limits::STUDENT_TOOLS, whatsapp_limits::supported_tools());
+        foreach (whatsapp_limits::STUDENT_TOOLS as $tool) {
             $this->assertNull(pending_action_service::severity($tool, $writeargs), $tool . ' can be held as a write');
         }
 
         $runner = (new whatsapp_channel())->tool_runner();
         $teacherid = (int) $this->getDataGenerator()->create_user()->id;
-        $names = static fn(array $tools): array => array_map(static fn(array $t): string => $t['function']['name'], $tools);
-        $teachertools = $names($runner->tool_definitions('teacher', $teacherid));
-        $admintools = $names($runner->tool_definitions('admin', (int) get_admin()->id));
-        $staffonly = [
-            'execute_sql', 'describe_table', 'search_tables', 'get_site_config', 'site_overview', 'ws_search',
-            'ws_describe', 'admin_search', 'admin_describe', 'list_agents', 'ws_execute', 'admin_execute',
-            'create_agent', 'delete_agent',
-        ];
-        foreach ($staffonly as $tool) {
+        $teachertools = self::names($runner->tool_definitions('teacher', $teacherid));
+        $admintools = self::names($runner->tool_definitions('admin', (int) get_admin()->id));
+        foreach (array_merge(whatsapp_limits::STAFF_READ_TOOLS, whatsapp_limits::STAFF_WRITE_TOOLS) as $tool) {
             $this->assertNotContains($tool, $teachertools, $tool . ' is offered to a teacher');
             $this->assertNotContains($tool, $admintools, $tool . ' is offered to an administrator');
         }
-        $studenttools = $names($runner->tool_definitions('student', (int) $this->getDataGenerator()->create_user()->id));
+        $studenttools = self::names($runner->tool_definitions('student', (int) $this->getDataGenerator()->create_user()->id));
         foreach (['my_courses', 'my_grades', 'my_assignments'] as $tool) {
             $this->assertContains($tool, $studenttools);
+        }
+        // The writes setting alone opens nothing while the staff tools are off.
+        set_config('whatsapp_staff_writes', whatsapp_limits::STAFF_WRITES_ALL, 'local_jedomi');
+        $this->assertSame(whatsapp_limits::STUDENT_TOOLS, whatsapp_limits::supported_tools());
+    }
+
+    /**
+     * With the staff tools on and no writes (the default of the writes setting) the staff read tools are offered,
+     * never a write: no web service execution, admin setting or agent change.
+     */
+    public function test_staff_tools_without_writes_offer_the_read_tools(): void {
+        set_config('whatsapp_staff_tools', 1, 'local_jedomi');
+
+        $this->assertSame(
+            array_merge(whatsapp_limits::STUDENT_TOOLS, whatsapp_limits::STAFF_READ_TOOLS),
+            whatsapp_limits::supported_tools()
+        );
+        $admintools = self::names((new whatsapp_channel())->tool_runner()->tool_definitions('admin', (int) get_admin()->id));
+        $this->assertContains('execute_sql', $admintools);
+        $this->assertContains('list_agents', $admintools);
+        foreach (whatsapp_limits::STAFF_WRITE_TOOLS as $tool) {
+            $this->assertNotContains($tool, $admintools);
+        }
+        $teacherid = (int) $this->getDataGenerator()->create_user()->id;
+        $this->assertContains('execute_sql', self::names((new whatsapp_channel())->tool_runner()->tool_definitions(
+            'teacher',
+            $teacherid
+        )));
+    }
+
+    /**
+     * With the staff writes on (non-critical or all) the write tools are offered too.
+     *
+     * @dataProvider writes_provider
+     * @param string $writes Value of the writes setting.
+     */
+    public function test_staff_writes_offer_the_write_tools(string $writes): void {
+        set_config('whatsapp_staff_tools', 1, 'local_jedomi');
+        set_config('whatsapp_staff_writes', $writes, 'local_jedomi');
+
+        $this->assertSame(
+            array_merge(whatsapp_limits::STUDENT_TOOLS, whatsapp_limits::STAFF_READ_TOOLS, whatsapp_limits::STAFF_WRITE_TOOLS),
+            whatsapp_limits::supported_tools()
+        );
+        $admintools = self::names((new whatsapp_channel())->tool_runner()->tool_definitions('admin', (int) get_admin()->id));
+        $this->assertContains('ws_execute', $admintools);
+        $this->assertContains('create_agent', $admintools);
+        $this->assertContains('delete_agent', $admintools);
+    }
+
+    /**
+     * Values of the writes setting that open the write tools.
+     *
+     * @return array
+     */
+    public static function writes_provider(): array {
+        return [
+            'non-critical' => [whatsapp_limits::STAFF_WRITES_NONCRITICAL],
+            'all' => [whatsapp_limits::STAFF_WRITES_ALL],
+        ];
+    }
+
+    /**
+     * Whatever the settings, the tools of WhatsApp are some of the tools Telegram runs, and the document reader and
+     * the bulk messages are never among them; an unknown writes value opens no write.
+     */
+    public function test_the_tools_are_always_some_of_the_telegram_tools(): void {
+        $telegram = (new \ReflectionClassConstant(\local_jedomi\telegram\manager::class, 'SUPPORTED_TOOLS'))->getValue();
+        foreach (['0', '1'] as $staff) {
+            foreach (['', 'none', 'noncritical', 'all', 'other'] as $writes) {
+                set_config('whatsapp_staff_tools', $staff, 'local_jedomi');
+                set_config('whatsapp_staff_writes', $writes, 'local_jedomi');
+                $tools = whatsapp_limits::supported_tools();
+                $this->assertSame([], array_values(array_diff($tools, $telegram)), "staff={$staff} writes={$writes}");
+                $this->assertNotContains('document_read', $tools);
+                $this->assertNotContains('send_messages', $tools);
+                if (!in_array($writes, ['noncritical', 'all'], true)) {
+                    $this->assertSame([], array_values(array_intersect($tools, whatsapp_limits::STAFF_WRITE_TOOLS)));
+                }
+            }
         }
     }
 
@@ -266,33 +368,253 @@ final class whatsapp_channel_test extends \advanced_testcase {
     }
 
     /**
-     * A write that needs a PIN (administrators and managers when the PIN is on) is refused with a note for the AI to
-     * send the user to the web chat; nothing is held.
+     * A write that needs a PIN (administrators and managers with whatsapp_require_pin on) is refused with a note for the
+     * AI to send the user to the web chat; nothing is held.
      */
     public function test_a_write_that_needs_a_pin_is_refused(): void {
         global $DB;
-        set_config('telegram_require_pin', 1, 'local_jedomi');
+        set_config('whatsapp_require_pin', 1, 'local_jedomi');
         $adminid = (int) get_admin()->id;
         $channel = new whatsapp_channel();
         $args = ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'];
 
+        $sink = $this->redirectEvents();
         $result = json_decode((string) $channel->confirmation_service()->hold(
             'wa_' . self::BSUID,
             $adminid,
             'create_agent',
             $args
         ), true);
+        $refused = array_values(array_filter($sink->get_events(), static fn($e): bool =>
+            $e instanceof \local_jedomi\event\action_refused));
+        $sink->close();
 
         $this->assertSame('refused', $result['status']);
         $this->assertSame('pin_unsupported', $result['reason']);
+        $this->assertSame(
+            ['action' => 'create_agent', 'channel' => 'whatsapp', 'reason' => 'pin_unsupported'],
+            $refused[0]->other
+        );
+        $this->assertStringNotContainsString('Digest', json_encode($refused[0]->get_data()), 'No argument is recorded');
         $this->assertStringContainsString('web chat', $result['note']);
         $this->assertSame(0, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
         $this->assertSame([], $this->client->calls);
     }
 
     /**
-     * A held action is shown as text that asks to reply SÍ or NO; a critical one asks for the confirmation word. The
-     * data of the action cannot format the message.
+     * A teacher and an administrator linked to the BSUID of the tests, with the staff tools and all the writes on.
+     *
+     * @return array{0: int, 1: int} Ids of the administrator and the teacher.
+     */
+    private function staff_with_writes(): array {
+        set_config('whatsapp_staff_tools', 1, 'local_jedomi');
+        set_config('whatsapp_staff_writes', whatsapp_limits::STAFF_WRITES_ALL, 'local_jedomi');
+        $course = $this->getDataGenerator()->create_course();
+        $teacherid = (int) $this->getDataGenerator()->create_and_enrol($course, 'editingteacher')->id;
+        return [(int) get_admin()->id, $teacherid];
+    }
+
+    /**
+     * The PIN rule of WhatsApp follows its own setting, never the Telegram one: administrators and managers need a PIN
+     * only with whatsapp_require_pin on; teachers and students never.
+     */
+    public function test_the_pin_rule_follows_the_whatsapp_setting_only(): void {
+        [$adminid, $teacherid] = $this->staff_with_writes();
+        $manager = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->role_assign('manager', $manager->id, \context_system::instance()->id);
+
+        set_config('telegram_require_pin', 1, 'local_jedomi');
+        $this->assertFalse(whatsapp_limits::pin_required($adminid), 'The Telegram setting does not apply');
+        $this->assertFalse(whatsapp_limits::pin_required((int) $manager->id));
+
+        set_config('telegram_require_pin', 0, 'local_jedomi');
+        set_config('whatsapp_require_pin', 1, 'local_jedomi');
+        $this->assertTrue(whatsapp_limits::pin_required($adminid));
+        $this->assertTrue(whatsapp_limits::pin_required((int) $manager->id));
+        $this->assertFalse(whatsapp_limits::pin_required($teacherid));
+        $this->assertFalse(whatsapp_limits::pin_required(0));
+    }
+
+    /**
+     * With whatsapp_require_pin off, the write of an administrator is held and its card shown, even with the Telegram
+     * PIN on: the verified link, the staff link expiry, the card and the confirmation word protect it.
+     */
+    public function test_an_administrator_without_the_whatsapp_pin_gets_the_write_held(): void {
+        global $DB;
+        [$adminid] = $this->staff_with_writes();
+        set_config('telegram_require_pin', 1, 'local_jedomi');
+        self::link($adminid);
+        $args = ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'];
+
+        $this->assertContains(
+            'create_agent',
+            self::names((new whatsapp_channel())->tool_runner()->tool_definitions('admin', $adminid))
+        );
+        $result = json_decode((string) (new whatsapp_channel())->confirmation_service()->hold(
+            whatsapp_link_service::chatkey(self::BSUID),
+            $adminid,
+            'create_agent',
+            $args
+        ), true);
+
+        $this->assertSame('awaiting_confirmation', $result['status']);
+        $this->assertSame(1, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+        $this->assertCount(1, $this->client->calls_to('send_buttons'), 'The card is shown');
+    }
+
+    /**
+     * With whatsapp_require_pin on, an administrator is not offered the write tools (the read tools stay), while the
+     * channel can still run them for the other users; a write called anyway is still refused when it is held.
+     */
+    public function test_an_administrator_with_the_whatsapp_pin_is_not_offered_the_writes(): void {
+        global $DB;
+        [$adminid] = $this->staff_with_writes();
+        set_config('whatsapp_require_pin', 1, 'local_jedomi');
+        self::link($adminid);
+
+        $this->assertSame(
+            array_merge(whatsapp_limits::STUDENT_TOOLS, whatsapp_limits::STAFF_READ_TOOLS),
+            whatsapp_limits::supported_tools($adminid)
+        );
+        $this->assertSame(
+            array_merge(whatsapp_limits::STUDENT_TOOLS, whatsapp_limits::STAFF_READ_TOOLS, whatsapp_limits::STAFF_WRITE_TOOLS),
+            whatsapp_limits::supported_tools()
+        );
+        $admintools = self::names((new whatsapp_channel())->tool_runner()->tool_definitions('admin', $adminid));
+        $this->assertContains('execute_sql', $admintools);
+        foreach (whatsapp_limits::STAFF_WRITE_TOOLS as $tool) {
+            $this->assertNotContains($tool, $admintools, $tool . ' is offered');
+        }
+
+        $result = json_decode((string) (new whatsapp_channel())->confirmation_service()->hold(
+            whatsapp_link_service::chatkey(self::BSUID),
+            $adminid,
+            'create_agent',
+            ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1']
+        ), true);
+        $this->assertSame('pin_unsupported', $result['reason']);
+        $this->assertSame(0, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+        $this->assertSame([], $this->client->calls);
+    }
+
+    /**
+     * A teacher never needs the PIN: whatsapp_require_pin changes neither the tools offered nor the held writes.
+     */
+    public function test_a_teacher_is_not_affected_by_the_whatsapp_pin(): void {
+        global $DB;
+        [, $teacherid] = $this->staff_with_writes();
+        set_config('whatsapp_require_pin', 1, 'local_jedomi');
+        self::link($teacherid);
+
+        $this->assertSame(whatsapp_limits::supported_tools(), whatsapp_limits::supported_tools($teacherid));
+        $result = json_decode((string) (new whatsapp_channel())->confirmation_service()->hold(
+            whatsapp_link_service::chatkey(self::BSUID),
+            $teacherid,
+            'create_agent',
+            ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1']
+        ), true);
+        $this->assertSame('awaiting_confirmation', $result['status']);
+        $this->assertSame(1, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+    }
+
+    /**
+     * With the staff tools on, the rules tell the AI never to name internal functions or tools; with writes, to call the
+     * write tool directly, since the system shows the confirmation card; to a user who needs the WhatsApp PIN, that
+     * changes are only available on Telegram or the web chat.
+     */
+    public function test_the_prompt_rules_for_the_staff_writes(): void {
+        $student = (new whatsapp_limits())->format_rules('Spanish');
+        $this->assertStringNotContainsString('internal function', $student);
+
+        [$adminid, $teacherid] = $this->staff_with_writes();
+        $teacher = (new whatsapp_limits())->format_rules('Spanish', $teacherid);
+        $this->assertStringContainsString('Never mention internal function or tool names', $teacher);
+        $this->assertStringContainsString('call the tool directly', $teacher);
+        $this->assertStringContainsString('do not ask the user to confirm it in your own words', $teacher);
+        $this->assertStringContainsString('confirmation card', $teacher);
+        $this->assertStringNotContainsString('only available on Telegram', $teacher);
+
+        set_config('whatsapp_require_pin', 1, 'local_jedomi');
+        $admin = (new whatsapp_limits())->format_rules('Spanish', $adminid);
+        $this->assertStringContainsString('Never mention internal function or tool names', $admin);
+        $this->assertStringContainsString('only available on Telegram or in the Jedomi web chat', $admin);
+        $this->assertStringNotContainsString('call the tool directly', $admin);
+        $this->assertStringNotContainsString('only available on Telegram', (new whatsapp_limits())->format_rules(
+            'Spanish',
+            $teacherid
+        ));
+
+        set_config('whatsapp_staff_writes', whatsapp_limits::STAFF_WRITES_NONE, 'local_jedomi');
+        $readonly = (new whatsapp_limits())->format_rules('Spanish', $teacherid);
+        $this->assertStringContainsString('Never mention internal function or tool names', $readonly);
+        $this->assertStringNotContainsString('call the tool directly', $readonly);
+    }
+
+    /**
+     * The held writes of the channel follow the staff writes setting: none refuses every write without holding it,
+     * noncritical holds a medium write and refuses a critical one, and all holds both.
+     */
+    public function test_the_writes_follow_the_staff_writes_setting(): void {
+        global $DB;
+        $adminid = (int) get_admin()->id;
+        self::link($adminid);
+        $chatkey = whatsapp_link_service::chatkey(self::BSUID);
+        $medium = ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'];
+        $hold = static fn(string $tool, array $args): array => json_decode(
+            (string) (new whatsapp_channel())->confirmation_service()->hold($chatkey, $adminid, $tool, $args),
+            true
+        );
+
+        set_config('whatsapp_staff_tools', 1, 'local_jedomi');
+        $this->assertSame('severity_not_allowed', $hold('create_agent', $medium)['reason']);
+
+        set_config('whatsapp_staff_writes', whatsapp_limits::STAFF_WRITES_NONCRITICAL, 'local_jedomi');
+        $this->assertSame('awaiting_confirmation', $hold('create_agent', $medium)['status']);
+        $this->assertSame('severity_not_allowed', $hold('delete_agent', ['id' => 5])['reason']);
+        $this->assertSame(1, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+
+        set_config('whatsapp_staff_writes', whatsapp_limits::STAFF_WRITES_ALL, 'local_jedomi');
+        $held = $hold('delete_agent', ['id' => 5]);
+        $this->assertSame('awaiting_confirmation', $held['status']);
+        $this->assertStringContainsString('confirmation word', $held['note']);
+        $this->assertSame(2, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+
+        set_config('whatsapp_staff_tools', 0, 'local_jedomi');
+        $this->assertSame('severity_not_allowed', $hold('create_agent', $medium)['reason']);
+    }
+
+    /**
+     * A card that cannot be delivered because the 24-hour window is closed is not held, and not kept for later either:
+     * nothing is sent (no reply_ready template) and the AI is told to have the user ask again.
+     */
+    public function test_a_card_outside_the_window_is_not_held(): void {
+        global $DB;
+        set_config('whatsapp_staff_tools', 1, 'local_jedomi');
+        set_config('whatsapp_staff_writes', whatsapp_limits::STAFF_WRITES_NONCRITICAL, 'local_jedomi');
+        $adminid = (int) get_admin()->id;
+        self::link($adminid, ['lastinbound' => self::NOW - 2 * DAYSECS]);
+        $chatkey = whatsapp_link_service::chatkey(self::BSUID);
+        $args = ['name' => 'Digest', 'prompt' => 'Summarise', 'schedule_cron' => '0 8 * * 1'];
+
+        $result = json_decode((string) (new whatsapp_channel())->confirmation_service()->hold(
+            $chatkey,
+            $adminid,
+            'create_agent',
+            $args
+        ), true);
+
+        $this->assertSame('not_delivered', $result['reason']);
+        $this->assertSame(0, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+        $this->assertFalse($DB->record_exists(
+            whatsapp_link_service::SESSIONS_TABLE,
+            ['chatid' => whatsapp_link_service::HELD_PREFIX . $chatkey]
+        ));
+        $this->assertSame([], $this->client->calls);
+    }
+
+    /**
+     * A held action is shown with a text that asks to reply SÍ or NO; a critical one asks for the confirmation word.
+     * The data of the action cannot format the message.
      */
     public function test_a_held_action_is_shown_as_text(): void {
         $userid = (int) $this->getDataGenerator()->create_user()->id;
@@ -304,7 +626,7 @@ final class whatsapp_channel_test extends \advanced_testcase {
         $ui->show($chatkey, new confirmation_card('abc', 'create_agent', 'medium', false, $data));
         $ui->show($chatkey, new confirmation_card('def', 'create_agent', 'critical', false, $data));
 
-        $texts = array_map(static fn(array $call): string => $call['args'][1], $this->client->calls_to('send_text'));
+        $texts = array_map(static fn(array $call): string => $call['args'][1], $this->client->calls_to('send_buttons'));
         $this->assertCount(2, $texts);
         $this->assertStringContainsString('Create ∗agent∗', $texts[0]);
         $this->assertStringContainsString('name: ＿x＿', $texts[0]);

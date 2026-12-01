@@ -299,6 +299,50 @@ final class inbox_processor_test extends \advanced_testcase {
     }
 
     /**
+     * A teacher (anyone who is not a student) whose number or user id changes is unlinked instead of moved, with the
+     * data of the chat: the new identity must be linked again from the profile, with a Moodle session (unit 13, D4).
+     *
+     * @dataProvider identity_change_provider
+     * @param string $type System type.
+     */
+    public function test_an_identity_change_of_a_teacher_unlinks(string $type): void {
+        global $DB;
+        $this->setup_processor();
+        $user = $this->getDataGenerator()->create_user();
+        $course = $this->getDataGenerator()->create_course();
+        $this->getDataGenerator()->enrol_user((int) $user->id, (int) $course->id, 'editingteacher');
+        $this->assertSame('teacher', \local_jedomi_get_user_role_for_user((int) $user->id));
+        self::insert_link((int) $user->id, self::OLD, '16505551234');
+        $id = self::insert_row(self::identity_change($type, ['new_wa_id' => '16505559999']));
+
+        $sink = $this->redirectEvents();
+        $this->assertSame(inbox_processor::RESULT_DONE, (new inbox_processor())->process($id));
+        $unlinked = array_values(array_filter($sink->get_events(), static fn($e): bool =>
+            $e instanceof \local_jedomi\event\whatsapp_unlinked));
+        $sink->close();
+
+        $this->assertFalse($DB->record_exists(whatsapp_link_service::LINKS_TABLE, ['userid' => $user->id]));
+        foreach ([self::OLD, self::NEW] as $bsuid) {
+            $chatkey = whatsapp_link_service::chatkey($bsuid);
+            $this->assertFalse($DB->record_exists(whatsapp_link_service::SESSIONS_TABLE, ['chatid' => $chatkey]));
+            $this->assertFalse($DB->record_exists(whatsapp_link_service::PENDING_TABLE, ['chatid' => $chatkey]));
+        }
+        $this->assertCount(1, $unlinked);
+    }
+
+    /**
+     * The system messages of an identity change.
+     *
+     * @return array
+     */
+    public static function identity_change_provider(): array {
+        return [
+            'number change' => ['user_changed_number'],
+            'user id change' => ['user_changed_user_id'],
+        ];
+    }
+
+    /**
      * An identity change for a BSUID that is not linked is ignored and the row is done.
      */
     public function test_an_identity_change_without_link_is_ignored(): void {

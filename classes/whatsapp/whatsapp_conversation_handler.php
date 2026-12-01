@@ -32,8 +32,10 @@ require_once(__DIR__ . '/../../lib.php');
  * A message of a linked student who receives messages is counted, then, when the student accepted the chat category,
  * handled under the lock of the chat of the BSUID (one message per chat at a time), in the language of the student.
  * A student at the monthly limit gets its single notice and the AI is not called (monthly_cap). Replies held while the
- * window was closed are delivered first, and that message only opens the window, as the reply_ready template asks.
- * Otherwise SÍ or NO answers the newest held action of the chat; anything else goes through the router of the core with
+ * window was closed are delivered first, and that message only opens the window, as the reply_ready template asks
+ * (when none of them can be sent, the message is handled as usual).
+ * A pressed reply button (confirm:<id> or cancel:<id>) answers its held action, then the held replies are delivered.
+ * Otherwise SÍ or NO answers the only held action of the chat; anything else goes through the router of the core with
  * the WhatsApp channel (message limit per minute, confirmation word, NUEVO and the conversation engine). A voice note,
  * photo or document reaches the router with its media and caption, and the media pipeline of the core reads it (see
  * whatsapp_media_source); a video or a sticker has no media, so the student is asked for text.
@@ -74,7 +76,11 @@ final class whatsapp_conversation_handler implements conversation_handler {
                 return;
             }
             try {
-                if (!self::deliver_held($channel, $chatkey, $link)) {
+                if ($message->replyid !== null && $message->replyid !== '') {
+                    // A pressed button is answered first and the held replies then follow, so neither is lost.
+                    self::answer_button($channel, $chatkey, $message->replyid, $link);
+                    self::deliver_held($channel, $chatkey, $link);
+                } else if (!self::deliver_held($channel, $chatkey, $link)) {
                     self::route($channel, $chatkey, $message);
                 }
             } finally {
@@ -107,13 +113,14 @@ final class whatsapp_conversation_handler implements conversation_handler {
      * Send the replies held while the window of the student was closed, in order, and remove the ones sent.
      *
      * Delivery stops at the first reply that is not sent (an error of Meta, the monthly limit): that reply and the
-     * following ones stay held for the next message. The message that found held replies is not routed, whether they
-     * were all sent or not, so the student gets them before any new answer.
+     * following ones stay held for the next message. The message that found held replies is not routed when at least
+     * one of them was sent, so the student gets them before any new answer; when none could be sent, the message is
+     * routed as usual, so a held reply that keeps failing never silences the student until it expires.
      *
      * @param whatsapp_channel $channel Channel.
      * @param string $chatkey Chat key.
      * @param \stdClass $link Link of the student.
-     * @return bool Whether there were held replies.
+     * @return bool Whether at least one held reply was sent.
      */
     private static function deliver_held(whatsapp_channel $channel, string $chatkey, \stdClass $link): bool {
         $texts = held_replies::peek($link);
@@ -128,6 +135,13 @@ final class whatsapp_conversation_handler implements conversation_handler {
             $sent++;
         }
         held_replies::acknowledge($link, $texts, $sent);
+        if ($sent === 0) {
+            \local_jedomi_log('WhatsApp: no held reply sent, the message is handled as usual', [
+                'chat' => \local_jedomi_log_pseudonym('wa', (string) $link->bsuid),
+                'held' => count($texts),
+            ]);
+            return false;
+        }
         if ($sent < count($texts)) {
             \local_jedomi_log('WhatsApp: held replies not all sent, the rest waits for the next message', [
                 'chat' => \local_jedomi_log_pseudonym('wa', (string) $link->bsuid),
@@ -139,7 +153,31 @@ final class whatsapp_conversation_handler implements conversation_handler {
     }
 
     /**
-     * Answer a held action with SÍ or NO, or hand the message to the router.
+     * Answer the held action of a pressed reply button (confirm:<id> or cancel:<id>) with the result for the user. The
+     * action is found by its id and the chat, and confirmation_service checks the linked user, the role, the PIN, the
+     * severity policy and the expiry. Any other reply id (a list option, an unknown button) is ignored and logged
+     * without personal data. A press does not count towards the message limit: it never calls the AI.
+     *
+     * @param whatsapp_channel $channel Channel.
+     * @param string $chatkey Chat key.
+     * @param string $replyid Id of the pressed button.
+     * @param \stdClass $link Link of the user.
+     */
+    private static function answer_button(whatsapp_channel $channel, string $chatkey, string $replyid, \stdClass $link): void {
+        $confirmations = $channel->confirmation_service();
+        $reply = $confirmations->ui()->parse_reply($replyid);
+        if ($reply === null || $reply->actionid === '') {
+            \local_jedomi_log('WhatsApp: reply id not of a held action, ignored', [
+                'chat' => \local_jedomi_log_pseudonym('wa', (string) $link->bsuid),
+            ]);
+            return;
+        }
+        $channel->transport()->send_text($chatkey, $confirmations->resolve($chatkey, $reply->actionid, $reply->mode));
+    }
+
+    /**
+     * Answer a held action with SÍ or NO, or hand the message to the router. With more than one action waiting, SÍ
+     * or NO answers none of them and the user is asked to use the buttons of the card (unit 13, D5).
      *
      * @param whatsapp_channel $channel Channel.
      * @param string $chatkey Chat key.
@@ -150,6 +188,10 @@ final class whatsapp_conversation_handler implements conversation_handler {
         $ui = $confirmations->ui();
         $mode = $ui instanceof whatsapp_confirmation_ui ? $ui->text_reply_mode($message->text) : null;
         if ($mode !== null && $message->media === null) {
+            if ($confirmations->count_waiting($chatkey) > 1) {
+                $channel->transport()->send_text($chatkey, get_string('whatsapp_confirm_use_button', 'local_jedomi'));
+                return;
+            }
             $waiting = $confirmations->waiting($chatkey);
             if ($waiting !== null) {
                 $channel->transport()->send_text($chatkey, $confirmations->resolve($chatkey, $waiting, $mode));

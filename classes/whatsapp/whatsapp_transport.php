@@ -61,6 +61,50 @@ class whatsapp_transport implements transport {
         return $this->deliver($chatkey, $text);
     }
 
+    /**
+     * Send a text now, only while the window is open: unlike send_text(), a text that cannot be sent now is not held
+     * for later (a confirmation card would expire before the student sees it).
+     *
+     * @param string $chatkey Chat key.
+     * @param string $text WhatsApp text.
+     * @return bool Whether every part was sent.
+     */
+    public function send_now(string $chatkey, string $text): bool {
+        $link = $this->sendable_link($chatkey);
+        return $link !== null && $this->send_parts($link, $text);
+    }
+
+    /**
+     * Send the card of a held action with its reply buttons, now, while the window is open; nothing is held when it
+     * cannot be sent. A card that fits the body of an interactive message is one message with the buttons; a longer
+     * one is sent as text first, then the buttons with a short body. When Meta refuses the buttons, the card goes as
+     * text alone: it already says how to answer by text. Each message counts towards the monthly limit and the usage.
+     *
+     * @param string $chatkey Chat key.
+     * @param string $card WhatsApp text of the card, with how to answer it by text.
+     * @param array<string, string> $buttons Title of each button, keyed by the id WhatsApp sends back (1 to 3).
+     * @param string $shortbody Body of the buttons when the card does not fit in an interactive message.
+     * @return bool Whether the card reached the chat.
+     */
+    public function send_card(string $chatkey, string $card, array $buttons, string $shortbody): bool {
+        $link = $this->sendable_link($chatkey);
+        if ($link === null) {
+            return false;
+        }
+        if (\core_text::strlen($card) <= whatsapp_limits::INTERACTIVE_BODY_LENGTH) {
+            return $this->send_buttons_message($link, $card, $buttons) || $this->send_parts($link, $card);
+        }
+        if (!$this->send_parts($link, $card)) {
+            return false;
+        }
+        if (monthly_cap::allows((int) $link->userid)) {
+            $this->send_buttons_message($link, $shortbody, $buttons);
+        } else {
+            monthly_cap::notify($link);
+        }
+        return true;
+    }
+
     #[\Override]
     public function send_activity(string $chatkey, ?int $timeout = null): bool {
         global $DB;
@@ -126,6 +170,59 @@ class whatsapp_transport implements transport {
             self::closed_window_handler()->reply_held($link, $text);
             return false;
         }
+        return $this->send_parts($link, $text);
+    }
+
+    /**
+     * Link of a chat that can be sent a free-form message now: linked, under the monthly limit (otherwise its notice
+     * is sent) and with the window open. Nothing is held when it cannot.
+     *
+     * @param string $chatkey Chat key.
+     * @return \stdClass|null
+     */
+    private function sendable_link(string $chatkey): ?\stdClass {
+        $link = self::link($chatkey);
+        if ($link === null) {
+            return null;
+        }
+        if (!monthly_cap::allows((int) $link->userid)) {
+            monthly_cap::notify($link);
+            return null;
+        }
+        if (!window::is_open($link, \core\di::get(\core\clock::class)->time())) {
+            return null;
+        }
+        return $link;
+    }
+
+    /**
+     * Send an interactive message with reply buttons to a link whose window is open, and count it.
+     *
+     * @param \stdClass $link Link.
+     * @param string $body Body of the message.
+     * @param array<string, string> $buttons Title of each button, keyed by its id.
+     * @return bool Whether Meta accepted it.
+     */
+    private function send_buttons_message(\stdClass $link, string $body, array $buttons): bool {
+        try {
+            $to = recipient_ref::from_link($link->waid, $link->bsuid);
+            cloud_api_client::instance()->send_buttons($to, $body, $buttons);
+        } catch (\Throwable $e) {
+            self::log_failure('buttons', $e);
+            return false;
+        }
+        usage_meter::add((int) $link->userid, usage_meter::OUTSERVICE);
+        return true;
+    }
+
+    /**
+     * Send a text in parts to a link whose window is open, counting each part.
+     *
+     * @param \stdClass $link Link.
+     * @param string $text WhatsApp text.
+     * @return bool Whether every part was sent.
+     */
+    private function send_parts(\stdClass $link, string $text): bool {
         try {
             $to = recipient_ref::from_link($link->waid, $link->bsuid);
         } catch (\invalid_parameter_exception $e) {

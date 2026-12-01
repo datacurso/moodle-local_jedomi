@@ -32,9 +32,10 @@ interface channel_limits {
      * Format rules of the channel for the system prompt, as a block that ends with a blank line.
      *
      * @param string $userlang Language the model must respond in.
+     * @param int $userid Moodle user of the conversation, for the rules that depend on the user; 0 when unknown.
      * @return string
      */
-    public function format_rules(string $userlang): string;
+    public function format_rules(string $userlang, int $userid = 0): string;
 
     /**
      * Whether the conversation engine sends a progress line (icon and tool names) while the tools run. The notice that

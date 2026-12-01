@@ -94,6 +94,8 @@ final class cleanup_whatsapp_test extends \advanced_testcase {
      */
     public function test_expired_held_actions_are_removed_even_when_claimed(): void {
         global $DB;
+        // The same 15 minutes the confirmation service and the card give an action.
+        $this->assertSame(\local_jedomi\local\service\pending_action_service::EXPIRY, cleanup_whatsapp::ACTION_TTL);
         $actions = [
             'expired' => cleanup_whatsapp::ACTION_TTL + 1,
             'claimed:abc' => cleanup_whatsapp::ACTION_TTL + 60,

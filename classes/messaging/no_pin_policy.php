@@ -30,9 +30,10 @@ namespace local_jedomi\messaging;
  * the writes of a user who needs a PIN before holding them (reason pin_unsupported) and never runs them. No text is
  * ever a PIN here, no PIN is ever confirmed, and there are no PIN texts: asking for one is a coding error.
  *
- * The rule of who needs a PIN still lives in \local_jedomi\local\service\telegram_pin_service::is_required(), with
- * the site setting telegram_require_pin (both names are historical: the rule is the same for every channel). A channel
- * must pass exactly that rule as $required, so a user who needs a PIN on Telegram cannot write without one elsewhere.
+ * Each channel gives its own rule as $required. The roles that can need a PIN are always those of
+ * \local_jedomi\local\service\telegram_pin_service::has_pin_role() (administrators and managers); the setting that
+ * turns the rule on belongs to the channel: telegram_require_pin on Telegram, whatsapp_require_pin on WhatsApp
+ * (\local_jedomi\whatsapp\whatsapp_limits::pin_required()), so the Telegram setting does not affect WhatsApp.
  */
 final class no_pin_policy implements pin_policy {
     /**
