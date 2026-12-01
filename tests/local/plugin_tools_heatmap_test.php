@@ -89,7 +89,8 @@ final class plugin_tools_heatmap_test extends \advanced_testcase {
             + plugin_tools::available($admin, \context_system::instance(), 'web');
         $heatmap = array_filter($tools, static fn(string $name): bool => str_starts_with($name, 'heatmap_'), ARRAY_FILTER_USE_KEY);
 
-        $this->assertCount(7, $heatmap);
+        $this->assertCount(8, $heatmap);
+        $this->assertArrayHasKey('heatmap_get_course_story', $heatmap);
         foreach ($heatmap as $name => $tool) {
             $this->assertTrue(plugin_tools::is_read_only($tool), "$name must only read");
         }
