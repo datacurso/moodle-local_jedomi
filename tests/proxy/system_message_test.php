@@ -397,4 +397,21 @@ final class system_message_test extends \advanced_testcase {
         $this->assertStringContainsString('If a tool answers that its data is still being prepared', $content);
         $this->assertStringContainsString('never say that there is no data', $content);
     }
+
+    /**
+     * 3279: the figures the model gives keep their unit, use the scope of the question, say when there is no data and
+     * count only students.
+     */
+    public function test_figures_rules_cover_units_scope_missing_data_and_students_only(): void {
+        $this->resetAfterTest();
+
+        $content = system_message::build('teacher', [])['content'];
+
+        $this->assertStringContainsString('FIGURES:', $content);
+        $this->assertStringContainsString('Never turn a count of students into hours', $content);
+        $this->assertStringContainsString('only the figures of that group', $content);
+        $this->assertStringContainsString('never show 0%', $content);
+        $this->assertStringContainsString('Count only students', $content);
+        $this->assertStringContainsString('teachers', $content);
+    }
 }

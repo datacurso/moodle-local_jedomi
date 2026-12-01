@@ -200,6 +200,17 @@ class system_message {
                 . " Tell the user that individual students are not shown from the report.\n\n";
         }
 
+        $content .= "FIGURES:\n";
+        $content .= "- Keep the unit of every figure. Never turn a count of students into hours or minutes: a field that adds"
+            . " active students per hour is a number of students (student-hours), not hours of activity.\n";
+        $content .= "- Use the scope of the question: when a group is named, or the report shows one, give only the figures"
+            . " of that group (find its id with the group list first); never reuse the figures of the whole course or of"
+            . " another group, and never round or recalculate a figure a tool already gives.\n";
+        $content .= "- When a tool returns no data, an empty list or says the group is too small, say there is no data;"
+            . " never show 0% or invent a figure.\n";
+        $content .= "- Count only students: leave teachers, managers and other staff out of the number of enrolled students."
+            . " When a heatmap_* tool states how many students the report counts, use that number.\n\n";
+
         $content .= "RESPONSE RULES:\n";
         $content .= "- Be concise and action-oriented.\n";
         // The history, tool results and context labels can be in another language than the question: the latest
