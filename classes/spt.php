@@ -95,7 +95,7 @@ final class spt {
      * @param int $courseid Course of the page, or 0 outside the web chat.
      * @param int[] $owned Course ids the user manages.
      * @param int[] $enrolled Course ids the user is enrolled in.
-     * @param array<string, bool> $capabilities Capabilities, see capabilities().
+     * @param bool[] $capabilities Capabilities, see capabilities().
      * @param array $tools Tool definitions in OpenAI format; the gateway uses them to configure the model.
      * @return array
      */

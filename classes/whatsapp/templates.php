@@ -65,7 +65,7 @@ final class templates {
      * an empty value becomes a dash.
      *
      * @param string $template One of the template constants.
-     * @param array<string, string> $values Value of each datum of the template.
+     * @param string[] $values Value of each datum of the template.
      * @return array Components for cloud_api_client::send_template().
      * @throws \coding_exception For an unknown template or a missing datum.
      */

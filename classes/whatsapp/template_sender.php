@@ -37,7 +37,7 @@ final class template_sender {
      *
      * @param \stdClass $link Link of the student.
      * @param string $template One of the templates constants.
-     * @param array<string, string> $values Value of each datum of the template.
+     * @param string[] $values Value of each datum of the template.
      * @return bool Whether Meta accepted the message.
      * @throws \coding_exception For an unknown template or a missing datum.
      */

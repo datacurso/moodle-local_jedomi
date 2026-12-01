@@ -70,11 +70,11 @@ final class notification_dispatcher {
     /**
      * Send a grade notification to the recipients of a user.
      *
-     * @param array<string, \stdClass> $recipients Links keyed by channel, see grade_recipients().
+     * @param \stdClass[] $recipients Links keyed by channel, see grade_recipients().
      * @param int $cmid Course module of the graded assignment.
      * @param array $notified Assignments notified to the user, keyed by course module id, each with its time.
-     * @param array{courseid: int, course: string, activity: string, grade: string, lang: string} $data Course id,
-     *     course and assignment names as stored, grade as shown to the student and language of the user.
+     * @param array $data Keys courseid (int), course and activity (names as stored), grade (as shown to the student)
+     *     and lang (language of the user).
      * @return bool Whether at least one channel sent it.
      */
     public static function grade_posted(array $recipients, int $cmid, array $notified, array $data): bool {

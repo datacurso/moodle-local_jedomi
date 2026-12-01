@@ -157,7 +157,7 @@ class cloud_api_client {
      *
      * @param recipient_ref $to Recipient.
      * @param string $body Text of the message.
-     * @param array<string, string> $buttons Title of each button, keyed by the id Meta sends back (1 to 3).
+     * @param string[] $buttons Title of each button, keyed by the id Meta sends back (1 to 3).
      * @return array Answer of Meta.
      * @throws \coding_exception When there are no buttons or more than three.
      * @throws cloud_api_exception
@@ -181,7 +181,7 @@ class cloud_api_client {
      * @param recipient_ref $to Recipient.
      * @param string $body Text of the message.
      * @param string $buttontext Text of the button that opens the list.
-     * @param array<string, string> $rows Title of each row, keyed by the id Meta sends back (1 to 10).
+     * @param string[] $rows Title of each row, keyed by the id Meta sends back (1 to 10).
      * @param string $sectiontitle Title of the section; none when empty.
      * @return array Answer of Meta.
      * @throws \coding_exception When there are no rows or more than ten.
@@ -494,7 +494,7 @@ class cloud_api_client {
      * @param string $op Operation, for the log.
      * @param string $url Address.
      * @param array|null $payload JSON body of a POST; null for a GET.
-     * @param array<string, string> $redact Values hidden from the log and the errors, with their replacement.
+     * @param string[] $redact Values hidden from the log and the errors, with their replacement.
      * @return array Decoded answer.
      * @throws cloud_api_exception
      */
@@ -523,7 +523,7 @@ class cloud_api_client {
      * @param string $url Address.
      * @param string|null $body JSON body of a POST; null for a GET.
      * @param array $options \curl options.
-     * @param array<string, string> $redact Values hidden from the log and the errors, with their replacement.
+     * @param string[] $redact Values hidden from the log and the errors, with their replacement.
      * @param \Closure|null $aborted Called with the HTTP status right after the request, before its errors are read, so
      *        a request a write callback stopped fails with its own reason.
      * @return string Body of the answer; empty when a write callback took it.
@@ -587,7 +587,7 @@ class cloud_api_client {
      * Text with the access token and the given values hidden.
      *
      * @param string $text Text.
-     * @param array<string, string> $redact Values hidden, with their replacement.
+     * @param string[] $redact Values hidden, with their replacement.
      * @return string
      */
     private function redact(string $text, array $redact = []): string {

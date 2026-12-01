@@ -55,6 +55,7 @@ final class cloud_api_client_test extends \advanced_testcase {
      *
      * @param array $responses Responses as [body, http code, curl error, curl errno].
      * @param string $token Access token.
+     * @param int $chunksize Bytes handed to a write callback at a time.
      * @return cloud_api_client
      */
     private static function client(array $responses, string $token = self::TOKEN, int $chunksize = 4): cloud_api_client {

@@ -82,7 +82,7 @@ class whatsapp_transport implements transport {
      *
      * @param string $chatkey Chat key.
      * @param string $card WhatsApp text of the card, with how to answer it by text.
-     * @param array<string, string> $buttons Title of each button, keyed by the id WhatsApp sends back (1 to 3).
+     * @param string[] $buttons Title of each button, keyed by the id WhatsApp sends back (1 to 3).
      * @param string $shortbody Body of the buttons when the card does not fit in an interactive message.
      * @return bool Whether the card reached the chat.
      */
@@ -200,7 +200,7 @@ class whatsapp_transport implements transport {
      *
      * @param \stdClass $link Link.
      * @param string $body Body of the message.
-     * @param array<string, string> $buttons Title of each button, keyed by its id.
+     * @param string[] $buttons Title of each button, keyed by its id.
      * @return bool Whether Meta accepted it.
      */
     private function send_buttons_message(\stdClass $link, string $body, array $buttons): bool {
