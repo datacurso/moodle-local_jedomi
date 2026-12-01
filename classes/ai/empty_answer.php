@@ -19,7 +19,8 @@ namespace local_jedomi\ai;
 /**
  * Final answers without text, and the request that asks for the answer again.
  *
- * Some models end without any text: out of tokens while thinking (finish_reason "length"), or with an empty "stop".
+ * Some models end without any text: out of tokens while thinking (finish_reason "length"), or with an empty "stop". The
+ * thinking text of the model is never text: it is not an answer and never reaches the user.
  * The web chat, Telegram and the agents ask once more with {@see retry_message()}; the request keeps the same
  * maximum tokens (custom_max_tokens with the custom service), it only asks for a short answer.
  *
@@ -31,17 +32,14 @@ final class empty_answer {
     /**
      * Whether a normalised answer of {@see client::complete()} is a final answer without text.
      *
-     * An answer out of tokens counts as empty even with thinking text, which is cut and never an answer. After an empty
-     * "stop", the thinking text is still shown as before.
+     * The thinking of the model (its reasoning field, or a block between think tags in the text) is never an answer: an
+     * answer with only thinking is empty, whatever its finish reason.
      *
      * @param array $answer Normalised answer: content, tool_calls, finish_reason, reasoning.
      * @return bool
      */
     public static function is_empty(array $answer): bool {
-        if (!empty($answer['tool_calls']) || trim((string) ($answer['content'] ?? '')) !== '') {
-            return false;
-        }
-        return ($answer['finish_reason'] ?? '') === 'length' || trim((string) ($answer['reasoning'] ?? '')) === '';
+        return empty($answer['tool_calls']) && leaked_output::strip_thinking((string) ($answer['content'] ?? '')) === '';
     }
 
     /**

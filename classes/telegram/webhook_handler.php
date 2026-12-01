@@ -2188,8 +2188,8 @@ class webhook_handler {
             return ['type' => 'tool_calls', 'tool_calls' => $answer['tool_calls']];
         }
 
-        // Text response: prefer content, fall back to reasoning (thinking tokens).
-        $text = ($answer['content'] ?? '') !== '' ? $answer['content'] : ($answer['reasoning'] ?? '');
+        // Text response: the thinking of the model (its reasoning, or think blocks in the text) is never shown.
+        $text = \local_jedomi\ai\leaked_output::strip_thinking((string) ($answer['content'] ?? ''));
         if ($text === '') {
             return null;
         }

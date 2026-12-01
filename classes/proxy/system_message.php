@@ -200,6 +200,13 @@ class system_message {
                 . " Tell the user that individual students are not shown from the report.\n\n";
         }
 
+        $content .= "READING AND ANSWERING:\n";
+        $content .= "- Questions that only read data: call the tools and answer in the same turn. Never ask for permission or"
+            . " confirmation to read, and do not ask the user for a course, group or dates that you can find with a tool or"
+            . " that the page already gives (the course of the page, the last weeks); say which ones you used.\n";
+        $content .= "- Never write a tool call or your reasoning in the answer: make the call with the tool, and write only"
+            . " the answer for the user, in the language of the user.\n\n";
+
         $content .= "FIGURES:\n";
         $content .= "- Keep the unit of every figure. Never turn a count of students into hours or minutes: a field that adds"
             . " active students per hour is a number of students (student-hours), not hours of activity.\n";

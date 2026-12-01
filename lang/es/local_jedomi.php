@@ -435,6 +435,7 @@ $string['error_search_tables_failed'] = 'search_tables failed: {$a}';
 $string['error_student_data_from_report'] = 'Desde el reporte de Heatmap no se entregan datos de estudiantes en particular. Da cifras y agregados con las herramientas de Heatmap, y dile al usuario que desde el reporte no se dan nombres ni notas de estudiantes individuales.';
 $string['error_telegram_e006'] = '❌ Respuesta inválida del servicio Jedomi (E006). Inténtelo de nuevo.';
 $string['error_telegram_e007'] = '❌ Secreto de webhook inválido (E007). Contacte al administrador.';
+$string['error_tool_call_as_text'] = 'La IA escribió una llamada a una herramienta en lugar de una respuesta, tampoco al pedírsela de nuevo. Intente reformular la pregunta.';
 $string['error_tool_loop_detected'] = 'Llamada a herramienta repetida bloqueada. Use otra herramienta o ejecute con nuevos parámetros.';
 $string['error_tool_repeated'] = 'Jedomi se detuvo porque la herramienta {$a} falló varias veces con el mismo error. Intente reformular la pregunta o pedir algo más concreto.';
 $string['error_tool_unexpected'] = 'La herramienta se detuvo por un error inesperado ({$a}).';

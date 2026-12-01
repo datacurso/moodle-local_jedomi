@@ -457,6 +457,12 @@ class handler {
         $timelimit = self::question_time_limit();
         $configuredtimeout = \local_jedomi\ai\client::configured_timeout();
         $retriedempty = false;
+        $retriedcall = false;
+        // Names of every tool, offered or not: a call written as text with any of them is never shown.
+        $toolnames = array_merge(
+            \local_jedomi\local\plugin_tools::RESERVED_NAMES,
+            array_column(array_column($tools, 'function'), 'name')
+        );
         // Personal data of the messages and of the tool results reaches the AI anonymised with the level of the
         // Privacy tab; the answer shown to the user gets the real values back.
         $anonymizer = $anonymizer ?? new \local_jedomi\local\anonymizer();
@@ -515,6 +521,19 @@ class handler {
                 }
                 flush();
                 return false;
+            }
+
+            if ($response['type'] === 'text' && \local_jedomi\ai\leaked_output::is_tool_call_text($response['content'], $toolnames)) {
+                // The model wrote its tool call as text, so it did not run: it is never shown, and the model is asked once
+                // to make the call or to answer.
+                \local_jedomi_log('AI_TOOL_CALL_AS_TEXT', ['iteration' => $i, 'retried' => $retriedcall]);
+                if ($retriedcall) {
+                    self::send_error(['code' => 'tool_call_as_text', 'message' => get_string('error_tool_call_as_text', 'local_jedomi')]);
+                    return false;
+                }
+                $retriedcall = true;
+                $messages[] = \local_jedomi\ai\leaked_output::retry_message();
+                continue;
             }
 
             if ($response['type'] === 'text') {
@@ -712,9 +731,8 @@ class handler {
             return ['type' => 'empty', 'finish_reason' => (string) ($answer['finish_reason'] ?? '')];
         }
 
-        // Text response: prefer content, fall back to reasoning (thinking tokens).
-        $text = $answer['content'] !== '' ? $answer['content'] : ($answer['reasoning'] ?? '');
-        return ['type' => 'text', 'content' => $text];
+        // Text response: the thinking of the model (its reasoning, or think blocks in the text) is never shown.
+        return ['type' => 'text', 'content' => \local_jedomi\ai\leaked_output::strip_thinking((string) $answer['content'])];
     }
 
     /**

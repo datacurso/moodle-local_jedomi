@@ -33,8 +33,14 @@ final class empty_answer_test extends \advanced_testcase {
      */
     public static function answers_provider(): array {
         return [
-            'stop with thinking text is shown' => [
-                ['content' => '', 'tool_calls' => [], 'finish_reason' => 'stop', 'reasoning' => 'The answer is 4.'], false,
+            'stop with thinking text only is empty: the thinking is never an answer' => [
+                ['content' => '', 'tool_calls' => [], 'finish_reason' => 'stop', 'reasoning' => 'The answer is 4.'], true,
+            ],
+            'only a think block in the text is empty' => [
+                ['content' => '<think>The answer is 4.</think>', 'tool_calls' => [], 'finish_reason' => 'stop'], true,
+            ],
+            'text after a think block is an answer' => [
+                ['content' => "<think>Hm.</think>\nIt is 4.", 'tool_calls' => [], 'finish_reason' => 'stop'], false,
             ],
             'stop without any text' => [['content' => '', 'tool_calls' => [], 'finish_reason' => 'stop'], true],
             'out of tokens without thinking text' => [
@@ -52,7 +58,7 @@ final class empty_answer_test extends \advanced_testcase {
     }
 
     /**
-     * REL-001: only a final answer with no text, no tool call and (unless out of tokens) no thinking text is empty.
+     * REL-001: only a final answer with no text and no tool call is empty; thinking text is never text (3280).
      *
      * @dataProvider answers_provider
      * @param array $answer Normalised answer.
