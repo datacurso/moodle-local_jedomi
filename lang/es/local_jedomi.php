@@ -432,6 +432,7 @@ $string['error_own_data_arguments'] = 'Argumento(s) no admitido(s): {$a}. Estas 
 $string['error_post_required'] = 'Esta solicitud debe enviarse con POST.';
 $string['error_question_time_limit'] = 'Jedomi dejó de trabajar en esta pregunta después de {$a} minutos. Intente con una pregunta más corta o más concreta.';
 $string['error_search_tables_failed'] = 'search_tables failed: {$a}';
+$string['error_student_data_from_report'] = 'Desde el reporte de Heatmap no se entregan datos de estudiantes en particular. Da cifras y agregados con las herramientas de Heatmap, y dile al usuario que desde el reporte no se dan nombres ni notas de estudiantes individuales.';
 $string['error_telegram_e006'] = '❌ Respuesta inválida del servicio Jedomi (E006). Inténtelo de nuevo.';
 $string['error_telegram_e007'] = '❌ Secreto de webhook inválido (E007). Contacte al administrador.';
 $string['error_tool_loop_detected'] = 'Llamada a herramienta repetida bloqueada. Use otra herramienta o ejecute con nuevos parámetros.';

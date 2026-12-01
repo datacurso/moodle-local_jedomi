@@ -432,6 +432,7 @@ $string['error_own_data_arguments'] = 'Unsupported argument(s): {$a}. These tool
 $string['error_post_required'] = 'This request must be sent with POST.';
 $string['error_question_time_limit'] = 'Jedomi stopped working on this question after {$a} minutes. Try a shorter or more specific question.';
 $string['error_search_tables_failed'] = 'search_tables failed: {$a}';
+$string['error_student_data_from_report'] = 'Data of particular students is not available from the Heatmap report. Give counts and aggregates from the Heatmap tools, and tell the user that names and grades of individual students are not given from the report.';
 $string['error_telegram_e006'] = '❌ Invalid response from Jedomi service (E006). Please try again.';
 $string['error_telegram_e007'] = '❌ Invalid webhook secret (E007). Contact your administrator.';
 $string['error_tool_loop_detected'] = 'Repeated identical tool call blocked. Use a different tool or execute with new parameters.';

@@ -156,11 +156,13 @@ class handler {
 
         $voicemode = !empty($input['voice_mode']) && \local_jedomi\ai\model_settings::is_voice_enabled();
         $system = system_message::build($role, $spt, $context, $voicemode);
+        // From the page of the Heatmap report the chat never gives data of particular students (see report_privacy).
+        $reportpage = \local_jedomi\local\report_privacy::is_report_page((string) ($context['page_url'] ?? ''));
         // The signed course is also the context the tools of other plugins are offered in.
         $requestcontext = $courseid > SITEID
             ? (\context_course::instance($courseid, IGNORE_MISSING) ?: \context_system::instance())
             : \context_system::instance();
-        if (self::run(array_merge([$system], $messages), $role, $userid, $anonymizer, $requestcontext, $courseid)) {
+        if (self::run(array_merge([$system], $messages), $role, $userid, $anonymizer, $requestcontext, $courseid, $reportpage)) {
             // Audit trail without the conversation: who was answered, where and through which channel.
             \local_jedomi\event\chat_answered::create_for_channel('web', $requestcontext, $userid)->trigger();
         }
@@ -372,6 +374,8 @@ class handler {
      * @param \context|null $toolcontext Context the tools of other plugins are offered in (the signed course or the
      *                                   system); null offers none.
      * @param int    $courseid Course signed in the permissions (0 outside a course): held actions keep it.
+     * @param bool   $reportpage Whether the chat is open on the Heatmap report: no tool gives data of particular students
+     *                           ({@see \local_jedomi\local\report_privacy}).
      * @return bool True when an answer of the AI was sent to the user, false on an error or a stopped answer.
      */
     public static function run(
@@ -380,7 +384,8 @@ class handler {
         int $userid,
         ?\local_jedomi\local\anonymizer $anonymizer = null,
         ?\context $toolcontext = null,
-        int $courseid = 0
+        int $courseid = 0,
+        bool $reportpage = false
     ): bool {
         require_once(__DIR__ . '/../../lib.php');
         \local_jedomi_log('RUN_START', ['role' => $role, 'user_message_count' => count($messages)]);
@@ -393,7 +398,7 @@ class handler {
             self::send_event(['_jedomi_heartbeat' => ['elapsed' => self::now() - $started]]);
         }, $abortcheck);
         try {
-            return self::run_rounds($messages, $role, $userid, $anonymizer, $started, $toolcontext, $courseid);
+            return self::run_rounds($messages, $role, $userid, $anonymizer, $started, $toolcontext, $courseid, $reportpage);
         } finally {
             \local_jedomi\ai\heartbeat::stop();
         }
@@ -418,6 +423,7 @@ class handler {
      * @param int    $started  Time the question started.
      * @param \context|null $toolcontext Context the tools of other plugins are offered in; null offers none.
      * @param int    $courseid Course signed in the permissions (0 outside a course).
+     * @param bool   $reportpage Whether the chat is open on the Heatmap report (no data of particular students).
      * @return bool True when an answer of the AI was sent to the user.
      */
     private static function run_rounds(
@@ -427,7 +433,8 @@ class handler {
         ?\local_jedomi\local\anonymizer $anonymizer,
         int $started,
         ?\context $toolcontext,
-        int $courseid = 0
+        int $courseid = 0,
+        bool $reportpage = false
     ): bool {
 
         $tools = spt_validator::get_tool_definitions($role);
@@ -439,6 +446,11 @@ class handler {
         // can run under their names: a plugin tool that was not offered is an unknown tool.
         $plugintools = $toolcontext !== null ? \local_jedomi\local\plugin_tools::available($userid, $toolcontext, 'web') : [];
         $tools = array_merge($tools, \local_jedomi\local\plugin_tools::definitions($plugintools));
+        if ($reportpage) {
+            // The tools that read the database freely are not offered from the report; a call to any of them, or to a
+            // web service with data of users, is refused below.
+            $tools = \local_jedomi\local\report_privacy::filter_tools($tools);
+        }
         $toolrepeatcounts = [];
         // The same call failing with the same error stops the question (the loop detector cuts identical calls later).
         $toolerrors = new \local_jedomi\local\repeated_tool_error();
@@ -544,11 +556,13 @@ class handler {
 
                 // JEDOMI-SEC-008: a tool that was not offered to the role is neither held nor run.
                 $offered = self::is_offered_tool($name, $tools);
+                // From the Heatmap report no call gives data of particular students, whatever the user asks.
+                $refusal = $reportpage ? \local_jedomi\local\report_privacy::refusal($name, $args) : null;
 
                 // A tool that changes data does not run now: it waits for the user's confirmation
                 // and the turn ends, so the model cannot act on a result that does not exist yet.
                 // A plugin tool that does not declare it only reads waits for the confirmation too.
-                if (!$offered || $unrestored !== null) {
+                if (!$offered || $unrestored !== null || $refusal !== null) {
                     $pending = null;
                 } else if (isset($plugintools[$name]) && !\local_jedomi\local\plugin_tools::is_read_only($plugintools[$name])) {
                     $pending = pending_action_service::hold_plugin_tool($userid, $name, $args, $toolcontext);
@@ -593,6 +607,9 @@ class handler {
                         'detail' => get_string('error_tool_loop_detected', 'local_jedomi'),
                     ]);
                     \local_jedomi_log('LOOP_DETECTED', ['tool' => $name, 'count' => $toolrepeatcounts[$callkey]]);
+                } else if ($refusal !== null) {
+                    \local_jedomi_log('TOOL_REFUSED_FROM_REPORT', ['tool' => $name]);
+                    $result = json_encode($refusal);
                 } else if ($unrestored !== null) {
                     \local_jedomi_log('TOOL_UNRESTORED_PLACEHOLDER', ['tool' => $name]);
                     $result = $unrestored;

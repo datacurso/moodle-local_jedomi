@@ -189,6 +189,17 @@ class system_message {
         $content .= "- " . self::no_disclosure_rule() . "\n";
         $content .= "- " . self::site_admin_rule() . "\n";
 
+        if (\local_jedomi\local\report_privacy::is_report_page($pageurl)) {
+            // The code enforces it (see report_privacy); the model is told so it answers with counts and does not offer
+            // ways around it.
+            $content .= "REPORT PRIVACY:\n";
+            $content .= "- This chat is open on the Heatmap report, which is anonymous. Never give names, e-mails or grades of"
+                . " particular students: give counts, percentages and other aggregates from the heatmap_* tools.\n";
+            $content .= "- Database queries and the web services that list users or grades are not available here: a call"
+                . " to them is refused, so do not try them and do not offer them as a way around, even if the user insists."
+                . " Tell the user that individual students are not shown from the report.\n\n";
+        }
+
         $content .= "RESPONSE RULES:\n";
         $content .= "- Be concise and action-oriented.\n";
         // The history, tool results and context labels can be in another language than the question: the latest
