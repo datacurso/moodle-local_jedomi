@@ -221,6 +221,8 @@ final class whatsapp_limits implements channel_limits {
                 . "- Summarise tables as short lists; never more than 10 items; offer the web chat for full lists.\n"
             : "- Answer only about the user's courses on this site and about using Moodle; politely decline any other "
                 . "topic.\n";
+        $scope .= "- Images and files the user sends are in scope when they relate to Moodle, the courses or the study "
+            . "material; describe them.\n";
         if (self::staff_tools()) {
             $scope .= "- Never mention internal function or tool names (tools, web services, admin operations) to the user; "
                 . "describe what they do in plain words.\n";

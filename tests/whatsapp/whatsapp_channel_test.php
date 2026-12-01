@@ -201,6 +201,19 @@ final class whatsapp_channel_test extends \advanced_testcase {
     }
 
     /**
+     * An image or file the user sends is in scope when it relates to Moodle, the courses or the study material, with
+     * the staff tools off and on, so an attached badge or screenshot of Moodle is described instead of declined.
+     */
+    public function test_the_prompt_rules_keep_related_attachments_in_scope(): void {
+        $rule = 'Images and files the user sends are in scope when they relate to Moodle, the courses or the study '
+            . 'material; describe them.';
+        $this->assertStringContainsString($rule, (new whatsapp_limits())->format_rules('Spanish'));
+
+        set_config('whatsapp_staff_tools', 1, 'local_jedomi');
+        $this->assertStringContainsString($rule, (new whatsapp_limits())->format_rules('Spanish'));
+    }
+
+    /**
      * With the staff tools on, the rules widen the topic to this Moodle site and its data, and keep lists short: at
      * most 10 items, with the web chat offered for the full list. With them off the student rules stay as they were.
      */
