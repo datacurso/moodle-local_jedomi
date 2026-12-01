@@ -87,10 +87,14 @@ final class plugin_tools_heatmap_story_test extends \advanced_testcase {
     private function resolve(array $data, string $downloadurl): array {
         $url = new \moodle_url($downloadurl);
         $this->assertSame((int) $data['course']->id, (int) $url->get_param('courseid'));
-        return \local_datacurso_heatmap\local\story\request::from_token(
+        // The link carries plain parameters only: no signed token to copy wrong.
+        $this->assertNull($url->get_param('token'));
+        return \local_datacurso_heatmap\local\story\request::from_link(
             $data['course'],
-            (string) $url->get_param('token'),
-            (int) $data['teacher']->id
+            (string) $url->get_param('from'),
+            (string) $url->get_param('to'),
+            (int) $url->get_param('groupid'),
+            (string) $url->get_param('format')
         );
     }
 
@@ -106,6 +110,7 @@ final class plugin_tools_heatmap_story_test extends \advanced_testcase {
         $answer = $this->ask_story($data, 'pdf', $from, $to);
 
         $this->assertNotSame('', $answer['downloadurl']);
+        $this->assertArrayNotHasKey('expires', $answer);
         $this->assertStringStartsWith((new \moodle_url('/local/datacurso_heatmap/story.php'))->out(false), $answer['downloadurl']);
         $this->assertStringContainsString("-story-{$from}_{$to}", $answer['filename']);
         $result = $this->resolve($data, $answer['downloadurl']);

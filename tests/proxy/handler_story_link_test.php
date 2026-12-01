@@ -72,7 +72,7 @@ final class handler_story_link_test extends \advanced_testcase {
 
     /**
      * The teacher asks for the story, the model repeats the link it was given as a markdown link and the answer
-     * streamed to the teacher carries the original link, token included.
+     * streamed to the teacher carries the original link, with its plain parameters (dates, group, format).
      *
      * @dataProvider levels
      * @param string $level Anonymisation level; '' keeps the default.
@@ -121,9 +121,6 @@ final class handler_story_link_test extends \advanced_testcase {
         }
 
         $this->assertNotSame('', $seenbymodel, 'The tool result reached the model with a download link');
-        if ($level === 'strict') {
-            $this->assertStringContainsString('[id_', $seenbymodel, 'The strict level hides the token from the model');
-        }
         $text = '';
         foreach (explode("\n", $output) as $line) {
             $event = str_starts_with($line, 'data: ') ? json_decode(substr($line, 6), true) : null;
@@ -135,11 +132,16 @@ final class handler_story_link_test extends \advanced_testcase {
         preg_match('~\[Download the story\]\(([^)\s]+)\)~', $text, $m);
         $delivered = new \moodle_url(html_entity_decode($m[1]));
         $this->assertSame((int) $data['course']->id, (int) $delivered->get_param('courseid'));
-        // The delivered token is a link the story page accepts for this teacher, not a placeholder.
-        $result = \local_datacurso_heatmap\local\story\request::from_token(
+        // The link has plain parameters and no token; what the anonymiser masks in it is restored, so the story page
+        // accepts it for this teacher.
+        $this->assertNull($delivered->get_param('token'));
+        $this->assertSame('pdf', $delivered->get_param('format'));
+        $result = \local_datacurso_heatmap\local\story\request::from_link(
             $data['course'],
-            (string) $delivered->get_param('token'),
-            (int) $teacher->id
+            (string) $delivered->get_param('from'),
+            (string) $delivered->get_param('to'),
+            (int) $delivered->get_param('groupid'),
+            (string) $delivered->get_param('format')
         );
         $this->assertArrayHasKey('path', $result, "Level '$level': the delivered link does not open the story");
         $this->assertStringNotContainsString('[id_', $text);
