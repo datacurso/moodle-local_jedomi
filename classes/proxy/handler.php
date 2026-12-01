@@ -93,6 +93,8 @@ class handler {
      */
     public static function run_from_request(array $input, string $role, array $spt, int $userid): void {
         $context = is_array($input['context'] ?? null) ? $input['context'] : [];
+        // The address as the browser sent it, before it is cleaned or anonymised (see report_privacy).
+        $rawpageurl = is_string($context['page_url'] ?? null) ? $context['page_url'] : '';
         // Only user questions and assistant texts come from the browser (JEDOMI-SEC-002); the channel and the output
         // of the system message are fixed by the server for the web chat, never taken from the browser.
         $messages = self::browser_messages(is_array($input['messages'] ?? null) ? $input['messages'] : []);
@@ -152,12 +154,16 @@ class handler {
         // One anonymiser for the whole request: the messages, the page context and the tool results share its
         // placeholders, so the arguments the AI proposes and its answer get the real values back.
         $anonymizer = new \local_jedomi\local\anonymizer();
+        // From the Heatmap report the chat never gives data of particular students (see report_privacy). The mark of the
+        // signed permissions decides; the address of the page, read before it is cleaned, can only add the restriction.
+        // Set by the server on every request: a value of the browser is overwritten.
+        $reportpage = \local_jedomi\local\report_privacy::is_report_session($spt)
+            || \local_jedomi\local\report_privacy::is_report_page($rawpageurl);
+        $context['report_mode'] = $reportpage;
         $context = self::anonymize_context($context, $anonymizer);
 
         $voicemode = !empty($input['voice_mode']) && \local_jedomi\ai\model_settings::is_voice_enabled();
         $system = system_message::build($role, $spt, $context, $voicemode);
-        // From the page of the Heatmap report the chat never gives data of particular students (see report_privacy).
-        $reportpage = \local_jedomi\local\report_privacy::is_report_page((string) ($context['page_url'] ?? ''));
         // The signed course is also the context the tools of other plugins are offered in.
         $requestcontext = $courseid > SITEID
             ? (\context_course::instance($courseid, IGNORE_MISSING) ?: \context_system::instance())

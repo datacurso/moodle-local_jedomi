@@ -189,7 +189,7 @@ class system_message {
         $content .= "- " . self::no_disclosure_rule() . "\n";
         $content .= "- " . self::site_admin_rule() . "\n";
 
-        if (\local_jedomi\local\report_privacy::is_report_page($pageurl)) {
+        if (!empty($context['report_mode']) || \local_jedomi\local\report_privacy::is_report_page($pageurl)) {
             // The code enforces it (see report_privacy); the model is told so it answers with counts and does not offer
             // ways around it.
             $content .= "REPORT PRIVACY:\n";

@@ -1215,9 +1215,11 @@ function local_jedomi_spt_signing_string(array $payload): string {
  * gateway can verify it.
  *
  * @param  string $role The Jedomi role shortname (admin|manager|teacher|student).
+ * @param  string $source Where the chat is opened from, signed with the rest (for example the Heatmap report, see
+ *                        \local_jedomi\local\report_privacy); '' for any other page.
  * @return array        The signed SPT payload including the 'signature' key.
  */
-function local_jedomi_generate_spt(string $role): array {
+function local_jedomi_generate_spt(string $role, string $source = ''): array {
     global $USER, $COURSE, $CFG, $DB;
 
     $sysctx    = context_system::instance();
@@ -1277,6 +1279,9 @@ function local_jedomi_generate_spt(string $role): array {
         'moodle_url'          => $CFG->wwwroot,
         'expires'             => time() + 1800, // 30 minutes (conversations with several tool calls).
     ];
+    if ($source !== '') {
+        $payload['source'] = $source;
+    }
 
     // HMAC signature with the static secret, the same one the Python gateway uses to verify it.
     // sesskey() is part of the payload (not the key) to bind the token to the session:

@@ -244,6 +244,77 @@ final class handler_report_privacy_test extends \advanced_testcase {
     }
 
     /**
+     * J-1: a session signed as the report keeps the restriction when the browser omits or forges the page address.
+     */
+    public function test_a_report_session_stays_restricted_when_the_page_address_is_omitted_or_forged(): void {
+        $this->setAdminUser();
+        [, $spt] = $this->setup_course();
+        $spt['source'] = \local_jedomi\local\report_privacy::SOURCE;
+        foreach (['', '/course/view.php', '/my/'] as $page) {
+            $fake = new fake_ai_client();
+            $fake->enqueue_tool_calls([$this->call('c1', 'execute_sql', $this->sql_for_names())]);
+            $fake->enqueue_text('Counts only.');
+
+            $this->ask($fake, $spt, 'admin', $page, (int) get_admin()->id);
+
+            $this->assertNotContains('execute_sql', array_column(array_column($fake->calls[0]['tools'], 'function'), 'name'), $page);
+            $this->assertSame('student_data_not_available_from_report', $this->result($fake->calls[1], 'c1')['error'], $page);
+            $this->assertStringContainsString('REPORT PRIVACY', $fake->calls[0]['messages'][0]['content'], $page);
+        }
+    }
+
+    /**
+     * J-1: the page address still adds the restriction when the permissions do not carry the mark.
+     */
+    public function test_the_page_address_alone_still_restricts(): void {
+        $this->setAdminUser();
+        [, $spt] = $this->setup_course();
+        $fake = new fake_ai_client();
+        $fake->enqueue_text('Hello.');
+
+        $this->ask($fake, $spt, 'admin', self::REPORT_PAGE, (int) get_admin()->id);
+
+        $this->assertNotContains('execute_sql', array_column(array_column($fake->calls[0]['tools'], 'function'), 'name'));
+    }
+
+    /**
+     * J-2: in report mode an administration tool and a tool of an unknown plugin are not offered and, called anyway,
+     * are refused.
+     */
+    public function test_the_allow_list_blocks_admin_execute_and_unknown_tools(): void {
+        $this->setAdminUser();
+        [, $spt] = $this->setup_course();
+        $fake = new fake_ai_client();
+        $fake->enqueue_tool_calls([$this->call('c1', 'admin_execute', ['name' => 'x'])]);
+        $fake->enqueue_tool_calls([$this->call('c2', 'otherplugin_list_users', [])]);
+        $fake->enqueue_text('Counts only.');
+
+        $this->ask($fake, $spt, 'admin', self::REPORT_PAGE, (int) get_admin()->id);
+
+        $offered = array_column(array_column($fake->calls[0]['tools'], 'function'), 'name');
+        $this->assertNotContains('admin_execute', $offered);
+        $this->assertSame('student_data_not_available_from_report', $this->result($fake->calls[2], 'c1')['error']);
+        $this->assertSame('student_data_not_available_from_report', $this->result($fake->calls[2], 'c2')['error']);
+    }
+
+    /**
+     * J-3: the address is checked as the browser sent it, before it is anonymised and cleaned, also with a site in a
+     * subdirectory.
+     */
+    public function test_the_raw_address_is_checked_with_a_subdirectory_site(): void {
+        global $CFG;
+        $CFG->wwwroot = 'https://example.com/moodle';
+        $this->setAdminUser();
+        [, $spt] = $this->setup_course();
+        $fake = new fake_ai_client();
+        $fake->enqueue_text('Hello.');
+
+        $this->ask($fake, $spt, 'admin', '/moodle/local/datacurso_heatmap/view.php?courseid=2', (int) get_admin()->id);
+
+        $this->assertNotContains('execute_sql', array_column(array_column($fake->calls[0]['tools'], 'function'), 'name'));
+    }
+
+    /**
      * Dangerous actions stay with the administrators: a teacher is not offered the administration operations and cannot
      * delete users or courses through the web services, and a student gets no tool that changes anything.
      */

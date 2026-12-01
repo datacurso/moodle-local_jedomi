@@ -71,6 +71,15 @@ try {
     // signed for the same course; otherwise a new one is signed for the course checked above.
     $sptraw = optional_param('spt', '', PARAM_RAW);
     $spt = $sptraw === '' ? null : json_decode($sptraw, true);
+    // The page of the Heatmap report gave the panel a signed token: the permissions are then signed as the report's,
+    // and permissions without that mark are not reused (the chat of the report is restricted by them, see report_privacy).
+    $reportsession = \local_jedomi\local\report_privacy::token_is_valid(
+        optional_param('reportsig', '', PARAM_ALPHANUM),
+        (int) $USER->id
+    );
+    if (is_array($spt) && $reportsession && !\local_jedomi\local\report_privacy::is_report_session($spt)) {
+        $spt = null;
+    }
     if (is_array($spt)) {
         $signed = local_jedomi_signed_request_course($spt, (int) $COURSE->id);
         if ($signed['error'] !== null) {
@@ -80,7 +89,10 @@ try {
         }
     } else {
         require_sesskey();
-        $spt = local_jedomi_generate_spt(local_jedomi_get_user_role());
+        $spt = local_jedomi_generate_spt(
+            local_jedomi_get_user_role(),
+            $reportsession ? \local_jedomi\local\report_privacy::SOURCE : ''
+        );
     }
 
     // The page the panel is on, as the page gave it when it was rendered: checked and cleaned before it is used (an

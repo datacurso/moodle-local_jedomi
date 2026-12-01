@@ -16,6 +16,9 @@
 
 namespace local_jedomi\local;
 
+global $CFG;
+require_once($CFG->dirroot . '/local/jedomi/lib.php');
+
 /**
  * The chat opened from the Heatmap report never hands out data of particular students (restriction in code).
  *
@@ -75,5 +78,95 @@ final class report_privacy_test extends \advanced_testcase {
         $this->assertSame('student_data_not_available_from_report', report_privacy::refusal('execute_sql', ['sql' => 'x'])['error']);
         // The aliases of the model resolve to the same function.
         $this->assertNotNull(report_privacy::refusal('call_webservice', ['function' => 'core_user_get_users']));
+    }
+
+    /**
+     * J-3: the check reads the raw address: a site in a subdirectory, a relative path with that subdirectory and an
+     * address that the page path cleaner would drop are all still the report.
+     */
+    public function test_report_is_recognised_on_a_site_in_a_subdirectory_and_in_raw_addresses(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $CFG->wwwroot = 'https://example.com/moodle';
+
+        $this->assertTrue(report_privacy::is_report_page('/moodle/local/datacurso_heatmap/view.php?courseid=2'));
+        $this->assertTrue(report_privacy::is_report_page('https://example.com/moodle/local/datacurso_heatmap/view.php'));
+        $this->assertTrue(report_privacy::is_report_page('/x/../local/datacurso_heatmap/view.php'));
+        $this->assertTrue(report_privacy::is_report_page('/LOCAL/Datacurso_Heatmap/view.php'));
+        $this->assertTrue(report_privacy::is_report_page('/local/datacurso_heatmap/view.php%20x'));
+        $this->assertFalse(report_privacy::is_report_page('/moodle/course/view.php'));
+    }
+
+    /**
+     * J-2: in report mode only the Heatmap tools and the web service tools are offered; the administration tools and the
+     * tool of an unknown plugin are not.
+     */
+    public function test_only_allowed_tools_are_offered_from_the_report(): void {
+        $tools = array_map(
+            static fn(string $name): array => ['type' => 'function', 'function' => ['name' => $name]],
+            ['admin_execute', 'admin_search', 'send_messages', 'otherplugin_list_users', 'document_read',
+                'ws_search', 'ws_describe', 'ws_execute', 'heatmap_get_findings']
+        );
+
+        $names = array_column(array_column(report_privacy::filter_tools($tools), 'function'), 'name');
+
+        $this->assertSame(['ws_search', 'ws_describe', 'ws_execute', 'heatmap_get_findings'], $names);
+    }
+
+    /**
+     * J-2: a call to a tool that is not in the allow-list is refused too, whatever its name.
+     */
+    public function test_calls_to_tools_out_of_the_allow_list_are_refused_from_the_report(): void {
+        foreach (['admin_execute', 'otherplugin_list_users', 'send_messages', 'document_read'] as $tool) {
+            $refusal = report_privacy::refusal($tool, []);
+            $this->assertSame('student_data_not_available_from_report', $refusal['error'] ?? null, $tool);
+        }
+        $this->assertNull(report_privacy::refusal('heatmap_get_findings', []));
+    }
+
+    /**
+     * J-1: the report is bound to the signed permissions; they cannot lose the mark and a copy without it is not it.
+     */
+    public function test_signed_permissions_carry_the_report_mark(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $spt = local_jedomi_generate_spt('admin', report_privacy::SOURCE);
+
+        $this->assertTrue(report_privacy::is_report_session($spt));
+        $this->assertSame('admin', \local_jedomi\proxy\spt_validator::validate($spt));
+        $stripped = $spt;
+        unset($stripped['source']);
+        $this->expectException(\moodle_exception::class);
+        \local_jedomi\proxy\spt_validator::validate($stripped);
+    }
+
+    /**
+     * J-1: permissions of any other page do not carry the mark, and a forged value is not the mark.
+     */
+    public function test_other_permissions_are_not_the_report_session(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $this->assertFalse(report_privacy::is_report_session(local_jedomi_generate_spt('admin')));
+        $this->assertFalse(report_privacy::is_report_session(['source' => 'other']));
+        $this->assertFalse(report_privacy::is_report_session([]));
+    }
+
+    /**
+     * J-1: the token that the report page gives the panel is bound to the user and the session; nobody else can make one.
+     */
+    public function test_report_token_is_bound_to_the_user_and_the_session(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $other = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+
+        $token = report_privacy::token((int) $user->id);
+
+        $this->assertTrue(report_privacy::token_is_valid($token, (int) $user->id));
+        $this->assertFalse(report_privacy::token_is_valid($token, (int) $other->id));
+        $this->assertFalse(report_privacy::token_is_valid('', (int) $user->id));
+        $this->assertFalse(report_privacy::token_is_valid(strrev($token), (int) $user->id));
     }
 }
