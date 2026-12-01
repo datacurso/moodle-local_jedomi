@@ -46,7 +46,7 @@ class table_indexer {
         foreach ($xmlfiles as $xmlpath) {
             $tables = self::parse_install_xml($xmlpath);
             foreach ($tables as $tablename => $info) {
-                if (!isset($index[$tablename])) {
+                if (!isset($index[$tablename]) && !hidden_tables::is_hidden($tablename)) {
                     $index[$tablename] = $info;
                 }
             }
@@ -155,7 +155,8 @@ class table_indexer {
         $cachekey = 'tbl_idx_' . md5($query . '|' . $limit);
         $cached = $cache->get($cachekey);
         if ($cached !== false) {
-            return $cached;
+            // A search cached before a table was hidden is cleaned when it is read.
+            return self::without_hidden($cached);
         }
 
         $index = self::build_index();
@@ -221,5 +222,18 @@ class table_indexer {
         $cache->set($cachekey, $result);
 
         return $result;
+    }
+
+    /**
+     * Search results without the tables hidden from the AI.
+     *
+     * @param array $entries Table info arrays, each with its table name.
+     * @return array The entries of tables that are not hidden, in their order.
+     */
+    private static function without_hidden(array $entries): array {
+        return array_values(array_filter(
+            $entries,
+            static fn(array $entry): bool => !hidden_tables::is_hidden((string) ($entry['name'] ?? ''))
+        ));
     }
 }
