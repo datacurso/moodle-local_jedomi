@@ -236,6 +236,85 @@ final class admin_settings_service_whatsapp_test extends \advanced_testcase {
     }
 
     /**
+     * Deleting the saved Cloud API data clears the access token, the App Secret, the verify token, the phone number ID
+     * and the WABA ID, turns the channel off even when it is asked on, keeps the other settings and logs the change
+     * without any value.
+     *
+     * @return void
+     */
+    public function test_deleting_the_cloud_api_data_clears_it_and_turns_the_channel_off(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $logfile = $CFG->dataroot . '/local/jedomi/jedomi.log';
+        $this->assertTrue(admin_settings_service::save_whatsapp_settings(self::submission(['enabled' => true]), []));
+        $this->assertTrue(admin_settings_service::get_whatsapp_settings()['credentials_set']);
+        @unlink($logfile);
+        $sink = $this->redirectEvents();
+
+        $enabled = admin_settings_service::save_whatsapp_settings(
+            self::submission(['enabled' => true, 'delete_credentials' => true]),
+            []
+        );
+
+        $events = array_values(array_filter(
+            $sink->get_events(),
+            static fn($event): bool => $event instanceof \local_jedomi\event\settings_updated
+        ));
+        $sink->close();
+        $this->assertFalse($enabled);
+        $this->assertFalse(manager::is_enabled());
+        $this->assertFalse(manager::is_configured());
+        $names = ['whatsapp_access_token', 'whatsapp_app_secret', 'whatsapp_verify_token', 'whatsapp_phone_number_id',
+            'whatsapp_waba_id'];
+        foreach ($names as $name) {
+            $this->assertEmpty(get_config('local_jedomi', $name), $name);
+        }
+        $settings = admin_settings_service::get_whatsapp_settings();
+        $this->assertFalse($settings['credentials_set']);
+        $this->assertSame(['whatsapp_access_token' => false, 'whatsapp_app_secret' => false,
+            'whatsapp_verify_token' => false], $settings['secrets_set']);
+        $this->assertSame('', $settings['phone_number_id']);
+        $this->assertSame('', $settings['waba_id']);
+        $this->assertSame(300, $settings['monthly_cap'], 'The other settings are kept');
+        $this->assertCount(1, $events);
+        $log = (string) @file_get_contents($logfile);
+        $this->assertStringContainsString('WhatsApp Cloud API data deleted', $log);
+        foreach (['EAAG-access-token', 'the-app-secret', 'the-verify-token', '123456789012345', '987654321098765'] as $value) {
+            $this->assertStringNotContainsString($value, $log);
+        }
+    }
+
+    /**
+     * The usage of WhatsApp is summed over every user per month, newest month first, and only the last
+     * WHATSAPP_USAGE_MONTHS months are kept; no user is named.
+     *
+     * @return void
+     */
+    public function test_usage_is_summed_per_month(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->mock_clock_with_frozen(1800000000);
+        $rows = [
+            [2, 202701, 5, 4, 1, 2],
+            [3, 202701, 1, 1, 2, 0],
+            [2, 202612, 7, 6, 0, 1],
+            [2, 202501, 9, 9, 9, 9],
+        ];
+        foreach ($rows as [$userid, $period, $inbound, $outservice, $outtemplate, $media]) {
+            $DB->insert_record(whatsapp_link_service::USAGE_TABLE, (object) ['userid' => $userid, 'period' => $period,
+                'inbound' => $inbound, 'outservice' => $outservice, 'outtemplate' => $outtemplate, 'media' => $media]);
+        }
+
+        $usage = admin_settings_service::get_whatsapp_settings()['usage'];
+
+        $this->assertSame([
+            ['period' => 202701, 'inbound' => 6, 'outservice' => 5, 'outtemplate' => 3, 'media' => 2],
+            ['period' => 202612, 'inbound' => 7, 'outservice' => 6, 'outtemplate' => 0, 'media' => 1],
+        ], $usage);
+    }
+
+    /**
      * Saving logs a settings change for the WhatsApp tab.
      *
      * @return void

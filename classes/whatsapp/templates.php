@@ -41,6 +41,12 @@ final class templates {
         self::REPLY_READY => [],
     ];
 
+    /** @var array<string, string> Consent category of each template (consent::GRADES, consent::CHAT). */
+    public const CATEGORIES = [
+        self::GRADE_POSTED => consent::GRADES,
+        self::REPLY_READY => consent::CHAT,
+    ];
+
     /** @var int Characters kept of a parameter. */
     public const PARAMETER_LENGTH = 200;
 

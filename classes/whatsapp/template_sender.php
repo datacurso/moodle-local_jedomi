@@ -23,9 +23,12 @@ require_once(__DIR__ . '/../../lib.php');
 /**
  * Sends a template of the catalog to a link, with the name and language of the approved template.
  *
- * Templates are sent inside or outside the 24-hour window. A link that stopped the messages, or whose user reached the
- * monthly limit, gets nothing. Each template sent counts as a template of the month. An error of Meta is logged with
- * its HTTP status and error code and a pseudonym of the chat only.
+ * Templates are sent inside or outside the 24-hour window, only to a user who may get a proactive message of the
+ * consent category of the template now (local_jedomi_whatsapp_recipient(): channel on, active account, role allowed for
+ * WhatsApp, consent accepted, link not expired). A link that stopped the messages, or whose user reached the monthly
+ * limit, gets nothing either. Each template sent counts as a template of the month. A template not sent is logged with
+ * a reason code (optedout, channeloff when the channel itself is off, notallowed, monthlycap, meta with the HTTP status
+ * and the error code of Meta, or error with the class and the place of the exception) and a pseudonym of the chat only.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -44,10 +47,13 @@ final class template_sender {
     public static function send(\stdClass $link, string $template, array $values): bool {
         $components = templates::components($template, $values);
         $userid = (int) $link->userid;
-        if (!empty($link->optedout) || !monthly_cap::allows($userid)) {
-            return false;
-        }
+        $context = ['template' => $template, 'chat' => \local_jedomi_log_pseudonym('wa', (string) ($link->bsuid ?? ''))];
         try {
+            $skipped = self::skip_reason($link, $userid, $template);
+            if ($skipped !== null) {
+                \local_jedomi_log('WhatsApp template not sent', $context + ['reason' => $skipped]);
+                return false;
+            }
             $to = recipient_ref::from_link($link->waid ?? null, (string) ($link->bsuid ?? ''));
             cloud_api_client::instance()->send_template(
                 $to,
@@ -56,16 +62,44 @@ final class template_sender {
                 $components
             );
         } catch (\Throwable $e) {
-            $context = ['template' => $template, 'chat' => \local_jedomi_log_pseudonym('wa', (string) ($link->bsuid ?? ''))];
             if ($e instanceof cloud_api_exception) {
-                $context += ['http' => $e->get_http_code(), 'code' => $e->get_meta_code()];
+                $context += ['reason' => 'meta', 'http' => $e->get_http_code(), 'code' => $e->get_meta_code()];
             } else {
-                $context['error'] = \local_jedomi\local\safe_error::describe($e);
+                // Under "class", not "error": the log redacts an "error" value, which would hide the class too.
+                $context += ['reason' => 'error', 'class' => \local_jedomi\local\safe_error::describe($e),
+                    'where' => \local_jedomi\local\safe_error::where($e)];
             }
             \local_jedomi_log('WhatsApp template not sent', $context);
             return false;
         }
         usage_meter::add($userid, usage_meter::OUTTEMPLATE);
         return true;
+    }
+
+    /**
+     * Why a template may not be sent to a link now, or null when it may.
+     *
+     * The channel state is checked first, so a channel that is off (Jedomi disabled, or the WhatsApp integration off,
+     * for example after the Cloud API data is deleted) is told apart from a refusal of the user.
+     *
+     * @param \stdClass $link Link of the student.
+     * @param int $userid Moodle user id of the link.
+     * @param string $template One of the templates constants.
+     * @return string|null optedout, channeloff, notallowed or monthlycap; null when the template may be sent.
+     */
+    private static function skip_reason(\stdClass $link, int $userid, string $template): ?string {
+        if (!empty($link->optedout)) {
+            return 'optedout';
+        }
+        if ((new \local_jedomi\messaging\access_guard('whatsapp'))->channel_denial() !== null) {
+            return 'channeloff';
+        }
+        if (\local_jedomi_whatsapp_recipient($userid, templates::CATEGORIES[$template]) === null) {
+            return 'notallowed';
+        }
+        if (!monthly_cap::allows($userid)) {
+            return 'monthlycap';
+        }
+        return null;
     }
 }

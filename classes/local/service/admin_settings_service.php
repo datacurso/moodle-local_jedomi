@@ -49,6 +49,13 @@ class admin_settings_service {
     /** @var int[] Page sizes offered for the web service table. */
     public const WS_PERPAGE_OPTIONS = [25, 50, 100, 200];
 
+    /** @var int Months of WhatsApp usage shown, the current one included. */
+    public const WHATSAPP_USAGE_MONTHS = 12;
+
+    /** @var string[] Settings of the Cloud API data of WhatsApp: the IDs of Meta and the secrets. */
+    private const WHATSAPP_CREDENTIALS = ['whatsapp_phone_number_id', 'whatsapp_waba_id', 'whatsapp_access_token',
+        'whatsapp_app_secret', 'whatsapp_verify_token'];
+
     /**
      * Settings of the General tab.
      *
@@ -372,11 +379,15 @@ class admin_settings_service {
      *     escalation_contact: string, template_grade_posted: string, template_reply_ready: string,
      *     template_language: string, monthly_cap: int, optout_error_codes: string, rate_limit: int, cooldown: int,
      *     max_turns: int, gateway_timeout: int, hidden_role_ids: int[], staff_tools: bool, staff_writes: string,
-     *     staff_link_expiry: int, require_pin: bool}
+     *     staff_link_expiry: int, require_pin: bool, credentials_set: bool, usage: array}
      */
     public static function get_whatsapp_settings(): array {
         $channel = new whatsapp_channel();
         $maxturns = get_config('local_jedomi', 'whatsapp_max_turns');
+        $credentialsset = false;
+        foreach (self::WHATSAPP_CREDENTIALS as $name) {
+            $credentialsset = $credentialsset || (string) get_config('local_jedomi', $name) !== '';
+        }
         return [
             'enabled' => whatsapp_manager::is_enabled(),
             'is_configured' => whatsapp_manager::is_configured(),
@@ -406,7 +417,64 @@ class admin_settings_service {
             'staff_writes' => self::whatsapp_staff_writes(),
             'staff_link_expiry' => (int) (whatsapp_limits::staff_link_expiry() / DAYSECS),
             'require_pin' => !empty(get_config('local_jedomi', 'whatsapp_require_pin')),
+            'credentials_set' => $credentialsset,
+            'usage' => self::whatsapp_usage(),
         ];
+    }
+
+    /**
+     * WhatsApp messages of every user per month, over the last WHATSAPP_USAGE_MONTHS months, newest first: messages
+     * received, service replies sent, templates sent and media received (see usage_meter). No user is named.
+     *
+     * @return array[] Each with the keys period (YYYYMM), inbound, outservice, outtemplate and media (int).
+     */
+    private static function whatsapp_usage(): array {
+        global $DB;
+        $now = \core\di::get(\core\clock::class)->time();
+        $month = (int) date('n', $now) - (self::WHATSAPP_USAGE_MONTHS - 1);
+        $year = (int) date('Y', $now);
+        while ($month < 1) {
+            $month += 12;
+            $year--;
+        }
+        $records = $DB->get_records_sql(
+            'SELECT period, SUM(inbound) AS inbound, SUM(outservice) AS outservice, SUM(outtemplate) AS outtemplate,
+                    SUM(media) AS media
+               FROM {' . whatsapp_link_service::USAGE_TABLE . '}
+              WHERE period >= :since
+           GROUP BY period
+           ORDER BY period DESC',
+            ['since' => $year * 100 + $month]
+        );
+        $usage = [];
+        foreach ($records as $record) {
+            $usage[] = [
+                'period' => (int) $record->period,
+                'inbound' => (int) $record->inbound,
+                'outservice' => (int) $record->outservice,
+                'outtemplate' => (int) $record->outtemplate,
+                'media' => (int) $record->media,
+            ];
+        }
+        return $usage;
+    }
+
+    /**
+     * Delete the saved Cloud API data of WhatsApp (the phone number ID, the WABA ID, the access token, the App Secret
+     * and the verify token, also when they cannot be decrypted) and turn the channel off. The links and the
+     * conversations of the users are kept. The change is logged without any value.
+     *
+     * @return void
+     */
+    public static function delete_whatsapp_credentials(): void {
+        global $CFG, $USER;
+        require_once($CFG->dirroot . '/local/jedomi/lib.php');
+        foreach (self::WHATSAPP_CREDENTIALS as $name) {
+            unset_config($name, 'local_jedomi');
+            \local_jedomi\local\secret_store::clear_unreadable($name);
+        }
+        self::save_logged('whatsapp_enabled', '0');
+        \local_jedomi_log('WhatsApp Cloud API data deleted', ['user' => \local_jedomi_log_pseudonym('user', (int) $USER->id)]);
     }
 
     /**
@@ -449,8 +517,9 @@ class admin_settings_service {
     /**
      * Save the settings of the WhatsApp channel and log the change (without the values).
      *
-     * A secret left empty keeps the saved one. The channel is turned on only when every credential is saved, so a
-     * caller that skipped the form validation cannot turn on a channel that would fail every message.
+     * A secret left empty keeps the saved one. With delete_credentials, the saved Cloud API data is deleted (see
+     * delete_whatsapp_credentials()) and the channel stays off. The channel is turned on only when every credential is
+     * saved, so a caller that skipped the form validation cannot turn on a channel that would fail every message.
      *
      * @param array $settings Settings from whatsapp_settings_form::settings().
      * @param int[] $visibleroleids Roles that can use the channel; every other role is hidden.
@@ -491,6 +560,9 @@ class admin_settings_service {
         self::save_logged('whatsapp_staff_link_expiry', (string) max(1, min(30, $expiry)));
         self::save_logged('whatsapp_require_pin', !empty($settings['require_pin']) ? '1' : '0');
         self::save_logged('whatsapp_hidden_roles', implode(',', self::hidden_role_ids($visibleroleids)));
+        if (!empty($settings['delete_credentials'])) {
+            self::delete_whatsapp_credentials();
+        }
         $enabled = !empty($settings['enabled']) && whatsapp_manager::is_configured();
         self::save_logged('whatsapp_enabled', $enabled ? '1' : '0');
         \local_jedomi\event\settings_updated::create_for_tab('whatsapp')->trigger();

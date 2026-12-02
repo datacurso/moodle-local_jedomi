@@ -27,12 +27,37 @@
   the Telegram PIN setting no longer affects WhatsApp
 - WhatsApp prompt rules for the staff: call a write tool directly (the confirmation card asks for confirmation) and
   never name internal functions or tools to the user
+- WhatsApp confirmation word with the reference of the card (`CONFIRMAR #XXXX`) to choose one of several critical
+  actions waiting
+- "Delete the saved Cloud API data" option in the WhatsApp card: removes the phone number ID, the WhatsApp Business
+  Account ID, the access token, the App Secret and the verify token and turns WhatsApp off, keeping the links and
+  conversations of the users
+- "Usage per month" table in the WhatsApp card with the messages received, service replies, templates and media
+  received of all users over the last 12 months
+
+### Changed
+
+- The confirmation word alone no longer runs a critical action when two or more are waiting, on Telegram and
+  WhatsApp: on WhatsApp the user adds the reference of the card, on Telegram the user cancels the unwanted ones with
+  their button and sends the word again
+- WhatsApp templates are sent only to users who may get that message category now (channel on, active account, role
+  allowed, consent accepted, link not expired), and a template not sent is logged with its reason
+- A WhatsApp message whose processing fails with an error other than an unsent reply is marked failed at once instead
+  of being retried, so the AI or a confirmed write never runs twice
 
 ### Fixed
 
 - A button pressed on WhatsApp while replies were held is answered, then the held replies are delivered
 - A held action is not run when its tool is no longer offered by the channel at confirmation time
 - Held WhatsApp actions are kept for the same 15 minutes the confirmation allows, instead of 5
+- The result of a confirmed WhatsApp action that could not be delivered is held and delivered with the next message
+- A WhatsApp confirmation card that cannot arrive whole is not sent: the action is not held and the user is told
+- The technical log no longer reports a confirmation result as held when the 24-hour window was closed and the
+  result went to the closed window handler
+- One failing user no longer stops the cleanup of expired WhatsApp links
+- Tool errors are logged with their class and location only, never their message
+- A right Telegram PIN with more than one action waiting runs none, as the confirmation word already did
+- WhatsApp messages received before the channel was turned off wait pending until it is on again, not lost
 
 ## 1.0.0 (2026-11-23)
 

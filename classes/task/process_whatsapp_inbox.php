@@ -24,13 +24,17 @@ use local_jedomi\whatsapp\inbox_processor;
  * The webhook queues it for every stored message before answering Meta. It only acts when the row is still pending, or
  * processing for longer than LOCK_TTL (the webhook process died, or the site runs in queue mode); a done or failed row
  * is left alone. When the row is busy or must be retried, it queues itself again after LOCK_TTL; the attempts of the
- * row bound the retries.
+ * row bound the retries. While the channel is off the row is left pending and the task comes back after WAIT_DELAY,
+ * until the channel is on again or the cleanup task removes the row (cleanup_whatsapp::INBOX_TTL).
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class process_whatsapp_inbox extends \core\task\adhoc_task {
+    /** @var int Seconds before the task comes back for a row that waits because the channel is off. */
+    public const WAIT_DELAY = 15 * MINSECS;
+
     /**
      * Queue the rescue of a row.
      *
@@ -57,6 +61,8 @@ class process_whatsapp_inbox extends \core\task\adhoc_task {
         $result = (new inbox_processor())->process($inboxid);
         if (in_array($result, [inbox_processor::RESULT_BUSY, inbox_processor::RESULT_RETRY], true)) {
             self::queue($inboxid, inbox_processor::LOCK_TTL);
+        } else if ($result === inbox_processor::RESULT_WAITING) {
+            self::queue($inboxid, self::WAIT_DELAY);
         }
     }
 }

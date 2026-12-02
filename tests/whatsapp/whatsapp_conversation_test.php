@@ -753,6 +753,29 @@ final class whatsapp_conversation_test extends \advanced_testcase {
     }
 
     /**
+     * RES-002: when the window is closed, the transport holds the result itself; the handler holds nothing more and
+     * its log line does not claim it held the result.
+     */
+    public function test_a_result_not_sent_with_the_window_closed_is_held_once_and_logged_as_such(): void {
+        global $CFG, $DB;
+        $logfile = $CFG->dataroot . '/local/jedomi/jedomi.log';
+        $this->student(self::WAID, ['lastinbound' => self::NOW - 2 * DAYSECS]);
+        $link = $DB->get_record(whatsapp_link_service::LINKS_TABLE, ['bsuid' => self::BSUID], '*', MUST_EXIST);
+        @unlink($logfile);
+
+        $method = new \ReflectionMethod(whatsapp_conversation_handler::class, 'send_result');
+        $method->invoke(null, new whatsapp_channel(), 'wa_' . self::BSUID, $link, 'RESULT-MARKER');
+
+        $this->assertSame(['RESULT-MARKER'], $this->held());
+        $this->assertSame([], $this->client->calls_to('send_text'));
+        $log = (string) @file_get_contents($logfile);
+        $this->assertStringContainsString('result of a confirmation not sent, the window is closed', $log);
+        $this->assertStringNotContainsString('held for the next message', $log);
+        $this->assertStringNotContainsString('RESULT-MARKER', $log);
+        $this->assertStringNotContainsString(self::BSUID, $log);
+    }
+
+    /**
      * The same for the result of a write confirmed with SÍ.
      */
     public function test_the_result_of_a_write_confirmed_by_text_that_is_not_sent_is_held(): void {
@@ -823,6 +846,74 @@ final class whatsapp_conversation_test extends \advanced_testcase {
         ));
         $this->assertStringNotContainsString('permission_denied', $toolresults[0]['content']);
         $this->assertSame(['No tienes cursos.'], array_column($this->sent(), 'text'));
+    }
+
+    /**
+     * Privacy of the technical log: across linking, an inbound question with a tool call, a reply Meta refuses, a
+     * notification sent and one refused, and a confirmed write whose result is not sent, the log keeps no phone, no
+     * BSUID, no name or email of the user, no text of a message or of a template, no text of an error of Meta and no
+     * link code.
+     */
+    public function test_the_technical_log_keeps_no_personal_data_of_the_flows(): void {
+        global $CFG, $DB;
+        $logfile = $CFG->dataroot . '/local/jedomi/jedomi.log';
+        @unlink($logfile);
+        self::staff();
+        $student = $this->getDataGenerator()->create_user(['firstname' => 'FIRSTNAMEMARKER', 'lastname' => 'LASTNAMEMARKER',
+            'email' => 'emailmarker@example.com']);
+        $code = link_codes::generate((int) $student->id, new consent(consent::VERSION, consent::CATEGORIES, self::NOW - 60));
+
+        // Linking with the code of the profile.
+        $this->say('JEDOMI ' . $code);
+        $link = $DB->get_record(whatsapp_link_service::LINKS_TABLE, ['userid' => $student->id], '*', MUST_EXIST);
+
+        // An inbound question answered after a read tool call.
+        $this->ai->enqueue_tool_calls([['id' => 'call_1', 'type' => 'function', 'function' => ['name' => 'my_courses',
+            'arguments' => '{}']]]);
+        $this->ai->enqueue_text('ANSWERMARKER one');
+        $this->say('QUESTIONMARKER one');
+
+        // An answer Meta refuses.
+        $this->client->responses['send_text'] = new cloud_api_exception(500, 131000, 'METAERRORMARKER');
+        $this->ai->enqueue_text('ANSWERMARKER two');
+        $this->say('QUESTIONMARKER two');
+        unset($this->client->responses['send_text']);
+
+        // A notification sent, and one Meta refuses.
+        $grade = ['course' => 'COURSEMARKER', 'activity' => 'ACTIVITYMARKER', 'grade' => '99'];
+        $this->assertTrue(template_sender::send($link, templates::GRADE_POSTED, $grade));
+        $this->client->responses['send_template'] = new cloud_api_exception(400, 132001, 'METAERRORMARKER');
+        $this->assertFalse(template_sender::send($link, templates::GRADE_POSTED, $grade));
+
+        // A write confirmed by an administrator on the same chat, whose result Meta refuses.
+        $DB->delete_records(whatsapp_link_service::LINKS_TABLE, ['userid' => $student->id]);
+        $DB->update_record('user', (object) ['id' => get_admin()->id, 'firstname' => 'FIRSTNAMEMARKER',
+            'lastname' => 'LASTNAMEMARKER']);
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        $actionid = self::held_action($adminid, 'create_agent', ['name' => 'AGENTMARKER', 'prompt' => 'PROMPTMARKER',
+            'schedule_cron' => '0 8 * * 1']);
+        $this->client->responses['send_text'] = new cloud_api_exception(500, 131000, 'METAERRORMARKER');
+        $this->press('confirm:' . $actionid);
+        $this->assertSame(1, $DB->count_records('local_jedomi_agents', ['name' => 'AGENTMARKER']));
+
+        $log = (string) @file_get_contents($logfile);
+        // Each flow ran and left its own entry, so the checks below cannot pass on an empty or partial log. Linking
+        // writes no log line: the confirmed link proves it ran.
+        $this->assertSame(1, (int) $link->confirmed, 'Linking ran');
+        $this->assertGreaterThanOrEqual(2, substr_count($log, '[GATELOOP] calling_ai chat=chat#'), 'Both questions ran');
+        $this->assertMatchesRegularExpression('/\[GATELOOP\] state_save chat=chat#\w+ iter=0 /', $log, 'The tool call ran');
+        $this->assertMatchesRegularExpression('/\[GATELOOP\] text response for chat chat#\w+ at iter 1,/', $log);
+        // One for the refused reply, one for the refused result of the confirmation.
+        $this->assertGreaterThanOrEqual(2, substr_count($log, 'WhatsApp text not sent | {"http":500,"code":131000}'));
+        $this->assertStringContainsString('WhatsApp template not sent | {"template":"grade_posted","chat":"wa#', $log);
+        $this->assertStringContainsString('"reason":"meta","http":400,"code":132001', $log);
+        $this->assertStringContainsString('WhatsApp: result of a confirmation not sent, held for the next message', $log);
+        $markers = [self::WAID, self::BSUID, substr(self::BSUID, 3), 'FIRSTNAMEMARKER', 'LASTNAMEMARKER', 'emailmarker',
+            'QUESTIONMARKER', 'ANSWERMARKER', 'METAERRORMARKER', 'COURSEMARKER', 'ACTIVITYMARKER', 'AGENTMARKER',
+            'PROMPTMARKER', $code];
+        foreach ($markers as $marker) {
+            $this->assertStringNotContainsString($marker, $log);
+        }
     }
 
     /**
@@ -948,7 +1039,8 @@ final class whatsapp_conversation_test extends \advanced_testcase {
     }
 
     /**
-     * At the monthly limit the student gets one notice and the AI is not called; the next message gets nothing.
+     * At the monthly limit the student gets one notice and nothing more costs: the AI is not called, a voice note is
+     * not downloaded, and no other message or template is sent that month.
      */
     public function test_at_the_monthly_cap_the_ai_is_not_called(): void {
         global $DB;
@@ -959,9 +1051,15 @@ final class whatsapp_conversation_test extends \advanced_testcase {
 
         $this->say('¿Cuántos cursos tengo?');
         $this->say('¿Y mis tareas?');
+        $this->deliver(['type' => 'audio', 'audio' => ['id' => '1234567890', 'mime_type' => 'audio/ogg', 'voice' => true]]);
+        $link = $DB->get_record(whatsapp_link_service::LINKS_TABLE, ['userid' => $userid], '*', MUST_EXIST);
+        $this->assertFalse(template_sender::send($link, templates::REPLY_READY, []));
 
         $this->assertSame([], $this->ai->calls);
+        $this->assertSame([], $this->client->calls_to('get_media_url'));
+        $this->assertSame([], $this->client->calls_to('send_template'));
         $this->assertSame([get_string('whatsapp_msg_monthly_cap', 'local_jedomi')], array_column($this->sent(), 'text'));
-        $this->assertSame(2, self::usage($userid, 'inbound'), 'Messages received are still counted');
+        $this->assertSame(3, self::usage($userid, 'inbound'), 'Messages received are still counted');
+        $this->assertSame(3, usage_meter::outgoing($userid), 'Only the notice passed the limit');
     }
 }

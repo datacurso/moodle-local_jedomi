@@ -263,6 +263,27 @@ final class whatsapp_grade_notification_test extends \advanced_testcase {
     }
 
     /**
+     * A student whose account is suspended, deleted or cannot log in gets no grade notification.
+     */
+    public function test_no_notification_to_an_account_that_cannot_be_served(): void {
+        global $DB;
+        [$student, $assign] = $this->linked_student_with_assignment();
+
+        $DB->set_field('user', 'suspended', 1, ['id' => $student->id]);
+        $this->grade($assign, $student, 50.0);
+        $DB->set_field('user', 'suspended', 0, ['id' => $student->id]);
+
+        $DB->set_field('user', 'auth', 'nologin', ['id' => $student->id]);
+        $this->grade($assign, $student, 60.0);
+        $DB->set_field('user', 'auth', 'manual', ['id' => $student->id]);
+
+        $DB->set_field('user', 'deleted', 1, ['id' => $student->id]);
+        $this->grade($assign, $student, 70.0);
+
+        $this->assertSame([], $this->client->calls);
+    }
+
+    /**
      * The minimum interval between proactive messages applies to WhatsApp: a second grade within it is dropped, a
      * grade after it is sent.
      */

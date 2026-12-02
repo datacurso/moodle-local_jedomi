@@ -176,7 +176,8 @@ switch ($tab) {
         $form->set_data($defaults);
 
         $whatsapp = admin_settings_service::get_whatsapp_settings();
-        $waform = new whatsapp_settings_form($pageurl, ['roles' => $roles, 'secretsset' => $whatsapp['secrets_set']]);
+        $waform = new whatsapp_settings_form($pageurl, ['roles' => $roles, 'secretsset' => $whatsapp['secrets_set'],
+            'credentialsset' => $whatsapp['credentials_set']]);
         if ($waform->is_submitted() && optional_param('whatsapphealthcheck', '', PARAM_RAW) !== '') {
             // The connection check uses the saved settings: nothing typed in the form is saved.
             require_sesskey();
@@ -192,6 +193,10 @@ switch ($tab) {
                 $settings,
                 whatsapp_settings_form::visible_role_ids($wadata, $roles)
             );
+            if ($settings['delete_credentials']) {
+                $deleted = get_string('whatsapp_msg_credentials_deleted', 'local_jedomi');
+                redirect($pageurl, $deleted, null, notification::NOTIFY_SUCCESS);
+            }
             if ($settings['enabled'] && !$enabled) {
                 $refused = get_string('whatsapp_enable_not_configured', 'local_jedomi');
                 redirect($pageurl, $refused, null, notification::NOTIFY_WARNING);

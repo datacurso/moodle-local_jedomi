@@ -27,6 +27,7 @@ global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/recording_http_responder.php');
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/recording_message_processor.php');
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/recording_status_sink.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_cloud_api_client.php');
 
 /**
  * Tests for the intake of the WhatsApp webhook: handshake, signature, inbox, deduplication, rescue and early response.
@@ -444,6 +445,38 @@ final class intake_test extends \advanced_testcase {
     }
 
     /**
+     * Costs: delivery statuses arrive with the webhook and are handled by the default status sink, which never calls
+     * the Graph API; a failed status with an opt-out code stops the messages of the student. No message is polled.
+     */
+    public function test_delivery_statuses_arrive_by_webhook_and_nothing_is_polled(): void {
+        global $DB;
+        $this->setup_channel();
+        \core\di::set(status_sink::class, new whatsapp_status_sink());
+        $client = new fake_cloud_api_client();
+        cloud_api_client::set_instance_for_testing($client);
+        $user = $this->getDataGenerator()->create_user();
+        $DB->insert_record('local_jedomi_whatsapp_links', (object) ['userid' => $user->id, 'bsuid' => self::BSUID,
+            'confirmed' => 1, 'timecreated' => self::NOW]);
+        $statuses = [
+            ['id' => 'wamid.S1', 'status' => 'sent', 'timestamp' => '1777000100', 'recipient_user_id' => self::BSUID],
+            ['id' => 'wamid.S1', 'status' => 'delivered', 'timestamp' => '1777000101', 'recipient_user_id' => self::BSUID],
+            ['id' => 'wamid.S2', 'status' => 'failed', 'timestamp' => '1777000102', 'recipient_user_id' => self::BSUID,
+                'errors' => [['code' => 131050]]],
+        ];
+
+        try {
+            $this->post(self::body([], [], $statuses));
+        } finally {
+            cloud_api_client::set_instance_for_testing(null);
+        }
+
+        $this->assertSame(200, $this->responder->single()['status']);
+        $this->assertSame([], $client->calls, 'No call to the Graph API');
+        $this->assertSame(1, (int) $DB->get_field('local_jedomi_whatsapp_links', 'optedout', ['userid' => $user->id]));
+        $this->assertSame(0, $DB->count_records('local_jedomi_whatsapp_inbox'));
+    }
+
+    /**
      * An internal error after the rows are saved is not returned to Meta: the answer is 200 and the rescue stays.
      */
     public function test_an_error_after_saving_still_answers_200(): void {
@@ -451,6 +484,7 @@ final class intake_test extends \advanced_testcase {
         $this->setup_channel();
         $this->sink->fail = true;
         $this->processor->failures = 1;
+        $this->processor->notsent = true;
         $statuses = [['id' => 'wamid.S1', 'status' => 'sent', 'recipient_user_id' => self::BSUID]];
 
         $this->post(self::body([self::text('wamid.A1')], [], $statuses));

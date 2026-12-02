@@ -550,6 +550,26 @@ final class cloud_api_client_test extends \advanced_testcase {
     }
 
     /**
+     * Costs: delivery statuses come only with the webhook. The client sends messages, marks a message read, reads a
+     * media file and checks the phone number; it has no operation that reads a sent message or its status, so no
+     * message is ever polled.
+     */
+    public function test_the_client_never_reads_a_message_status(): void {
+        $methods = array_map(
+            static fn(\ReflectionMethod $method): string => $method->getName(),
+            array_filter(
+                (new \ReflectionClass(cloud_api_client::class))->getMethods(\ReflectionMethod::IS_PUBLIC),
+                static fn(\ReflectionMethod $method): bool => !$method->isStatic()
+                    && $method->getDeclaringClass()->getName() === cloud_api_client::class
+            )
+        );
+        sort($methods);
+
+        $this->assertSame(['__construct', 'curl_options', 'download_media', 'get_media_url', 'health_check',
+            'mark_read_typing', 'send_buttons', 'send_list', 'send_template', 'send_text', 'set_timeout'], $methods);
+    }
+
+    /**
      * Checks one case of the data provider.
      *
      * @dataProvider mark_read_answer_provider

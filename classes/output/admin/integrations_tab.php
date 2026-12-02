@@ -113,7 +113,8 @@ class integrations_tab extends form_tab {
     }
 
     /**
-     * Data of the WhatsApp card: its state, the webhook URL to copy into Meta, its form and its setup guide.
+     * Data of the WhatsApp card: its state, the webhook URL to copy into Meta, its form, the usage of each month and
+     * its setup guide.
      *
      * @return array
      */
@@ -142,8 +143,22 @@ class integrations_tab extends form_tab {
                 'desc' => get_string('whatsapp_stepU' . $step . '_desc', 'local_jedomi', $section),
             ];
         }
+        $usage = [];
+        foreach ($wa['usage'] ?? [] as $row) {
+            $period = (int) $row['period'];
+            $start = make_timestamp(intdiv($period, 100), $period % 100, 1);
+            $usage[] = [
+                'month' => userdate($start, get_string('strftimemonthyear', 'langconfig')),
+                'inbound' => (int) $row['inbound'],
+                'outservice' => (int) $row['outservice'],
+                'outtemplate' => (int) $row['outtemplate'],
+                'media' => (int) $row['media'],
+            ];
+        }
         return [
             'webhookurl' => (string) $wa['webhook_url'],
+            'usage' => $usage,
+            'hasusage' => $usage !== [],
             'notconfigured' => !$configured,
             'disabled' => $configured && !$enabled,
             'enabled' => $configured && $enabled,

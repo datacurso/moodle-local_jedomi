@@ -196,12 +196,14 @@ final class whatsapp_conversation_handler implements conversation_handler {
         if (!$current) {
             return;
         }
-        if (window::is_open($current, \core\di::get(\core\clock::class)->time())) {
-            held_replies::hold($current, $text);
+        $chat = ['chat' => \local_jedomi_log_pseudonym('wa', (string) $link->bsuid)];
+        if (!window::is_open($current, \core\di::get(\core\clock::class)->time())) {
+            // The transport found the window closed and already handed the result to the closed window handler.
+            \local_jedomi_log('WhatsApp: result of a confirmation not sent, the window is closed', $chat);
+            return;
         }
-        \local_jedomi_log('WhatsApp: result of a confirmation not sent, held for the next message', [
-            'chat' => \local_jedomi_log_pseudonym('wa', (string) $link->bsuid),
-        ]);
+        held_replies::hold($current, $text);
+        \local_jedomi_log('WhatsApp: result of a confirmation not sent, held for the next message', $chat);
     }
 
     /**

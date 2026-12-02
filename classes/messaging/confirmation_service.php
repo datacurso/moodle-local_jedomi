@@ -373,6 +373,10 @@ class confirmation_service {
      * channel removes the message with the PIN from the chat when it can. In a channel that cannot ask for the PIN no
      * PIN is ever checked and the action is not run.
      *
+     * The PIN is checked first, so a wrong PIN counts toward the lock as always. A right PIN with more than one action
+     * waiting in the chat runs none, so an action the user did not choose never runs: the user cancels the unwanted
+     * ones with their button and sends the PIN again.
+     *
      * @param string $chatkey Chat key of the channel.
      * @param int $userid Linked Moodle user.
      * @param string $pin Typed PIN.
@@ -387,6 +391,11 @@ class confirmation_service {
         $check = $this->pins->verify($userid, $pin);
         switch ($check['result']) {
             case pin_policy::RESULT_OK:
+                if ($this->count_waiting($chatkey) > 1) {
+                    \local_jedomi_log($this->label . ': right PIN with several actions waiting, none run user='
+                        . self::userref($userid));
+                    return get_string('confirm_pin_several', 'local_jedomi');
+                }
                 return $this->resolve($chatkey, $actionid, self::MODE_PIN);
             case pin_policy::RESULT_WRONG:
                 \local_jedomi_log($this->label . ': wrong PIN user=' . self::userref($userid));

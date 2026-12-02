@@ -270,6 +270,36 @@ final class whatsapp_settings_form_test extends \advanced_testcase {
     }
 
     /**
+     * The delete checkbox of the saved Cloud API data is offered only when some of it is saved, and its value reaches
+     * the settings to save.
+     *
+     * @return void
+     */
+    public function test_delete_cloud_api_data_is_offered_only_when_saved(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $without = new whatsapp_settings_form(null, ['roles' => self::ROLES, 'secretsset' => [], 'credentialsset' => false]);
+        $with = new whatsapp_settings_form(null, ['roles' => self::ROLES, 'secretsset' => [], 'credentialsset' => true]);
+
+        $this->assertStringNotContainsString('name="whatsapp_delete_credentials"', $without->render());
+        $this->assertStringContainsString('name="whatsapp_delete_credentials"', $with->render());
+        $this->assertTrue(whatsapp_settings_form::settings((object) ['whatsapp_delete_credentials' => 1])['delete_credentials']);
+        $this->assertFalse(whatsapp_settings_form::settings((object) [])['delete_credentials']);
+    }
+
+    /**
+     * Asking to turn the channel on while deleting the saved Cloud API data is not an error: the channel is turned off.
+     *
+     * @return void
+     */
+    public function test_deleting_the_cloud_api_data_skips_the_enable_guard(): void {
+        $this->resetAfterTest();
+        $data = ['whatsapp_enabled' => 1, 'whatsapp_delete_credentials' => 1] + self::valid_submission();
+
+        $this->assertSame([], $this->form()->validation($data, []));
+    }
+
+    /**
      * The connection check is a no-submit button: it does not save, nor validate, the form.
      *
      * @return void

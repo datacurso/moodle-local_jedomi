@@ -41,6 +41,9 @@ class recording_message_processor implements message_processor {
     /** @var int Number of next calls that throw. */
     public int $failures = 0;
 
+    /** @var bool Whether the failures are a reply that could not be sent (retried) instead of an unexpected error. */
+    public bool $notsent = false;
+
     /**
      * Constructor.
      *
@@ -63,6 +66,9 @@ class recording_message_processor implements message_processor {
         }
         if ($this->failures > 0) {
             $this->failures--;
+            if ($this->notsent) {
+                throw new reply_not_sent_exception();
+            }
             throw new \moodle_exception('error');
         }
         $this->messages[] = $message;

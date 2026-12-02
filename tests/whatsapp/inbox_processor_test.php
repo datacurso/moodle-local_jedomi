@@ -50,11 +50,12 @@ final class inbox_processor_test extends \advanced_testcase {
     private recording_message_processor $processor;
 
     /**
-     * Freeze the clock and register the processor double.
+     * Freeze the clock, turn the channel on and register the processor double.
      */
     private function setup_processor(): void {
         $this->resetAfterTest();
         $this->mock_clock_with_frozen(self::NOW);
+        manager::set_enabled(true);
         $this->processor = new recording_message_processor();
         \core\di::set(message_processor::class, $this->processor);
     }
@@ -199,12 +200,13 @@ final class inbox_processor_test extends \advanced_testcase {
     }
 
     /**
-     * A processing error puts the row back to pending with its payload, for the rescue; after MAX_ATTEMPTS the row
-     * fails and its payload is blanked.
+     * A reply that could not be sent puts the row back to pending with its payload, for the rescue; after MAX_ATTEMPTS
+     * the row fails and its payload is blanked.
      */
     public function test_errors_are_retried_up_to_the_maximum(): void {
         $this->setup_processor();
         $this->processor->failures = inbox_processor::MAX_ATTEMPTS;
+        $this->processor->notsent = true;
         $id = self::insert_row(self::text());
 
         for ($i = 1; $i < inbox_processor::MAX_ATTEMPTS; $i++) {
@@ -218,6 +220,35 @@ final class inbox_processor_test extends \advanced_testcase {
         $this->assertSame(inbox_processor::STATUS_FAILED, $row->status);
         $this->assertSame('', (string) $row->payload);
         $this->assertSame(inbox_processor::MAX_ATTEMPTS, (int) $row->attempts);
+    }
+
+    /**
+     * REL-001/RES-001: any error other than a reply that could not be sent fails the row at once, so a write already
+     * confirmed is never resolved again and the AI never runs twice for one message. The log names the row, the class
+     * and the place, never the message of the exception.
+     */
+    public function test_an_unexpected_error_fails_the_row_at_once(): void {
+        global $CFG;
+        $this->setup_processor();
+        $logfile = $CFG->dataroot . '/local/jedomi/jedomi.log';
+        @unlink($logfile);
+        $this->processor->failures = 1;
+        $id = self::insert_row(self::text());
+
+        $this->assertSame(inbox_processor::RESULT_FAILED, (new inbox_processor())->process($id));
+        $this->assertSame(inbox_processor::RESULT_SKIPPED, (new inbox_processor())->process($id));
+
+        $row = self::row($id);
+        $this->assertSame(inbox_processor::STATUS_FAILED, $row->status);
+        $this->assertSame('', (string) $row->payload);
+        $this->assertSame(1, (int) $row->attempts);
+        $this->assertSame([], $this->processor->messages);
+        $log = (string) @file_get_contents($logfile);
+        $this->assertStringContainsString('WhatsApp inbox: processing failed', $log);
+        $this->assertStringContainsString('moodle_exception', $log);
+        $this->assertStringContainsString('"row":' . $id, $log);
+        $this->assertStringContainsString('tests/fixtures/recording_message_processor.php', $log);
+        $this->assertStringNotContainsString('Hello', $log);
     }
 
     /**
@@ -437,6 +468,7 @@ final class inbox_processor_test extends \advanced_testcase {
     public function test_the_rescue_task_comes_back_for_a_busy_or_failed_row(): void {
         $this->setup_processor();
         $this->processor->failures = 1;
+        $this->processor->notsent = true;
         $busy = self::insert_row(self::text('wamid.B'), ['status' => inbox_processor::STATUS_PROCESSING,
             'attempts' => 1, 'timeprocessed' => self::NOW]);
         $retry = self::insert_row(self::text('wamid.R'));
@@ -456,5 +488,71 @@ final class inbox_processor_test extends \advanced_testcase {
         }
         sort($ids);
         $this->assertSame([$busy, $retry], $ids);
+    }
+
+    /**
+     * While the channel is off (the Cloud API data deleted, or the switch off) no row is claimed nor processed: the
+     * rows stay pending with their payload and attempts, one log line counts them without any personal data, and
+     * they are processed normally once the channel is on again.
+     */
+    public function test_rows_wait_while_the_channel_is_off(): void {
+        global $CFG;
+        $this->setup_processor();
+        $first = self::insert_row(self::text('wamid.W1'));
+        $second = self::insert_row(self::text('wamid.W2'), ['attempts' => 1]);
+        $payload = (string) self::row($first)->payload;
+        manager::set_enabled(false);
+        $logfile = $CFG->dataroot . '/local/jedomi/jedomi.log';
+        @unlink($logfile);
+
+        $result = (new inbox_processor())->process($first);
+
+        $this->assertSame(inbox_processor::RESULT_WAITING, $result);
+        $row = self::row($first);
+        $this->assertSame(inbox_processor::STATUS_PENDING, $row->status);
+        $this->assertSame($payload, (string) $row->payload);
+        $this->assertSame(0, (int) $row->attempts);
+        $this->assertSame(0, (int) $row->timeprocessed);
+        $this->assertSame(1, (int) self::row($second)->attempts);
+        $this->assertSame([], $this->processor->messages);
+        $log = (string) @file_get_contents($logfile);
+        $this->assertSame(1, substr_count($log, 'WhatsApp inbox: channel off'));
+        $this->assertStringContainsString('"waiting":2', $log);
+        $this->assertStringNotContainsString('Hello', $log);
+        $this->assertStringNotContainsString(self::OLD, $log);
+
+        manager::set_enabled(true);
+        $this->assertSame(inbox_processor::RESULT_DONE, (new inbox_processor())->process($first));
+        $this->assertSame(inbox_processor::RESULT_DONE, (new inbox_processor())->process($second));
+        $this->assertSame(inbox_processor::STATUS_DONE, self::row($first)->status);
+        $this->assertSame(2, (int) self::row($second)->attempts);
+        $this->assertCount(2, $this->processor->messages);
+    }
+
+    /**
+     * While the channel is off the rescue task leaves the row pending and comes back later, so the row is processed
+     * once the channel is on again.
+     */
+    public function test_the_rescue_task_comes_back_while_the_channel_is_off(): void {
+        $this->setup_processor();
+        $id = self::insert_row(self::text());
+        manager::set_enabled(false);
+        $task = new process_whatsapp_inbox();
+        $task->set_custom_data(['inboxid' => $id]);
+
+        $task->execute();
+
+        $this->assertSame(inbox_processor::STATUS_PENDING, self::row($id)->status);
+        $this->assertSame([], $this->processor->messages);
+        $tasks = \core\task\manager::get_adhoc_tasks(process_whatsapp_inbox::class);
+        $this->assertCount(1, $tasks);
+        $task = reset($tasks);
+        $this->assertSame($id, (int) $task->get_custom_data()->inboxid);
+        $this->assertSame(self::NOW + process_whatsapp_inbox::WAIT_DELAY, (int) $task->get_next_run_time());
+
+        manager::set_enabled(true);
+        $task->execute();
+        $this->assertSame(inbox_processor::STATUS_DONE, self::row($id)->status);
+        $this->assertCount(1, $this->processor->messages);
     }
 }

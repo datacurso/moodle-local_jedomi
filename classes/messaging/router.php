@@ -157,12 +157,22 @@ final class router {
                 return;
             }
         } else if (pending_action_service::is_confirm_keyword($text)) {
-            // The confirmation word confirms the newest critical action of the chat that waits for it.
-            $critical = $confirmations->waiting_critical($chatkey);
-            if ($critical !== null) {
+            // The confirmation word confirms the only critical action of the chat that waits for it. With more than one,
+            // it runs none, so an action the user did not choose never runs: the user cancels the unwanted ones with
+            // their button and sends the word again.
+            $critical = $confirmations->waiting_critical_ids($chatkey);
+            if (count($critical) > 1) {
+                $transport->send_text($chatkey, get_string(
+                    'confirm_keyword_several',
+                    'local_jedomi',
+                    \core_text::strtoupper(get_string('confirm_btn_yes', 'local_jedomi'))
+                ));
+                return;
+            }
+            if ($critical !== []) {
                 $transport->send_text(
                     $chatkey,
-                    $confirmations->resolve($chatkey, $critical, confirmation_service::MODE_KEYWORD)
+                    $confirmations->resolve($chatkey, $critical[0], confirmation_service::MODE_KEYWORD)
                 );
                 return;
             }

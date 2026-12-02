@@ -34,8 +34,11 @@ require_once($CFG->libdir . '/formslib.php');
  * keeps the saved value. The channel cannot be turned on while a credential is missing. The Check connection button is
  * a no-submit button: the page handles it on its own, without saving the form.
  *
- * Custom data: roles (array of ['id' => int, 'shortname' => string, 'name' => string]) and secretsset (array of bool
- * keyed by secret field name, whether that secret is already saved).
+ * When some Cloud API data is saved, a checkbox deletes all of it (the IDs and the secrets) and turns the channel off.
+ *
+ * Custom data: roles (array of ['id' => int, 'shortname' => string, 'name' => string]), secretsset (array of bool
+ * keyed by secret field name, whether that secret is already saved) and credentialsset (bool, whether any Cloud API
+ * datum, ID or secret, is saved).
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -95,6 +98,17 @@ class whatsapp_settings_form extends \moodleform {
             );
             $mform->setType($field, PARAM_RAW_TRIMMED);
             $mform->addHelpButton($field, $field, 'local_jedomi');
+        }
+        if (!empty($this->_customdata['credentialsset'])) {
+            $mform->addElement(
+                'advcheckbox',
+                'whatsapp_delete_credentials',
+                get_string('whatsapp_delete_credentials', 'local_jedomi'),
+                get_string('whatsapp_delete_credentials_desc', 'local_jedomi')
+            );
+            foreach (array_merge(self::ID_FIELDS, self::SECRET_FIELDS) as $field) {
+                $mform->disabledIf($field, 'whatsapp_delete_credentials', 'checked');
+            }
         }
         $mform->addElement('text', 'whatsapp_graph_api_version', get_string('whatsapp_graph_api_version', 'local_jedomi'), [
             'size' => 8,
@@ -267,7 +281,9 @@ class whatsapp_settings_form extends \moodleform {
         if (manager::parse_opt_out_error_codes($text('whatsapp_optout_error_codes')) === null) {
             $errors['whatsapp_optout_error_codes'] = get_string('whatsapp_error_optout_error_codes', 'local_jedomi');
         }
-        if (!empty($data['whatsapp_enabled']) && !$this->has_every_credential($data)) {
+        // Deleting the Cloud API data turns the channel off, whatever the enable checkbox says.
+        $deleting = !empty($data['whatsapp_delete_credentials']);
+        if (!empty($data['whatsapp_enabled']) && !$deleting && !$this->has_every_credential($data)) {
             $errors['whatsapp_enabled'] = get_string('whatsapp_enable_not_configured', 'local_jedomi');
         }
         return $errors;
@@ -333,6 +349,7 @@ class whatsapp_settings_form extends \moodleform {
         $settings['staff_tools'] = !empty($data->whatsapp_staff_tools);
         $settings['staff_writes'] = trim((string) ($data->whatsapp_staff_writes ?? whatsapp_limits::STAFF_WRITES_NONE));
         $settings['require_pin'] = !empty($data->whatsapp_require_pin);
+        $settings['delete_credentials'] = !empty($data->whatsapp_delete_credentials);
         return $settings;
     }
 }

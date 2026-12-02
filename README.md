@@ -1,6 +1,6 @@
 # Jedomi AI Sidebar
 
-**Jedomi AI Sidebar** (`local_jedomi`) adds an AI assistant to Moodle as a side panel available on every page. Administrators, managers, teachers and students ask questions in natural language and Jedomi answers with real data from the site, according to the role and permissions of each user. It can also run actions that change data after the user confirms them, read attached files, images and audio, answer from Telegram, and run scheduled AI agents that send their results to Telegram.
+**Jedomi AI Sidebar** (`local_jedomi`) adds an AI assistant to Moodle as a side panel available on every page. Administrators, managers, teachers and students ask questions in natural language and Jedomi answers with real data from the site, according to the role and permissions of each user. It can also run actions that change data after the user confirms them, read attached files, images and audio, answer from Telegram and WhatsApp, and run scheduled AI agents that send their results to Telegram.
 
 The AI requests go to one of two AI services, chosen by the administrator:
 
@@ -231,6 +231,9 @@ tab: leave the field empty to keep it, or type a new one to replace it.
   runs only after the Confirm button (or the confirmation word for critical writes). Three wrong PINs lock their Telegram
   writes for 15 minutes. Until the PIN is set their writes are refused with a link to set it; queries keep working.
   Relinking the chat, or a revocation, removes the PIN.
+- **Confirmation word**: the word confirms a critical action only when it is the only one waiting in the chat. With
+  two or more waiting, it runs none of them: the user cancels with its button each action not wanted and sends the
+  word again.
 
 ## WhatsApp
 
@@ -254,6 +257,9 @@ Site administration > Plugins > Local plugins > Jedomi AI Sidebar > Integrations
 - **Credentials**: phone number ID, WhatsApp Business Account ID, access token, App Secret and a verify token you
   choose. They are stored encrypted with the encryption key of the site. The access token, the App Secret and the verify
   token are never shown again: leave the field empty to keep the saved value.
+- **Delete the saved Cloud API data**: shown once any of those five values is saved. It deletes the two IDs and the
+  three secrets (also a secret that can no longer be decrypted) and turns WhatsApp off; the links and conversations of
+  the users are kept. The deletion is written to the technical log without any value.
 - **Graph API version** (default `v25.0`) and **processing mode**: immediately, after answering Meta (default), or in a
   background task for sites whose proxies hold the early answer back.
 - **Enable WhatsApp integration**: refused until every credential is saved.
@@ -272,6 +278,9 @@ Site administration > Plugins > Local plugins > Jedomi AI Sidebar > Integrations
   confirmation word). **Days a staff link can go unused**: 1 to 30, default 7 (students: 30). Turning the staff tools
   on sends data of other users (names, grades, query results) to Meta in the answers and confirmation cards.
 - **Access by role**: the roles whose users can use Jedomi on WhatsApp. Site administrators always have access.
+- **Usage per month** (below the form): the WhatsApp messages of all users in each of the last 12 months, newest
+  first: messages received, service replies, templates and media received. No user is named. Meta bills the
+  templates and the conversations, so check the cost in the billing of the WhatsApp Business Account.
 
 ### Institution setup
 
@@ -311,8 +320,12 @@ soon as the webhook is saved.
 A change asked for on WhatsApp is held until the user answers its card, which shows the data of the change, a short
 reference (such as `Action #3FA2`) and that it expires in 15 minutes. A non-critical change has the **Confirm** and
 **Cancel** buttons, and `SÍ`/`NO` also work while it is the only change waiting; a critical change has only **Cancel**
-and runs when the user types the confirmation word (`CONFIRMAR`). A card is sent only while the 24-hour window is
-open: otherwise nothing is held and the user asks again. When the number or WhatsApp identity of a member of the staff
+and runs when the user types the confirmation word (the Confirm label in capitals in the language of the user:
+`CONFIRMAR` in Spanish, `CONFIRM` in English). With two or more critical changes waiting, the word alone runs none of
+them and asks for the reference of the card: `CONFIRMAR #3FA2` (the `#` is optional) runs only that change, and a
+reference no waiting change has runs nothing. With two or more changes waiting, `SÍ`/`NO` answers none of them and the
+user is asked to use the buttons. A card is sent only while the 24-hour window is open: otherwise nothing is held and
+the user asks again. When the number or WhatsApp identity of a member of the staff
 changes, the link is removed and must be created again from the profile; a student's link moves to the new identity.
 
 WhatsApp cannot hold a PIN safely (a message cannot be deleted and stays in the history of Meta), so it has its own
@@ -326,8 +339,20 @@ names internal functions or tools to the user.
 
 Students then link their account from their profile (Jedomi on WhatsApp): they accept the consent text, choose the
 messages they want (chat and grade notifications) and send the one-time code (valid for 10 minutes) from their own
-WhatsApp account. On WhatsApp, `AYUDA` lists the commands, `BAJA`/`STOP` stops the messages, `ALTA`/`START` restarts
-them and `DESVINCULAR` removes the link and its data.
+WhatsApp account: the link of the profile opens WhatsApp with `JEDOMI <code>`. On WhatsApp, `AYUDA`/`HELP` lists the
+commands, `NUEVO`/`NEW` starts a new conversation, `BAJA`/`STOP` stops the messages, `ALTA`/`START` restarts them and
+`DESVINCULAR`/`UNLINK` removes the link and its data (the link can also be removed from the profile). Commands are
+read in any case, with or without a leading `/`.
+
+### Voice notes, photos and documents
+
+A voice note or an audio file is transcribed and answered; it needs audio processing on in the AI service settings,
+otherwise the student is asked for text. Photos (JPG, PNG, WEBP) are read by the vision model, and documents (PDF,
+Word and PowerPoint) are read like the files of the web chat, with their caption as the question. Each file is
+downloaded from Meta in two steps with the access token, up to 16 MB, under the same type and size rules as the other
+channels, and the temporary file is removed after it is read. A type Jedomi cannot read is refused before it is
+downloaded; a video or a sticker gets a request for text. WhatsApp sends one file per message, so several photos sent
+together are answered one by one. Jedomi always answers in text on WhatsApp: it does not send spoken answers.
 
 ### Templates to approve in Meta
 
@@ -355,13 +380,21 @@ update the webhook in the app each time.
 
 ### Limits
 
-- **Student tools only**: in this version, Jedomi on WhatsApp answers with the tools of students (their courses,
-  grades and assignments).
+- **Tools**: students get the tools of students (their courses, grades and assignments). Teachers, managers and
+  administrators get the staff tools only when they are turned on (see Settings).
+- **Messages per minute**: a student over the limit is blocked for the block time set in the limits section.
 - **24-hour window**: Meta allows free-form messages only within 24 hours of the last message of the student. A reply
   that finds the window closed is held, and the `reply_ready` template tells the student to write any message to see
   it. Outside the window only approved templates are sent.
 - **Monthly limit**: messages Jedomi sends to each student per month (answers, notices and templates); 0 means no
-  limit. At the limit the student gets one notice and Jedomi stops answering until the next month.
+  limit. At the limit the student gets a single notice (sent while the 24-hour window is open) and Jedomi stops
+  answering until the next month. The answers to `AYUDA`, `BAJA`, `ALTA` and `DESVINCULAR` are not limited, so a
+  student can always stop the messages or unlink.
+- **Templates**: a template is sent only to a user who may get that kind of message now: WhatsApp on, active account,
+  role allowed, consent for that category (grade notifications for `grade_posted`, chat for `reply_ready`), link not
+  expired, messages not stopped and monthly limit not reached. A template not sent is logged with its reason only.
+  Grade notifications are sent for assignment grades the student can see, once per grade, from a background task
+  (cron must run).
 - **Opt-out error codes**: a failed delivery with one of these codes marks the student as opted out. Meta documents only
   `131050`; confirm the list with your number before relying on it.
 - **Grade notifications**: enable them in only one plugin, Message Hub or Jedomi, so students do not get the same
@@ -372,7 +405,9 @@ update the webhook in the app each time.
 Messages, the answers of Jedomi and the course data needed to answer them go through WhatsApp, a service of Meta, and
 are processed by Meta under its terms. Students accept this in the consent text before linking. Jedomi logs WhatsApp
 users only by a pseudonym, never by their number, profile name or the text of their messages. Unlinking removes the
-link and the conversation data of the student.
+link and the conversation data of the student. To disconnect the site from Meta, use **Delete the saved Cloud API
+data** (see Settings); the data kept by Meta is managed in the Meta app and the WhatsApp Business Account of the
+institution.
 
 ## Anonymisation
 

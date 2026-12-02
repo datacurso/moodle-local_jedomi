@@ -552,6 +552,29 @@ final class integrations_tab_test extends \advanced_testcase {
     }
 
     /**
+     * The WhatsApp card shows the messages of each month (received, service replies, templates and media), so the
+     * administrator can follow the cost; without usage it says so.
+     *
+     * @return void
+     */
+    public function test_whatsapp_card_shows_the_usage_per_month(): void {
+        $this->resetAfterTest();
+        $usage = [['period' => 202701, 'inbound' => 61, 'outservice' => 52, 'outtemplate' => 43, 'media' => 34]];
+
+        $html = $this->render_whatsapp(['usage' => $usage]);
+        $empty = $this->render_whatsapp(['usage' => []]);
+
+        $this->assertStringContainsString(get_string('whatsapp_usage_heading', 'local_jedomi'), $html);
+        $month = userdate(make_timestamp(2027, 1, 1), get_string('strftimemonthyear', 'langconfig'));
+        $this->assertMatchesRegularExpression('~<td[^>]*>' . preg_quote($month, '~') . '</td>\\s*<td[^>]*>61</td>\\s*'
+            . '<td[^>]*>52</td>\\s*<td[^>]*>43</td>\\s*<td[^>]*>34</td>~', $html);
+        foreach (['inbound', 'outservice', 'outtemplate', 'media'] as $counter) {
+            $this->assertStringContainsString(get_string('whatsapp_usage_' . $counter, 'local_jedomi'), $html);
+        }
+        $this->assertStringContainsString(get_string('whatsapp_usage_none', 'local_jedomi'), $empty);
+    }
+
+    /**
      * Without WhatsApp settings the tab shows only the Telegram card, as before.
      *
      * @return void

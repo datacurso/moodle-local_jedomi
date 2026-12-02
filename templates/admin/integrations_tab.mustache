@@ -60,7 +60,8 @@
     * whatsapp object - WhatsApp card: webhookurl string, notconfigured bool, disabled bool, enabled bool, form string
       (HTML of the WhatsApp settings form, rendered by moodleform), adminsteps array (institution setup steps: number
       string, title string, desc string, trusted HTML from the language pack), usersteps array (steps each student
-      follows once: number string, title string, desc string, trusted HTML from the language pack)
+      follows once: number string, title string, desc string, trusted HTML from the language pack), hasusage bool,
+      usage array (messages of each month: month string, inbound int, outservice int, outtemplate int, media int)
 
     Example context (json):
     {
@@ -75,7 +76,8 @@
         "usersteps": [{"number": "U1", "titlekey": "telegram_stepU1_title", "title": "Link your account", "desc": "Open your profile."}],
         "haswhatsapp": true,
         "whatsapp": {"webhookurl": "https://example.com/local/jedomi/whatsapp_webhook.php", "notconfigured": false,
-            "disabled": false, "enabled": true, "form": "<form></form>",
+            "disabled": false, "enabled": true, "form": "<form></form>", "hasusage": true,
+            "usage": [{"month": "January 2027", "inbound": 61, "outservice": 52, "outtemplate": 43, "media": 34}],
             "adminsteps": [{"number": "1", "title": "Create the Meta app", "desc": "Open developers.facebook.com."}],
             "usersteps": [{"number": "U1", "title": "Open Jedomi on WhatsApp", "desc": "Open your profile."}]}
     }
@@ -301,6 +303,40 @@
 
             <div class="local_jedomi-admin-int-section">
                 {{{form}}}
+            </div>
+
+            <div class="local_jedomi-admin-int-section" data-region="local_jedomi/admin/integrations/whatsapp-usage">
+                <p class="font-weight-bold fw-bold mb-1">{{#str}} whatsapp_usage_heading, local_jedomi {{/str}}</p>
+                <p class="form-text text-muted small">{{#str}} whatsapp_usage_help, local_jedomi {{/str}}</p>
+                {{#hasusage}}
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped generaltable">
+                        <thead>
+                            <tr>
+                                <th scope="col">{{#str}} whatsapp_usage_month, local_jedomi {{/str}}</th>
+                                <th scope="col" class="text-end text-right">{{#str}} whatsapp_usage_inbound, local_jedomi {{/str}}</th>
+                                <th scope="col" class="text-end text-right">{{#str}} whatsapp_usage_outservice, local_jedomi {{/str}}</th>
+                                <th scope="col" class="text-end text-right">{{#str}} whatsapp_usage_outtemplate, local_jedomi {{/str}}</th>
+                                <th scope="col" class="text-end text-right">{{#str}} whatsapp_usage_media, local_jedomi {{/str}}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {{#usage}}
+                            <tr>
+                                <td>{{month}}</td>
+                                <td class="text-end text-right">{{inbound}}</td>
+                                <td class="text-end text-right">{{outservice}}</td>
+                                <td class="text-end text-right">{{outtemplate}}</td>
+                                <td class="text-end text-right">{{media}}</td>
+                            </tr>
+                            {{/usage}}
+                        </tbody>
+                    </table>
+                </div>
+                {{/hasusage}}
+                {{^hasusage}}
+                <p class="small mb-0">{{#str}} whatsapp_usage_none, local_jedomi {{/str}}</p>
+                {{/hasusage}}
             </div>
 
             <details class="local_jedomi-admin-int-section local_jedomi-admin-guide">

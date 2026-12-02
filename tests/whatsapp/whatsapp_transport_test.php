@@ -17,11 +17,14 @@
 namespace local_jedomi\whatsapp;
 
 use local_jedomi\local\service\whatsapp_link_service;
+use local_jedomi\messaging\fake_plugin_state;
+use local_jedomi\messaging\plugin_state;
 
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_cloud_api_client.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_plugin_state.php');
 
 /**
  * Tests for the WhatsApp transport: recipient by phone or BSUID, the 24-hour window, the split of long answers, the
@@ -56,6 +59,8 @@ final class whatsapp_transport_test extends \advanced_testcase {
         parent::setUp();
         $this->resetAfterTest();
         $this->mock_clock_with_frozen(self::NOW);
+        // Templates reach only users the channel may serve, which needs Jedomi on without the Datacurso AI provider.
+        \core\di::set(plugin_state::class, fake_plugin_state::enabled());
         set_config('whatsapp_enabled', 1, 'local_jedomi');
         $this->client = new fake_cloud_api_client();
         cloud_api_client::set_instance_for_testing($this->client);

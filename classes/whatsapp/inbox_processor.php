@@ -29,10 +29,16 @@ use local_jedomi\messaging\conversation_engine;
  *
  * A row is claimed with a conditional update (pending, or processing for longer than LOCK_TTL, to processing) under a
  * lock per row, so the webhook and the rescue task never process it twice. Identity change system messages move the
- * link to the new BSUID here; every other message goes to the message_processor port. A message whose processing
- * throws (also a reply that changes nothing and could not be sent, see reply_not_sent_exception) goes back to pending
- * for another attempt, up to MAX_ATTEMPTS, and then fails for good with an entry in the technical log. A finished row
- * (done or failed) keeps no payload.
+ * link to the new BSUID here; every other message goes to the message_processor port. A message whose reply changes
+ * nothing and could not be sent (reply_not_sent_exception) goes back to pending for another attempt, up to MAX_ATTEMPTS,
+ * and then fails for good with an entry in the technical log. Any other error fails the row at once: the processor may
+ * have run the AI or a confirmed write already, and running the message again would repeat them. A finished row (done
+ * or failed) keeps no payload.
+ *
+ * While the channel is off (manager::is_enabled(): the switch is off, or the Cloud API data was deleted, which turns it
+ * off) no row is claimed: it stays pending with its payload and attempts, so the message of the student is not lost
+ * for want of the credentials to answer it, and it is processed once the channel is on again. The cleanup task still
+ * removes it after cleanup_whatsapp::INBOX_TTL, as any other row.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -65,6 +71,9 @@ class inbox_processor {
 
     /** @var string The row failed for good. */
     public const RESULT_FAILED = 'failed';
+
+    /** @var string The channel is off: the row was left pending, untouched, until it is on again. */
+    public const RESULT_WAITING = 'waiting';
 
     /** @var int Seconds after which a row left in processing is taken over, as the conversation lock. */
     public const LOCK_TTL = conversation_engine::LOCK_TTL;
@@ -111,6 +120,10 @@ class inbox_processor {
         if ($row->status === self::STATUS_PROCESSING && (int) $row->timeprocessed >= $now - self::LOCK_TTL) {
             return self::RESULT_BUSY;
         }
+        if (!manager::is_enabled()) {
+            self::log_waiting();
+            return self::RESULT_WAITING;
+        }
         if ((int) $row->attempts >= self::MAX_ATTEMPTS) {
             $this->finish($inboxid, self::STATUS_FAILED, $now);
             self::log_failed($inboxid, (int) $row->attempts);
@@ -147,7 +160,7 @@ class inbox_processor {
                 'class' => \local_jedomi\local\safe_error::describe($e),
                 'where' => \local_jedomi\local\safe_error::where($e),
             ]);
-            if ($attempts >= self::MAX_ATTEMPTS) {
+            if (!$e instanceof reply_not_sent_exception || $attempts >= self::MAX_ATTEMPTS) {
                 $this->finish($inboxid, self::STATUS_FAILED, self::now());
                 self::log_failed($inboxid, $attempts);
                 return self::RESULT_FAILED;
@@ -203,6 +216,17 @@ class inbox_processor {
         global $DB;
         $DB->update_record(self::TABLE, (object) ['id' => $inboxid, 'status' => $status, 'payload' => '',
             'timeprocessed' => $now]);
+    }
+
+    /**
+     * Log how many rows wait for the channel to be on again; no row content is logged.
+     */
+    private static function log_waiting(): void {
+        global $DB;
+        [$insql, $params] = $DB->get_in_or_equal([self::STATUS_PENDING, self::STATUS_PROCESSING]);
+        \local_jedomi_log('WhatsApp inbox: channel off, rows wait', [
+            'waiting' => $DB->count_records_select(self::TABLE, "status {$insql}", $params),
+        ]);
     }
 
     /**
