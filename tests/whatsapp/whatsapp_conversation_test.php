@@ -636,6 +636,140 @@ final class whatsapp_conversation_test extends \advanced_testcase {
     }
 
     /**
+     * Hold two critical actions (the deletion of two agents) of an administrator, with all the staff writes on.
+     *
+     * @return array [int[] agent ids, string[] action ids], in the order they were held.
+     */
+    private function two_critical_actions(): array {
+        self::staff(whatsapp_limits::STAFF_WRITES_ALL);
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        $owner = $this->getDataGenerator()->create_user();
+        $agentids = [];
+        $actionids = [];
+        foreach (['Report', 'Digest'] as $name) {
+            $agentid = \local_jedomi\agent\agent_manager::create_agent((object) ['userid' => $owner->id, 'name' => $name,
+                'prompt' => 'List', 'schedule_cron' => '0 8 * * 1', 'context_type' => 'site']);
+            $agentids[] = $agentid;
+            $actionids[] = self::held_action($adminid, 'delete_agent', ['id' => $agentid]);
+        }
+        return [$agentids, $actionids];
+    }
+
+    /**
+     * With two critical actions waiting, the bare confirmation word runs none of them: the user is asked to type the
+     * word with the reference of the card, and the AI is not called.
+     */
+    public function test_the_word_with_two_critical_actions_runs_none(): void {
+        global $DB;
+        [$agentids] = $this->two_critical_actions();
+        $keyword = \core_text::strtoupper(get_string('confirm_btn_yes', 'local_jedomi'));
+
+        $this->say($keyword);
+
+        $this->assertSame([get_string('whatsapp_confirm_choose_reference', 'local_jedomi', $keyword)], $this->texts());
+        $this->assertSame(2, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+        foreach ($agentids as $agentid) {
+            $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $agentid]));
+        }
+        $this->assertSame([], $this->ai->calls);
+    }
+
+    /**
+     * The confirmation word followed by the short reference of a card runs that action only, with or without the #,
+     * in any case.
+     */
+    public function test_the_word_with_a_reference_runs_only_that_action(): void {
+        global $DB;
+        [$agentids, $actionids] = $this->two_critical_actions();
+        $keyword = \core_text::strtoupper(get_string('confirm_btn_yes', 'local_jedomi'));
+
+        $this->say($keyword . ' #' . whatsapp_confirmation_ui::reference($actionids[0]));
+
+        $this->assertFalse($DB->record_exists('local_jedomi_agents', ['id' => $agentids[0]]));
+        $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $agentids[1]]));
+        $this->assertSame([get_string('confirm_done', 'local_jedomi')], $this->texts());
+
+        $this->say(\core_text::strtolower($keyword . ' ' . whatsapp_confirmation_ui::reference($actionids[1])));
+
+        $this->assertFalse($DB->record_exists('local_jedomi_agents', ['id' => $agentids[1]]));
+        $this->assertSame(0, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+        $this->assertSame([], $this->ai->calls);
+    }
+
+    /**
+     * The confirmation word with a reference that no waiting action has runs nothing and says the action was not
+     * found.
+     */
+    public function test_the_word_with_an_unknown_reference_runs_nothing(): void {
+        global $DB;
+        [$agentids, $actionids] = $this->two_critical_actions();
+        $keyword = \core_text::strtoupper(get_string('confirm_btn_yes', 'local_jedomi'));
+        $references = array_map([whatsapp_confirmation_ui::class, 'reference'], $actionids);
+        $unknown = 'FFFF';
+        while (in_array($unknown, $references, true)) {
+            $unknown = sprintf('%04X', hexdec($unknown) - 1);
+        }
+
+        $this->say($keyword . ' #' . $unknown);
+
+        $this->assertSame([get_string('pending_action_not_found', 'local_jedomi')], $this->texts());
+        $this->assertSame(2, $DB->count_records(whatsapp_link_service::PENDING_TABLE));
+        foreach ($agentids as $agentid) {
+            $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $agentid]));
+        }
+        $this->assertSame([], $this->ai->calls);
+    }
+
+    /**
+     * When the result of a confirmed write cannot be sent (an error of Meta), it is not lost: it is held for the
+     * student and delivered by the next message, and the failure is logged without the text or the phone.
+     */
+    public function test_the_result_of_a_confirmed_write_that_is_not_sent_is_held(): void {
+        global $CFG, $DB;
+        $logfile = $CFG->dataroot . '/local/jedomi/jedomi.log';
+        self::staff();
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        $actionid = self::held_action($adminid, 'create_agent', ['name' => 'Digest', 'prompt' => 'Summarise',
+            'schedule_cron' => '0 8 * * 1']);
+        @unlink($logfile);
+        $this->client->responses['send_text'] = new cloud_api_exception(500, 131000, 'Something went wrong');
+
+        $this->press('confirm:' . $actionid);
+
+        $this->assertSame(1, $DB->count_records('local_jedomi_agents', ['name' => 'Digest']));
+        $this->assertSame([get_string('confirm_done', 'local_jedomi')], $this->held());
+        $log = (string) @file_get_contents($logfile);
+        $this->assertStringContainsString('result of a confirmation not sent', $log);
+        $this->assertStringNotContainsString(self::WAID, $log);
+        $this->assertStringNotContainsString(self::BSUID, $log);
+
+        unset($this->client->responses['send_text']);
+        $this->say('ok');
+
+        $texts = $this->texts();
+        $this->assertSame(get_string('confirm_done', 'local_jedomi'), end($texts));
+        $this->assertSame([], $this->held());
+        $this->assertSame([], $this->ai->calls);
+    }
+
+    /**
+     * The same for the result of a write confirmed with SÍ.
+     */
+    public function test_the_result_of_a_write_confirmed_by_text_that_is_not_sent_is_held(): void {
+        global $DB;
+        self::staff();
+        $adminid = $this->student(self::WAID, [], (int) get_admin()->id);
+        self::held_action($adminid, 'create_agent', ['name' => 'Digest', 'prompt' => 'Summarise',
+            'schedule_cron' => '0 8 * * 1']);
+        $this->client->responses['send_text'] = new cloud_api_exception(500, 131000, 'Something went wrong');
+
+        $this->say('Sí');
+
+        $this->assertSame(1, $DB->count_records('local_jedomi_agents', ['name' => 'Digest']));
+        $this->assertSame([get_string('confirm_done', 'local_jedomi')], $this->held());
+    }
+
+    /**
      * Without a held action, NO is a question for the AI.
      */
     public function test_no_without_a_held_action_is_a_question(): void {

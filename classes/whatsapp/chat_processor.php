@@ -38,7 +38,9 @@ require_once(__DIR__ . '/../../lib.php');
  * removes the link with the data of the channel and AYUDA shows the help. A student who stopped the messages gets no
  * other reply. Any other text, NUEVO included, goes to the conversation_handler (whatsapp_conversation_handler unless
  * another one is registered). Link code attempts of an identity that is not linked are limited by the message limit
- * per minute of the channel.
+ * per minute of the channel. A reply that changes nothing (the instructions, the help, a refusal) that cannot be sent
+ * fails the message, so the inbox tries it again; a reply after a change (linked, unlinked, BAJA, ALTA) does not, since
+ * a new attempt would not make the same change.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -88,7 +90,7 @@ final class chat_processor implements message_processor {
             return;
         }
         if ($link === null) {
-            $this->reply($message, null, 'whatsapp_msg_link_first');
+            $this->reply_or_retry($message, null, 'whatsapp_msg_link_first');
             return;
         }
 
@@ -116,15 +118,15 @@ final class chat_processor implements message_processor {
         $userid = (int) $link->userid;
         $user = $guard->active_user($userid);
         if ($user === null) {
-            $this->reply($message, $link, 'whatsapp_msg_account_inactive');
+            $this->reply_or_retry($message, $link, 'whatsapp_msg_account_inactive');
             return;
         }
         if (!$guard->role_allowed($userid)) {
-            $this->reply($message, $link, 'whatsapp_msg_role_blocked');
+            $this->reply_or_retry($message, $link, 'whatsapp_msg_role_blocked');
             return;
         }
         if ($command === command::HELP) {
-            $this->reply($message, $link, 'whatsapp_help');
+            $this->reply_or_retry($message, $link, 'whatsapp_help');
             return;
         }
         self::conversation_handler()->handle($message, $link, $user);
@@ -144,11 +146,13 @@ final class chat_processor implements message_processor {
             return;
         }
         if ($denial['code'] !== access_guard::INTEGRATION_DISABLED) {
-            $this->send($message, $link, (string) $denial['message']);
+            if (!$this->send($message, $link, (string) $denial['message'])) {
+                throw new reply_not_sent_exception();
+            }
             return;
         }
         if ($link !== null) {
-            $this->reply($message, $link, 'whatsapp_msg_unavailable');
+            $this->reply_or_retry($message, $link, 'whatsapp_msg_unavailable');
         }
     }
 
@@ -166,13 +170,13 @@ final class chat_processor implements message_processor {
         global $DB;
         if ($message->bsuid === '') {
             // The BSUID is the key of the link; the code stays valid for a message that carries it.
-            $this->reply($message, null, 'whatsapp_msg_link_failed');
+            $this->reply_or_retry($message, null, 'whatsapp_msg_link_failed');
             return;
         }
         $grant = link_codes::resolve($code);
         $user = $grant !== null ? $guard->active_user($grant['userid']) : null;
         if ($user === null) {
-            $this->reply($message, null, 'whatsapp_msg_expired_code');
+            $this->reply_or_retry($message, null, 'whatsapp_msg_expired_code');
             return;
         }
         $userid = (int) $user->id;
@@ -328,11 +332,28 @@ final class chat_processor implements message_processor {
      * @param \stdClass|null $link Link of the sender.
      * @param string $identifier String identifier.
      * @param mixed $a String parameter.
+     * @return bool False when the reply was not sent and another attempt may send it.
      */
-    private function reply(inbound $message, ?\stdClass $link, string $identifier, $a = null): void {
+    private function reply(inbound $message, ?\stdClass $link, string $identifier, $a = null): bool {
         $userid = $link !== null ? (int) $link->userid : null;
         $text = user_language::run($userid, static fn(): string => get_string($identifier, 'local_jedomi', $a));
-        $this->send($message, $link, $text);
+        return $this->send($message, $link, $text);
+    }
+
+    /**
+     * Send a reply that changes nothing, so the message can be processed again: when the reply is not sent, the
+     * message fails and the inbox tries it again (inbox_processor::MAX_ATTEMPTS), instead of being marked processed.
+     *
+     * @param inbound $message Message answered.
+     * @param \stdClass|null $link Link of the sender.
+     * @param string $identifier String identifier.
+     * @param mixed $a String parameter.
+     * @throws reply_not_sent_exception When the reply was not sent.
+     */
+    private function reply_or_retry(inbound $message, ?\stdClass $link, string $identifier, $a = null): void {
+        if (!$this->reply($message, $link, $identifier, $a)) {
+            throw new reply_not_sent_exception();
+        }
     }
 
     /**
@@ -341,16 +362,18 @@ final class chat_processor implements message_processor {
      * @param inbound $message Message answered.
      * @param \stdClass|null $link Link of the sender.
      * @param string $text Text.
+     * @return bool False when the text was not sent and another attempt may send it; true when it was sent, or when
+     *     the sender cannot be addressed at all.
      */
-    private function send(inbound $message, ?\stdClass $link, string $text): void {
+    private function send(inbound $message, ?\stdClass $link, string $text): bool {
         $waid = $link !== null && !empty($link->waid) ? (string) $link->waid : $message->waid;
         $bsuid = $link !== null ? (string) $link->bsuid : $message->bsuid;
         try {
             $to = recipient_ref::from_link($waid, $bsuid);
         } catch (\invalid_parameter_exception $e) {
-            return;
+            return true;
         }
-        self::replier()->send($to, $text);
+        return self::replier()->send($to, $text);
     }
 
     /**

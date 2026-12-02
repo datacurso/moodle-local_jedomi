@@ -718,7 +718,16 @@ class conversation_engine {
                     if (mb_strlen($toolresult) > self::TOOL_RESULT_MAX_CHARS) {
                         $toolresult = mb_substr($toolresult, 0, self::TOOL_RESULT_MAX_CHARS) . "\n... (truncated)";
                     }
-                } catch (\Exception $e) {
+                } catch (\Throwable $e) {
+                    // The class, the tool and where it was raised; never the message, which may hold personal data.
+                    \local_jedomi_log(sprintf(
+                        '[GATELOOP] tool_exception chat=%s iter=%d tool=%s class=%s where=%s',
+                        self::chatref($chatkey),
+                        $iteration,
+                        $name,
+                        get_class($e),
+                        \local_jedomi\local\safe_error::where($e)
+                    ));
                     $toolresult = 'Error executing ' . $name . ': ' . \local_jedomi\local\safe_error::for_model($e);
                 }
                 $messages[] = [

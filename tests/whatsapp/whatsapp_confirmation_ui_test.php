@@ -190,6 +190,23 @@ final class whatsapp_confirmation_ui_test extends \advanced_testcase {
     }
 
     /**
+     * A card that would need more messages than an answer may have would arrive cut, so nothing is sent and the card
+     * is not delivered: the confirmation service then holds nothing and the AI tells the user.
+     */
+    public function test_a_card_too_long_to_arrive_whole_is_not_sent(): void {
+        $this->link();
+        $details = str_repeat('Summarise the week. ', 400);
+
+        $this->assertFalse((new whatsapp_confirmation_ui())->show(
+            whatsapp_link_service::chatkey(self::BSUID),
+            self::card('medium', $details)
+        ));
+
+        $this->assertSame([], $this->client->calls);
+        $this->assertSame(0, $this->usage('outservice'));
+    }
+
+    /**
      * When Meta refuses the buttons the card is sent as text, which asks to reply SÍ or NO.
      */
     public function test_the_card_falls_back_to_text_when_the_buttons_fail(): void {

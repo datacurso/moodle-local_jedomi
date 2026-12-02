@@ -666,4 +666,50 @@ final class conversation_engine_test extends \advanced_testcase {
             ]);
         };
     }
+
+    /**
+     * A tool that throws while it runs is logged in the technical log with the class of the error, the tool and where
+     * it was raised, never with the message of the error; the AI still gets the error as the result of the call.
+     */
+    public function test_a_tool_that_throws_is_logged_without_its_message(): void {
+        global $CFG;
+        $logfile = $CFG->dataroot . '/local/jedomi/jedomi.log';
+        @unlink($logfile);
+        $channel = new class extends neutral_channel {
+            #[\Override]
+            public function tool_runner(): tool_runner {
+                return new class (self::NAME, $this->label(), ['my_courses']) extends tool_runner {
+                    #[\Override]
+                    public function execute(
+                        string $name,
+                        array $args,
+                        int $userid = 0,
+                        string $role = '',
+                        array $courseidsowned = [],
+                        ?\local_jedomi\local\anonymizer $anonymizer = null,
+                        int $courseid = 0
+                    ): string {
+                        throw new \RuntimeException('PRIVATE-MARKER ada@example.com');
+                    }
+                };
+            }
+        };
+        $userid = (int) $this->getDataGenerator()->create_user()->id;
+        $channel->links['nc309'] = $userid;
+        $this->seed_loop('nc309', $userid, [], $channel);
+        $this->ai->enqueue_tool_calls([['id' => 'call_1', 'type' => 'function',
+            'function' => ['name' => 'my_courses', 'arguments' => '{}']]]);
+        $this->ai->enqueue_text('Done.');
+
+        $this->with_time_limit(fn() => (new conversation_engine($channel))->resume('nc309', 0));
+
+        $log = (string) @file_get_contents($logfile);
+        $this->assertStringContainsString('tool_exception', $log);
+        $this->assertStringContainsString('tool=my_courses', $log);
+        $this->assertStringContainsString('class=RuntimeException', $log);
+        $this->assertMatchesRegularExpression('#where=local/jedomi/tests/messaging/conversation_engine_test\.php:\d+#', $log);
+        $this->assertStringNotContainsString('PRIVATE-MARKER', $log);
+        $this->assertStringNotContainsString('ada@example.com', $log);
+        $this->assertCount(2, $this->ai->calls);
+    }
 }

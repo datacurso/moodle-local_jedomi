@@ -883,6 +883,49 @@ final class chat_processor_test extends \advanced_testcase {
     }
 
     /**
+     * Status of an inbox row.
+     *
+     * @param int $id Row id.
+     * @return string
+     */
+    private function status_of(int $id): string {
+        global $DB;
+        return (string) $DB->get_field(whatsapp_link_service::INBOX_TABLE, 'status', ['id' => $id]);
+    }
+
+    /**
+     * A reply that changes nothing (here the linking instructions) and that Meta refuses does not mark the message
+     * processed: the inbox row goes back to pending for another attempt, up to inbox_processor::MAX_ATTEMPTS, and then
+     * fails for good with an entry in the technical log that names the row only, never the text.
+     */
+    public function test_a_reply_not_sent_is_retried_then_the_row_fails_and_is_logged(): void {
+        global $CFG, $DB;
+        $this->setup_channel();
+        $logfile = $CFG->dataroot . '/local/jedomi/jedomi.log';
+        @unlink($logfile);
+        $this->client->responses['send_text'] = new cloud_api_exception(500, 131000, 'Something went wrong');
+        $message = ['from_user_id' => self::BSUID, 'from' => self::WAID, 'id' => 'wamid.R1', 'type' => 'text',
+            'text' => ['body' => 'PRIVATE-MARKER question']];
+        $id = $DB->insert_record(whatsapp_link_service::INBOX_TABLE, (object) ['wamid' => 'wamid.R1',
+            'bsuid' => self::BSUID, 'payload' => secret_store::encrypt(json_encode(['message' => $message])),
+            'status' => inbox_processor::STATUS_PENDING, 'attempts' => 0, 'timecreated' => self::NOW, 'timeprocessed' => 0]);
+
+        for ($i = 1; $i < inbox_processor::MAX_ATTEMPTS; $i++) {
+            $this->assertSame(inbox_processor::RESULT_RETRY, (new inbox_processor())->process($id));
+            $this->assertSame(inbox_processor::STATUS_PENDING, $this->status_of($id));
+        }
+        $this->assertSame(inbox_processor::RESULT_FAILED, (new inbox_processor())->process($id));
+
+        $this->assertSame(inbox_processor::STATUS_FAILED, $this->status_of($id));
+        $this->assertCount(inbox_processor::MAX_ATTEMPTS, $this->client->calls_to('send_text'));
+        $log = (string) @file_get_contents($logfile);
+        $this->assertStringContainsString('reply_not_sent_exception', $log);
+        $this->assertStringContainsString('WhatsApp inbox: message failed for good', $log);
+        $this->assertStringNotContainsString('PRIVATE-MARKER', $log);
+        $this->assertStringNotContainsString(self::WAID, $log);
+    }
+
+    /**
      * System messages other than identity changes are not answered.
      */
     public function test_system_messages_get_no_answer(): void {

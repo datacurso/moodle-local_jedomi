@@ -371,6 +371,47 @@ final class confirmation_service_test extends \advanced_testcase {
     }
 
     /**
+     * A confirmed action whose tool throws tells the user it failed and is logged in the technical log with the class
+     * of the error, the tool and where it was raised, never with the message of the error.
+     */
+    public function test_a_confirmed_action_that_throws_is_logged_without_its_message(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $logfile = $CFG->dataroot . '/local/jedomi/jedomi.log';
+        @unlink($logfile);
+        $runner = new class ('testchannel', 'Test channel', ['delete_agent']) extends tool_runner {
+            #[\Override]
+            public function execute(
+                string $name,
+                array $args,
+                int $userid = 0,
+                string $role = '',
+                array $courseidsowned = [],
+                ?\local_jedomi\local\anonymizer $anonymizer = null,
+                int $courseid = 0
+            ): string {
+                throw new \RuntimeException('PRIVATE-MARKER ada@example.com');
+            }
+        };
+        $service = $this->service(self::TELEGRAM_TABLE, 3000, true, ['delete_agent'], null, $runner);
+        $adminid = (int) get_admin()->id;
+        $this->links[self::CHAT] = $adminid;
+        $service->hold(self::CHAT, $adminid, 'delete_agent', ['id' => $this->agent()]);
+        $actionid = $this->ui->shown[0][1]->actionid;
+
+        $message = $service->resolve(self::CHAT, $actionid, confirmation_service::MODE_KEYWORD);
+
+        $this->assertSame(get_string('pending_action_failed', 'local_jedomi'), $message);
+        $log = (string) @file_get_contents($logfile);
+        $this->assertStringContainsString('tool_exception', $log);
+        $this->assertStringContainsString('tool=delete_agent', $log);
+        $this->assertStringContainsString('class=RuntimeException', $log);
+        $this->assertMatchesRegularExpression('#where=local/jedomi/tests/messaging/confirmation_service_test\.php:\d+#', $log);
+        $this->assertStringNotContainsString('PRIVATE-MARKER', $log);
+        $this->assertStringNotContainsString('ada@example.com', $log);
+    }
+
+    /**
      * Two answers to the same action that arrive together (a double press, a callback delivered twice) both read the
      * action before either removes it: only the first one runs it, the other is told the action is not there.
      *
@@ -787,6 +828,7 @@ final class confirmation_service_test extends \advanced_testcase {
      * @param bool $pinconfirmation Whether the channel can confirm with a PIN.
      * @param string[] $tools Tools the channel runs.
      * @param \Closure|null $severityallowed Severity policy of the channel; none allows every write.
+     * @param tool_runner|null $runner Tool runner of the channel; null for one that runs $tools.
      * @return confirmation_service
      */
     private function service(
@@ -794,7 +836,8 @@ final class confirmation_service_test extends \advanced_testcase {
         int $detailslength = 3000,
         bool $pinconfirmation = true,
         array $tools = ['create_agent', 'delete_agent', 'list_agents'],
-        ?\Closure $severityallowed = null
+        ?\Closure $severityallowed = null,
+        ?tool_runner $runner = null
     ): confirmation_service {
         if ($table === self::OTHER_TABLE) {
             $this->create_other_table();
@@ -864,7 +907,7 @@ final class confirmation_service_test extends \advanced_testcase {
             'Test channel',
             $this->ui,
             new access_guard('testchannel'),
-            new tool_runner('testchannel', 'Test channel', $tools),
+            $runner ?? new tool_runner('testchannel', 'Test channel', $tools),
             static function (string $chatkey) use (&$links, &$beforelookup): ?int {
                 if ($beforelookup !== null) {
                     $run = $beforelookup;

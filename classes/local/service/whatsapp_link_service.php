@@ -259,6 +259,7 @@ final class whatsapp_link_service {
 
     /**
      * Remove every link unused for longer than the expiry of its user (see is_expired()), with the data of its chat.
+     * An error with one user is logged (pseudonym, class and place of the error) and does not stop the others.
      *
      * @return int Number of users whose link was removed.
      */
@@ -274,15 +275,28 @@ final class whatsapp_link_service {
             'id',
             'id, userid, lastused, timecreated'
         );
-        $userids = [];
+        $handled = [];
+        $removed = 0;
         foreach ($links as $link) {
-            if (!isset($userids[(int) $link->userid]) && self::is_expired($link)) {
-                $userids[(int) $link->userid] = true;
+            $userid = (int) $link->userid;
+            if (isset($handled[$userid])) {
+                continue;
+            }
+            // An error with one user (the check of the role, the removal) is logged and the cleanup goes on with the
+            // others; the link stays for the next run.
+            try {
+                if (!self::is_expired($link)) {
+                    continue;
+                }
+                $handled[$userid] = true;
+                self::unlink($userid);
+                $removed++;
+            } catch (\Throwable $e) {
+                $handled[$userid] = true;
+                \local_jedomi_log('WhatsApp: expired link not removed user=' . \local_jedomi_log_pseudonym('user', $userid)
+                    . ' class=' . get_class($e) . ' where=' . \local_jedomi\local\safe_error::where($e));
             }
         }
-        foreach (array_keys($userids) as $userid) {
-            self::unlink($userid);
-        }
-        return count($userids);
+        return $removed;
     }
 }

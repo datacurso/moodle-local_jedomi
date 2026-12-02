@@ -253,15 +253,26 @@ class confirmation_service {
      * @return string|null
      */
     public function waiting_critical(string $chatkey): ?string {
+        return $this->waiting_critical_ids($chatkey)[0] ?? null;
+    }
+
+    /**
+     * Ids of the critical actions of a chat still waiting for the confirmation word, newest first.
+     *
+     * @param string $chatkey Chat key of the channel.
+     * @return string[]
+     */
+    public function waiting_critical_ids(string $chatkey): array {
         global $DB;
         [$select, $params] = $this->waiting_select($chatkey);
         $records = $DB->get_records_select($this->table, $select, $params, 'timecreated DESC, id DESC');
+        $ids = [];
         foreach ($records as $record) {
             if (self::is_critical(json_decode((string) $record->actionjson, true))) {
-                return (string) $record->callbackid;
+                $ids[] = (string) $record->callbackid;
             }
         }
-        return null;
+        return $ids;
     }
 
     /**
@@ -343,6 +354,10 @@ class confirmation_service {
                 (int) ($pending->courseid ?? 0)
             );
         } catch (\Throwable $e) {
+            // The class, the tool and where it was raised; never the message, which may hold personal data.
+            \local_jedomi_log($this->label . ': tool_exception tool=' . (string) ($action['name'] ?? '')
+                . ' class=' . get_class($e) . ' where=' . \local_jedomi\local\safe_error::where($e)
+                . ' user=' . self::userref((int) $user->id));
             return get_string('pending_action_failed', 'local_jedomi');
         }
         $decoded = json_decode($result, true);

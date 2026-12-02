@@ -78,7 +78,9 @@ class whatsapp_transport implements transport {
      * Send the card of a held action with its reply buttons, now, while the window is open; nothing is held when it
      * cannot be sent. A card that fits the body of an interactive message is one message with the buttons; a longer
      * one is sent as text first, then the buttons with a short body. When Meta refuses the buttons, the card goes as
-     * text alone: it already says how to answer by text. Each message counts towards the monthly limit and the usage.
+     * text alone: it already says how to answer by text. A card that would need more than MAX_PARTS messages would
+     * arrive cut, so it is not sent at all and the action is not held. Each message counts towards the monthly limit
+     * and the usage.
      *
      * @param string $chatkey Chat key.
      * @param string $card WhatsApp text of the card, with how to answer it by text.
@@ -87,6 +89,10 @@ class whatsapp_transport implements transport {
      * @return bool Whether the card reached the chat.
      */
     public function send_card(string $chatkey, string $card, array $buttons, string $shortbody): bool {
+        if (count(formatter::chunk($card, $this->limits->message_length())) > $this->limits->max_parts()) {
+            \local_jedomi_log('WhatsApp card too long to arrive whole, not sent', ['length' => \core_text::strlen($card)]);
+            return false;
+        }
         $link = $this->sendable_link($chatkey);
         if ($link === null) {
             return false;

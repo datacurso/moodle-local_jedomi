@@ -1250,6 +1250,7 @@ $string['whatsapp_app_secret'] = 'App Secret';
 $string['whatsapp_app_secret_help'] = 'App Secret of the Meta app (developers.facebook.com > the app > App settings > Basic > App secret). Jedomi uses it to check the X-Hub-Signature-256 signature of every webhook request. It is encrypted before storage and never shown again.';
 $string['whatsapp_confirm_action'] = 'This action changes data and runs only if you confirm it: {$a}';
 $string['whatsapp_confirm_buttons_body'] = 'Confirm or cancel action #{$a}:';
+$string['whatsapp_confirm_choose_reference'] = 'More than one action is waiting for {$a}, so none was run. Reply {$a} followed by the reference shown on the card of the action you want to run, for example {$a} #1A2B. To cancel an action, use the button of its card.';
 $string['whatsapp_confirm_critical_body'] = 'To run action #{$a->ref}, reply {$a->keyword}. To cancel it, use the button.';
 $string['whatsapp_confirm_keyword'] = 'This action cannot be undone. To run it, reply {$a}.';
 $string['whatsapp_confirm_reference'] = 'Action #{$a->ref} · It expires in {$a->minutes} minutes.';

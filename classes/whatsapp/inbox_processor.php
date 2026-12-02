@@ -29,8 +29,10 @@ use local_jedomi\messaging\conversation_engine;
  *
  * A row is claimed with a conditional update (pending, or processing for longer than LOCK_TTL, to processing) under a
  * lock per row, so the webhook and the rescue task never process it twice. Identity change system messages move the
- * link to the new BSUID here; every other message goes to the message_processor port. A finished row (done or failed)
- * keeps no payload.
+ * link to the new BSUID here; every other message goes to the message_processor port. A message whose processing
+ * throws (also a reply that changes nothing and could not be sent, see reply_not_sent_exception) goes back to pending
+ * for another attempt, up to MAX_ATTEMPTS, and then fails for good with an entry in the technical log. A finished row
+ * (done or failed) keeps no payload.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -111,6 +113,7 @@ class inbox_processor {
         }
         if ((int) $row->attempts >= self::MAX_ATTEMPTS) {
             $this->finish($inboxid, self::STATUS_FAILED, $now);
+            self::log_failed($inboxid, (int) $row->attempts);
             return self::RESULT_FAILED;
         }
         if (!$this->claim($row, $now)) {
@@ -140,10 +143,13 @@ class inbox_processor {
             \local_jedomi_log('WhatsApp inbox: processing failed', [
                 'row' => $inboxid,
                 'attempt' => $attempts,
-                'error' => \local_jedomi\local\safe_error::describe($e),
+                // Under "class", not "error": the log redacts an "error" value, which would hide the class too.
+                'class' => \local_jedomi\local\safe_error::describe($e),
+                'where' => \local_jedomi\local\safe_error::where($e),
             ]);
             if ($attempts >= self::MAX_ATTEMPTS) {
                 $this->finish($inboxid, self::STATUS_FAILED, self::now());
+                self::log_failed($inboxid, $attempts);
                 return self::RESULT_FAILED;
             }
             $DB->set_field(self::TABLE, 'status', self::STATUS_PENDING, ['id' => $inboxid]);
@@ -197,6 +203,16 @@ class inbox_processor {
         global $DB;
         $DB->update_record(self::TABLE, (object) ['id' => $inboxid, 'status' => $status, 'payload' => '',
             'timeprocessed' => $now]);
+    }
+
+    /**
+     * Log a row that failed for good, by its id and attempts only: the message is never logged.
+     *
+     * @param int $inboxid Row id.
+     * @param int $attempts Attempts made.
+     */
+    private static function log_failed(int $inboxid, int $attempts): void {
+        \local_jedomi_log('WhatsApp inbox: message failed for good', ['row' => $inboxid, 'attempts' => $attempts]);
     }
 
     /**

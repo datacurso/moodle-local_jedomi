@@ -35,8 +35,10 @@ require_once(__DIR__ . '/../../lib.php');
  * window was closed are delivered first, and that message only opens the window, as the reply_ready template asks
  * (when none of them can be sent, the message is handled as usual).
  * A pressed reply button (confirm:<id> or cancel:<id>) answers its held action, then the held replies are delivered.
- * Otherwise SÍ or NO answers the only held action of the chat; anything else goes through the router of the core with
- * the WhatsApp channel (message limit per minute, confirmation word, NUEVO and the conversation engine). A voice note,
+ * Otherwise SÍ or NO answers the only held action of the chat, and the confirmation word (alone, or with the reference
+ * of the card when more than one critical action waits) a critical one; anything else goes through the router of the
+ * core with the WhatsApp channel (message limit per minute, confirmation word, NUEVO and the conversation engine). The
+ * answer to a held action that cannot be sent is held and delivered by the next message. A voice note,
  * photo or document reaches the router with its media and caption, and the media pipeline of the core reads it (see
  * whatsapp_media_source); a video or a sticker has no media, so the student is asked for text.
  *
@@ -81,7 +83,7 @@ final class whatsapp_conversation_handler implements conversation_handler {
                     self::answer_button($channel, $chatkey, $message->replyid, $link);
                     self::deliver_held($channel, $chatkey, $link);
                 } else if (!self::deliver_held($channel, $chatkey, $link)) {
-                    self::route($channel, $chatkey, $message);
+                    self::route($channel, $chatkey, $message, $link);
                 }
             } finally {
                 if ($lock !== null) {
@@ -172,18 +174,49 @@ final class whatsapp_conversation_handler implements conversation_handler {
             ]);
             return;
         }
-        $channel->transport()->send_text($chatkey, $confirmations->resolve($chatkey, $reply->actionid, $reply->mode));
+        self::send_result($channel, $chatkey, $link, $confirmations->resolve($chatkey, $reply->actionid, $reply->mode));
     }
 
     /**
-     * Answer a held action with SÍ or NO, or hand the message to the router. With more than one action waiting, SÍ
-     * or NO answers none of them and the user is asked to use the buttons of the card (unit 13, D5).
+     * Send the answer to a held action (its result, or why it did not run). When it cannot be sent (an error of Meta,
+     * the monthly limit), it is held for the student and delivered by the next message, as a reply that found the
+     * window closed, which the transport already holds itself. The failure is logged without the text or the BSUID.
+     *
+     * @param whatsapp_channel $channel Channel.
+     * @param string $chatkey Chat key.
+     * @param \stdClass $link Link of the user.
+     * @param string $text Answer.
+     */
+    private static function send_result(whatsapp_channel $channel, string $chatkey, \stdClass $link, string $text): void {
+        global $DB;
+        if ($channel->transport()->send_text($chatkey, $text)) {
+            return;
+        }
+        $current = $DB->get_record(whatsapp_link_service::LINKS_TABLE, ['id' => $link->id]);
+        if (!$current) {
+            return;
+        }
+        if (window::is_open($current, \core\di::get(\core\clock::class)->time())) {
+            held_replies::hold($current, $text);
+        }
+        \local_jedomi_log('WhatsApp: result of a confirmation not sent, held for the next message', [
+            'chat' => \local_jedomi_log_pseudonym('wa', (string) $link->bsuid),
+        ]);
+    }
+
+    /**
+     * Answer a held action with SÍ or NO, or with the confirmation word, or hand the message to the router. With more
+     * than one action waiting, SÍ or NO answers none of them and the user is asked to use the buttons of the card
+     * (unit 13, D5); with more than one critical action waiting, the confirmation word alone runs none of them and the
+     * user is asked to add the reference of the card (CONFIRMAR #A1B2), so an action the user did not choose never
+     * runs.
      *
      * @param whatsapp_channel $channel Channel.
      * @param string $chatkey Chat key.
      * @param inbound $message Message.
+     * @param \stdClass $link Link of the user.
      */
-    private static function route(whatsapp_channel $channel, string $chatkey, inbound $message): void {
+    private static function route(whatsapp_channel $channel, string $chatkey, inbound $message, \stdClass $link): void {
         $confirmations = $channel->confirmation_service();
         $ui = $confirmations->ui();
         $mode = $ui instanceof whatsapp_confirmation_ui ? $ui->text_reply_mode($message->text) : null;
@@ -194,11 +227,64 @@ final class whatsapp_conversation_handler implements conversation_handler {
             }
             $waiting = $confirmations->waiting($chatkey);
             if ($waiting !== null) {
-                $channel->transport()->send_text($chatkey, $confirmations->resolve($chatkey, $waiting, $mode));
+                self::send_result($channel, $chatkey, $link, $confirmations->resolve($chatkey, $waiting, $mode));
                 return;
             }
         }
+        $reference = $message->media === null ? whatsapp_confirmation_ui::keyword_reference($message->text) : null;
+        if ($reference !== null && self::answer_keyword($channel, $chatkey, $link, $reference)) {
+            return;
+        }
         (new router($channel))->route(self::to_message($chatkey, $message));
+    }
+
+    /**
+     * Answer the critical actions of the chat with the confirmation word. The word alone runs the only critical action
+     * waiting; with more than one, it runs none and the user is asked for the reference. The word with a reference
+     * runs the waiting critical action with that reference only; a reference no action has (or that two have) runs
+     * nothing. confirmation_service checks the linked user, the role, the PIN, the severity policy and the expiry.
+     *
+     * @param whatsapp_channel $channel Channel.
+     * @param string $chatkey Chat key.
+     * @param \stdClass $link Link of the user.
+     * @param string $reference Reference typed after the word; empty for the word alone.
+     * @return bool Whether the word was answered here; false when no critical action waits, for the router.
+     */
+    private static function answer_keyword(
+        whatsapp_channel $channel,
+        string $chatkey,
+        \stdClass $link,
+        string $reference
+    ): bool {
+        $confirmations = $channel->confirmation_service();
+        $critical = $confirmations->waiting_critical_ids($chatkey);
+        if ($critical === []) {
+            return false;
+        }
+        if ($reference === '') {
+            if (count($critical) > 1) {
+                $channel->transport()->send_text($chatkey, get_string(
+                    'whatsapp_confirm_choose_reference',
+                    'local_jedomi',
+                    whatsapp_confirmation_ui::keyword()
+                ));
+                return true;
+            }
+            $actionid = $critical[0];
+        } else {
+            $chosen = array_values(array_filter(
+                $critical,
+                static fn(string $id): bool => whatsapp_confirmation_ui::reference($id) === $reference
+            ));
+            if (count($chosen) !== 1) {
+                $channel->transport()->send_text($chatkey, get_string('pending_action_not_found', 'local_jedomi'));
+                return true;
+            }
+            $actionid = $chosen[0];
+        }
+        $result = $confirmations->resolve($chatkey, $actionid, \local_jedomi\messaging\confirmation_service::MODE_KEYWORD);
+        self::send_result($channel, $chatkey, $link, $result);
+        return true;
     }
 
     /**

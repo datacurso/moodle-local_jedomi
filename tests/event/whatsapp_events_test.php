@@ -30,6 +30,7 @@ use local_jedomi\local\service\whatsapp_link_service;
  * @covers     \local_jedomi\event\whatsapp_opted_out
  * @covers     \local_jedomi\event\whatsapp_opted_in
  * @covers     \local_jedomi\event\observers
+ * @covers     \local_jedomi\local\service\whatsapp_link_service
  */
 final class whatsapp_events_test extends \advanced_testcase {
     /** @var string BSUID of the student. */
@@ -251,6 +252,80 @@ final class whatsapp_events_test extends \advanced_testcase {
 
         $this->assertSame([whatsapp_unlinked::class], array_map('get_class', $events));
         $this->assertSame((int) $user->id, (int) $events[0]->relateduserid);
+    }
+
+    /**
+     * An error while the link of one user is removed does not stop the cleanup: the other expired links are removed,
+     * the link that failed stays for the next run, and the error is logged with a pseudonym of the user, the class of
+     * the error and where it was raised, never its message.
+     */
+    public function test_an_error_with_one_user_does_not_stop_the_expiry_cleanup(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+        $logfile = $CFG->dataroot . '/local/jedomi/jedomi.log';
+        @unlink($logfile);
+        $failing = $this->getDataGenerator()->create_user();
+        $other = $this->getDataGenerator()->create_user();
+        $old = time() - whatsapp_link_service::EXPIRY - DAYSECS;
+        foreach ([$failing, $other] as $user) {
+            $DB->insert_record(whatsapp_link_service::LINKS_TABLE, (object) ['userid' => $user->id,
+                'bsuid' => 'US.' . $user->id, 'confirmed' => 1, 'lastused' => $old, 'timecreated' => $old]);
+        }
+        $realdb = $DB;
+        $DB = new class ($realdb, (int) $failing->id) {
+            /**
+             * Constructor.
+             *
+             * @param \moodle_database $real Real database.
+             * @param int $userid User whose links cannot be read.
+             */
+            public function __construct(
+                /** @var \moodle_database Real database. */
+                private readonly \moodle_database $real,
+                /** @var int User whose links cannot be read. */
+                private readonly int $userid,
+            ) {
+            }
+
+            /**
+             * Fail when the links of the user are read for the unlink, delegate otherwise.
+             *
+             * @param string $method Method name.
+             * @param array $args Arguments.
+             * @return mixed
+             */
+            public function __call(string $method, array $args) {
+                if ($method === 'get_fieldset_select' && ($args[3] ?? null) === [$this->userid]) {
+                    throw new \dml_read_exception('PRIVATE-MARKER ada@example.com');
+                }
+                return $this->real->$method(...$args);
+            }
+
+            /**
+             * Read a property of the real database.
+             *
+             * @param string $name Property name.
+             * @return mixed
+             */
+            public function __get(string $name) {
+                return $this->real->$name;
+            }
+        };
+        try {
+            $removed = whatsapp_link_service::unlink_expired();
+        } finally {
+            $DB = $realdb;
+        }
+
+        $this->assertSame(1, $removed);
+        $this->assertFalse($DB->record_exists(whatsapp_link_service::LINKS_TABLE, ['userid' => $other->id]));
+        $this->assertTrue($DB->record_exists(whatsapp_link_service::LINKS_TABLE, ['userid' => $failing->id]));
+        $log = (string) @file_get_contents($logfile);
+        $this->assertStringContainsString('expired link not removed', $log);
+        $this->assertStringContainsString(\local_jedomi_log_pseudonym('user', (int) $failing->id), $log);
+        $this->assertStringContainsString('dml_read_exception', $log);
+        $this->assertStringNotContainsString('PRIVATE-MARKER', $log);
+        $this->assertStringNotContainsString('ada@example.com', $log);
     }
 
     /**

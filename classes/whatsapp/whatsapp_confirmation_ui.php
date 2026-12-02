@@ -96,6 +96,26 @@ class whatsapp_confirmation_ui implements confirmation_ui {
     }
 
     /**
+     * Reference typed with the confirmation word: CONFIRMAR alone, or followed by the short reference of a card, with or
+     * without # (CONFIRMAR #A1B2), in any case.
+     *
+     * @param string $text Text of the user.
+     * @return string|null The reference in capitals, an empty string for the word alone, or null when the text is not
+     *     the confirmation word.
+     */
+    public static function keyword_reference(string $text): ?string {
+        $keyword = self::keyword();
+        if ($keyword === '') {
+            return null;
+        }
+        $pattern = '/^' . preg_quote($keyword, '/') . '(?:\s+#?\s*([0-9A-F]{4}))?$/u';
+        if (preg_match($pattern, \core_text::strtoupper(trim($text)), $matches) !== 1) {
+            return null;
+        }
+        return $matches[1] ?? '';
+    }
+
+    /**
      * Title of a reply button, cut to the length Meta accepts.
      *
      * @param string $identifier String of the title.
@@ -192,7 +212,7 @@ class whatsapp_confirmation_ui implements confirmation_ui {
      *
      * @return string
      */
-    private static function keyword(): string {
+    public static function keyword(): string {
         return \core_text::strtoupper(get_string('confirm_btn_yes', 'local_jedomi'));
     }
 }
