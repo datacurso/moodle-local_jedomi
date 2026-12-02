@@ -225,6 +225,9 @@ class system_message {
             . " meta.message says that data is missing, being prepared or not available, tell the user that and give no"
             . " figure. When meta.notices has invalidgroup, the figures are not those of the group asked for: say so and look"
             . " the group up in the group list of heatmap_get_report_overview before answering again.\n";
+        $content .= "- For \"what percentage of a group or of the course participated or took part in a period\", use activepercent"
+            . " (and activestudents out of studentscounted) of heatmap_get_report_overview for that period and group; the students the"
+            . " report counts (meta.population, studentscounted) are not participants, and when no student had activity say so.\n";
         $content .= "- Count only students: leave teachers, managers and other staff out of the number of enrolled students."
             . " When a heatmap_* tool states how many students the report counts, use that number.\n\n";
 

@@ -465,6 +465,7 @@ class handler {
         $retriedempty = false;
         $retriedcall = false;
         $retriedfigures = false;
+        $retriednoactivity = false;
         // Heatmap tools offered: the figures of the answer must come from their answers in this question (3279).
         $checkfigures = array_reduce(
             array_column(array_column($tools, 'function'), 'name'),
@@ -547,6 +548,22 @@ class handler {
                 }
                 $retriedcall = true;
                 $messages[] = \local_jedomi\ai\leaked_output::retry_message();
+                continue;
+            }
+
+            if ($response['type'] === 'text' && $checkfigures
+                    && \local_jedomi\ai\figure_check::no_activity($heatmapresults)
+                    && \local_jedomi\ai\figure_check::figures($response['content']) !== []) {
+                // Every Heatmap answer says nobody had activity in the period and the model still gives figures (the
+                // students the report counts taken as participants, 3383): it is asked once to say there was none; a
+                // second answer with figures is replaced by a plain message.
+                \local_jedomi_log('AI_FIGURES_WITHOUT_ACTIVITY', ['iteration' => $i, 'retried' => $retriednoactivity]);
+                if ($retriednoactivity) {
+                    self::stream_sse_content(get_string('error_no_activity', 'local_jedomi'));
+                    return false;
+                }
+                $retriednoactivity = true;
+                $messages[] = \local_jedomi\ai\figure_check::no_activity_retry_message();
                 continue;
             }
 

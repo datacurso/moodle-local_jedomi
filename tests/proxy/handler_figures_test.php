@@ -142,4 +142,76 @@ final class handler_figures_test extends \advanced_testcase {
         $this->assertSame('Groups of fewer than 5 students are hidden.', $text);
         $this->assertCount(2, $fake->calls);
     }
+
+    /**
+     * A course with students and no activity at all (3383).
+     *
+     * @return array{0: int, 1: int} Course id and teacher id.
+     */
+    private function course_without_activity(): array {
+        set_config('aicourseenabled', 1, 'local_datacurso_heatmap');
+        set_config('mincohortsize', 5, 'local_datacurso_heatmap');
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        for ($i = 0; $i < 14; $i++) {
+            $this->getDataGenerator()->create_and_enrol($course, 'student');
+        }
+        $this->setUser($teacher);
+        return [(int) $course->id, (int) $teacher->id];
+    }
+
+    /**
+     * 3383: the tools say there was no activity and the model still gives a count: it is asked once to say so.
+     */
+    public function test_figures_for_a_period_without_activity_are_asked_again_without_figures(): void {
+        [$courseid, $userid] = $this->course_without_activity();
+        $args = json_encode(['courseid' => $courseid, 'from' => '2020-07-01', 'to' => '2020-07-31']);
+        $fake = new fake_ai_client();
+        $fake->enqueue_tool_calls([['id' => 'c1', 'type' => 'function',
+            'function' => ['name' => 'heatmap_get_course_map', 'arguments' => $args]]]);
+        $fake->enqueue_text('14 estudiantes participaron en el curso en julio.');
+        $fake->enqueue_text('Nadie tuvo actividad en julio.');
+
+        $text = $this->ask($fake, $courseid, $userid);
+
+        $this->assertSame('Nadie tuvo actividad en julio.', $text);
+        $this->assertCount(3, $fake->calls);
+        $retry = end($fake->calls[2]['messages']);
+        $this->assertStringContainsString('no student had any activity', $retry['content']);
+    }
+
+    /**
+     * 3383: when it insists on figures, the answer is replaced by a plain message.
+     */
+    public function test_figures_for_a_period_without_activity_that_stay_are_replaced(): void {
+        [$courseid, $userid] = $this->course_without_activity();
+        $args = json_encode(['courseid' => $courseid, 'from' => '2020-07-01', 'to' => '2020-07-31']);
+        $fake = new fake_ai_client();
+        $fake->enqueue_tool_calls([['id' => 'c1', 'type' => 'function',
+            'function' => ['name' => 'heatmap_get_course_map', 'arguments' => $args]]]);
+        $fake->enqueue_text('14 estudiantes participaron en el curso en julio.');
+        $fake->enqueue_text('Participaron 14 estudiantes, seguro.');
+
+        $text = $this->ask($fake, $courseid, $userid);
+
+        $this->assertStringNotContainsString('14', $text);
+        $this->assertSame(get_string('error_no_activity', 'local_jedomi'), $text);
+    }
+
+    /**
+     * 3383: an answer without figures about a period without activity is shown as it is.
+     */
+    public function test_an_answer_without_figures_for_a_period_without_activity_is_shown(): void {
+        [$courseid, $userid] = $this->course_without_activity();
+        $args = json_encode(['courseid' => $courseid, 'from' => '2020-07-01', 'to' => '2020-07-31']);
+        $fake = new fake_ai_client();
+        $fake->enqueue_tool_calls([['id' => 'c1', 'type' => 'function',
+            'function' => ['name' => 'heatmap_get_course_map', 'arguments' => $args]]]);
+        $fake->enqueue_text('Ningún estudiante tuvo actividad en julio.');
+
+        $text = $this->ask($fake, $courseid, $userid);
+
+        $this->assertSame('Ningún estudiante tuvo actividad en julio.', $text);
+        $this->assertCount(2, $fake->calls);
+    }
 }

@@ -107,6 +107,48 @@ final class figure_check {
     }
 
     /**
+     * Whether every Heatmap answer of the question says that no student had activity in the period (3383).
+     *
+     * An answer says it with `meta.nodata`, or, the overview, with `activestudents` 0. Then any count of students or
+     * percentage in the answer of the model is wrong: the population the report counts is not who took part.
+     *
+     * @param string[] $results Raw answers (JSON) of the Heatmap tools run in this question.
+     * @return bool False when there is no answer, one cannot be read or one of them has activity.
+     */
+    public static function no_activity(array $results): bool {
+        if ($results === []) {
+            return false;
+        }
+        foreach ($results as $result) {
+            $data = json_decode($result, true);
+            if (!is_array($data)) {
+                return false;
+            }
+            $nodata = !empty($data['meta']['nodata']);
+            $nobody = array_key_exists('activestudents', $data) && $data['activestudents'] === 0;
+            if (!$nodata && !$nobody) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Message added to the conversation to ask for the answer without figures when nobody had activity.
+     *
+     * @return array User message for the AI.
+     */
+    public static function no_activity_retry_message(): array {
+        return [
+            'role' => 'user',
+            'content' => 'Your previous answer has figures, but the heatmap_* tools say that no student had any activity in'
+                . ' that period, so it was not shown. The students the report counts (meta.population, studentscounted) are not'
+                . ' participants. Answer again, in the language of the user, saying that no student had activity in the'
+                . ' period, and give no count of students and no percentage.',
+        ];
+    }
+
+    /**
      * Message added to the conversation to ask for the tool call behind the figures.
      *
      * @return array User message for the AI.

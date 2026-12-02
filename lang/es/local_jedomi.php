@@ -439,6 +439,7 @@ $string['error_tool_call_as_text'] = 'La IA escribió una llamada a una herramie
 $string['error_tool_loop_detected'] = 'Llamada a herramienta repetida bloqueada. Use otra herramienta o ejecute con nuevos parámetros.';
 $string['error_tool_repeated'] = 'Jedomi se detuvo porque la herramienta {$a} falló varias veces con el mismo error. Intente reformular la pregunta o pedir algo más concreto.';
 $string['error_tool_unexpected'] = 'La herramienta se detuvo por un error inesperado ({$a}).';
+$string['error_no_activity'] = 'Ningún estudiante tuvo actividad en ese período, así que no hay cifras para mostrar.';
 $string['error_ungrounded_figures'] = 'La IA dio cifras que el reporte de Heatmap no dio para esta pregunta, tampoco al pedírselo de nuevo, así que no se muestran. Pregunte de nuevo indicando el grupo y el período.';
 $string['error_unknown_action'] = 'Acción desconocida: {$a}';
 $string['error_unknown_tool'] = 'Herramienta desconocida: {$a}';

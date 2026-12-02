@@ -63,4 +63,18 @@ final class figure_check_test extends \advanced_testcase {
         $this->assertFalse(figure_check::is_heatmap_tool('execute_sql'));
         $this->assertSame('user', figure_check::retry_message()['role']);
     }
+
+    public function test_a_question_where_every_heatmap_answer_has_no_activity_is_detected(): void {
+        $overview = json_encode(['meta' => ['nodata' => false, 'population' => 14], 'studentscounted' => 14, 'activestudents' => 0,
+            'activepercent' => 0]);
+        $map = json_encode(['meta' => ['nodata' => true, 'activestudents' => 0, 'population' => 14], 'activities' => []]);
+        $withdata = json_encode(['meta' => ['nodata' => false, 'population' => 14], 'activities' => [['reachpct' => 50]]]);
+
+        $this->assertTrue(figure_check::no_activity([$map]));
+        $this->assertTrue(figure_check::no_activity([$overview, $map]), 'The overview of an empty period says 0 active.');
+        $this->assertFalse(figure_check::no_activity([$map, $withdata]), 'One answer with data: the figures can be real.');
+        $this->assertFalse(figure_check::no_activity([]), 'No tool answer: nothing to say about the period.');
+        $this->assertFalse(figure_check::no_activity(['not json', $map]));
+        $this->assertSame('user', figure_check::no_activity_retry_message()['role']);
+    }
 }

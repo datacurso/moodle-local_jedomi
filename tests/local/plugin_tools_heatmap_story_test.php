@@ -110,6 +110,7 @@ final class plugin_tools_heatmap_story_test extends \advanced_testcase {
         $answer = $this->ask_story($data, 'pdf', $from, $to);
 
         $this->assertNotSame('', $answer['downloadurl']);
+        $this->assertSame(get_string('story:pdflabel', 'local_datacurso_heatmap'), $answer['downloadlabel']);
         $this->assertArrayNotHasKey('expires', $answer);
         $this->assertStringStartsWith((new \moodle_url('/local/datacurso_heatmap/story.php'))->out(false), $answer['downloadurl']);
         $this->assertStringContainsString("-story-{$from}_{$to}", $answer['filename']);
@@ -132,6 +133,7 @@ final class plugin_tools_heatmap_story_test extends \advanced_testcase {
         $answer = $this->ask_story($data, 'xlsx', $from, $to);
 
         $this->assertNotSame('', $answer['downloadurl']);
+        $this->assertSame(get_string('story:xlsxlabel', 'local_datacurso_heatmap'), $answer['downloadlabel']);
         $result = $this->resolve($data, $answer['downloadurl']);
         $this->assertArrayHasKey('path', $result);
         $this->assertStringEndsWith('.xlsx', $result['filename']);

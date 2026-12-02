@@ -432,4 +432,16 @@ final class system_message_test extends \advanced_testcase {
         $this->assertStringContainsString('call the heatmap_* tool again for every different group', $content);
         $this->assertStringContainsString('a group that is not in the group list does not exist', $content);
     }
+
+    /**
+     * 3384: the share of a group that took part is the activepercent of the overview, never the reach of activities.
+     */
+    public function test_participation_of_a_group_is_read_from_the_overview(): void {
+        $this->resetAfterTest();
+
+        $content = system_message::build('teacher', [])['content'];
+
+        $this->assertStringContainsString('use activepercent', $content);
+        $this->assertStringContainsString('heatmap_get_report_overview', $content);
+    }
 }
