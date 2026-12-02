@@ -222,22 +222,36 @@ final class site_overview_tool {
     /**
      * Active user enrolments: the enrolment and its method are on, it has started and not ended, the user exists.
      *
-     * @return array active.
+     * "active" counts every active enrolment, teachers included. "students" counts only the users with a role of the
+     * student archetype in the course of the enrolment: the figure to give for enrolled students.
+     *
+     * @return array active and students.
      */
     private static function enrolments(): array {
         global $DB;
         $now = time();
-        $active = $DB->count_records_sql(
-            "SELECT COUNT(1)
-               FROM {user_enrolments} ue
+        $from = "FROM {user_enrolments} ue
                JOIN {enrol} e ON e.id = ue.enrolid
                JOIN {user} u ON u.id = ue.userid
               WHERE ue.status = :uestatus AND e.status = :estatus AND u.deleted = 0 AND e.courseid <> :siteid
-                AND ue.timestart <= :now1 AND (ue.timeend = 0 OR ue.timeend > :now2)",
-            ['uestatus' => ENROL_USER_ACTIVE, 'estatus' => ENROL_INSTANCE_ENABLED, 'siteid' => SITEID,
-                'now1' => $now, 'now2' => $now]
+                AND ue.timestart <= :now1 AND (ue.timeend = 0 OR ue.timeend > :now2)";
+        $params = ['uestatus' => ENROL_USER_ACTIVE, 'estatus' => ENROL_INSTANCE_ENABLED, 'siteid' => SITEID,
+            'now1' => $now, 'now2' => $now];
+        $active = $DB->count_records_sql("SELECT COUNT(1) $from", $params);
+        // Distinct users with a student role in the course: a user with two enrolment methods counts once per course.
+        $students = $DB->count_records_sql(
+            "SELECT COUNT(1) FROM (
+                SELECT DISTINCT e.courseid, ue.userid
+                  $from
+                   AND EXISTS (SELECT 1
+                                 FROM {role_assignments} ra
+                                 JOIN {context} ctx ON ctx.id = ra.contextid AND ctx.contextlevel = :courselevel
+                                 JOIN {role} r ON r.id = ra.roleid AND r.archetype = :student
+                                WHERE ctx.instanceid = e.courseid AND ra.userid = ue.userid)
+             ) enrolled",
+            $params + ['courselevel' => CONTEXT_COURSE, 'student' => 'student']
         );
-        return ['active' => $active];
+        return ['active' => $active, 'students' => $students];
     }
 
     /**

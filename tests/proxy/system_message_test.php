@@ -331,4 +331,117 @@ final class system_message_test extends \advanced_testcase {
         $this->assertStringContainsString('This is a scheduled agent', $agent);
         $this->assertStringContainsString('TELEGRAM FORMAT', $agent);
     }
+
+    /**
+     * The model knows today's date: the server clock in the time zone of the user, as ISO date and weekday, so
+     * "last month" or "since the change" are read against the current year.
+     */
+    public function test_system_message_tells_today_in_the_user_time_zone(): void {
+        $this->resetAfterTest();
+        // 18 November 2026 at 03:30 UTC is still 17 November in Bogota and already 18 November in Tokyo.
+        $this->mock_clock_with_frozen(1794972600);
+        $user = $this->getDataGenerator()->create_user(['timezone' => 'America/Bogota']);
+        $this->setUser($user);
+
+        $bogota = system_message::build('teacher', [])['content'];
+        $this->assertStringContainsString("- Today: 2026-11-17 (Tuesday), time zone America/Bogota\n", $bogota);
+
+        $user->timezone = 'Asia/Tokyo';
+        $this->setUser($user);
+        $tokyo = system_message::build('teacher', [])['content'];
+        $this->assertStringContainsString("- Today: 2026-11-18 (Wednesday), time zone Asia/Tokyo\n", $tokyo);
+    }
+
+    /**
+     * The date is written by the server: nothing sent with the page context changes it or adds another one.
+     */
+    public function test_today_cannot_be_set_from_the_page_context(): void {
+        $this->resetAfterTest();
+        $this->mock_clock_with_frozen(1794972600);
+        $this->setUser($this->getDataGenerator()->create_user(['timezone' => 'UTC']));
+
+        $content = system_message::build('teacher', [], [
+            'today' => '2024-01-01',
+            'date' => '2024-01-01',
+            'timezone' => 'Pacific/Kiritimati',
+            'page_url' => '/course/view.php?date=2024-01-01',
+        ])['content'];
+
+        $this->assertStringContainsString("- Today: 2026-11-18 (Wednesday), time zone UTC\n", $content);
+        $this->assertStringNotContainsString('2024', $content);
+        $this->assertStringNotContainsString('Kiritimati', $content);
+        $this->assertSame(1, substr_count($content, '- Today: '));
+    }
+
+    /**
+     * Relative dates are read against today, never against an earlier year.
+     */
+    public function test_relative_dates_are_read_against_today(): void {
+        $this->resetAfterTest();
+
+        $content = system_message::build('teacher', [])['content'];
+
+        $this->assertStringContainsString('Read relative dates ("today", "last week", "last month", "since ...")'
+            . ' against the date of today in the context below', $content);
+    }
+
+    /**
+     * Data a tool still prepares after Jedomi waited for it is not missing data: the model says it will be ready in
+     * about a minute.
+     */
+    public function test_data_still_being_prepared_is_not_reported_as_missing(): void {
+        $this->resetAfterTest();
+
+        $content = system_message::build('teacher', [])['content'];
+
+        $this->assertStringContainsString('If a tool answers that its data is still being prepared', $content);
+        $this->assertStringContainsString('never say that there is no data', $content);
+    }
+
+    /**
+     * 3279: the figures the model gives keep their unit, use the scope of the question, say when there is no data and
+     * count only students.
+     */
+    public function test_figures_rules_cover_units_scope_missing_data_and_students_only(): void {
+        $this->resetAfterTest();
+
+        $content = system_message::build('teacher', [])['content'];
+
+        $this->assertStringContainsString('FIGURES:', $content);
+        $this->assertStringContainsString('Never turn a count of students into hours', $content);
+        $this->assertStringContainsString('only the figures of that group', $content);
+        $this->assertStringContainsString('never show 0%', $content);
+        $this->assertStringContainsString('Count only students', $content);
+        $this->assertStringContainsString('teachers', $content);
+    }
+
+    /**
+     * 3279: the model reads the answer flags of the Heatmap tools: no data is said, never shown as 0%, and the figures
+     * of a group that was not found are not given as the figures of the group asked for.
+     */
+    public function test_figures_rules_read_the_nodata_flag_and_the_group_the_answer_is_about(): void {
+        $this->resetAfterTest();
+
+        $content = system_message::build('teacher', [])['content'];
+
+        $this->assertStringContainsString('meta.nodata', $content);
+        $this->assertStringContainsString('meta.message', $content);
+        $this->assertStringContainsString('meta.groupname', $content);
+        $this->assertStringContainsString('invalidgroup', $content);
+        // Every group, period or metric is read with its own tool call; a figure is never taken from an earlier answer.
+        $this->assertStringContainsString('call the heatmap_* tool again for every different group', $content);
+        $this->assertStringContainsString('a group that is not in the group list does not exist', $content);
+    }
+
+    /**
+     * 3384: the share of a group that took part is the activepercent of the overview, never the reach of activities.
+     */
+    public function test_participation_of_a_group_is_read_from_the_overview(): void {
+        $this->resetAfterTest();
+
+        $content = system_message::build('teacher', [])['content'];
+
+        $this->assertStringContainsString('use activepercent', $content);
+        $this->assertStringContainsString('heatmap_get_report_overview', $content);
+    }
 }

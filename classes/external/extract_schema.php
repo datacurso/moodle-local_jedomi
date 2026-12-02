@@ -184,6 +184,11 @@ class extract_schema extends external_api {
         foreach ($tablesrs as $tablerow) {
             $tablename = $tablerow->table_name;
 
+            // The tables of Heatmap are never part of the schema the AI service gets.
+            if (\local_jedomi\schema\hidden_tables::is_hidden(self::without_db_prefix($tablename))) {
+                continue;
+            }
+
             // Domain filter (substring match on table name).
             if (!empty($domains)) {
                 $match = false;
@@ -239,6 +244,18 @@ class extract_schema extends external_api {
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------.
+
+    /**
+     * Name of a physical table without the database prefix.
+     *
+     * @param string $tablename Physical table name.
+     * @return string
+     */
+    private static function without_db_prefix(string $tablename): string {
+        global $CFG;
+        $prefix = (string) $CFG->prefix;
+        return $prefix !== '' && str_starts_with($tablename, $prefix) ? substr($tablename, strlen($prefix)) : $tablename;
+    }
 
     /**
      * Describe one table: its columns (type, nullability, keys) and foreign keys.
