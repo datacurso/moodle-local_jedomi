@@ -439,6 +439,7 @@ $string['error_tool_call_as_text'] = 'The AI wrote a tool call instead of an ans
 $string['error_tool_loop_detected'] = 'Repeated identical tool call blocked. Use a different tool or execute with new parameters.';
 $string['error_tool_repeated'] = 'Jedomi stopped because the tool {$a} failed several times with the same error. Try rephrasing the question or asking for something more specific.';
 $string['error_tool_unexpected'] = 'The tool stopped with an unexpected error ({$a}).';
+$string['error_ungrounded_figures'] = 'The AI gave figures that the Heatmap report did not give for this question, also after being asked again, so they are not shown. Ask again naming the group and the period.';
 $string['error_unknown_action'] = 'Unknown action: {$a}';
 $string['error_unknown_tool'] = 'Unknown tool: {$a}';
 $string['error_value_range'] = 'Enter a value between {$a->min} and {$a->max}.';

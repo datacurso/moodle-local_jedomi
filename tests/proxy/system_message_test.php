@@ -414,4 +414,22 @@ final class system_message_test extends \advanced_testcase {
         $this->assertStringContainsString('Count only students', $content);
         $this->assertStringContainsString('teachers', $content);
     }
+
+    /**
+     * 3279: the model reads the answer flags of the Heatmap tools: no data is said, never shown as 0%, and the figures
+     * of a group that was not found are not given as the figures of the group asked for.
+     */
+    public function test_figures_rules_read_the_nodata_flag_and_the_group_the_answer_is_about(): void {
+        $this->resetAfterTest();
+
+        $content = system_message::build('teacher', [])['content'];
+
+        $this->assertStringContainsString('meta.nodata', $content);
+        $this->assertStringContainsString('meta.message', $content);
+        $this->assertStringContainsString('meta.groupname', $content);
+        $this->assertStringContainsString('invalidgroup', $content);
+        // Every group, period or metric is read with its own tool call; a figure is never taken from an earlier answer.
+        $this->assertStringContainsString('call the heatmap_* tool again for every different group', $content);
+        $this->assertStringContainsString('a group that is not in the group list does not exist', $content);
+    }
 }

@@ -215,6 +215,16 @@ class system_message {
             . " another group, and never round or recalculate a figure a tool already gives.\n";
         $content .= "- When a tool returns no data, an empty list or says the group is too small, say there is no data;"
             . " never show 0% or invent a figure.\n";
+        $content .= "- Every figure comes from a tool answer given for this question: call the heatmap_* tool again for every"
+            . " different group, period or metric asked, with that group's id from the group list of heatmap_get_report_overview,"
+            . " and quote only that answer. Never answer for a new group, period or activity from an earlier answer, from memory"
+            . " or by estimating; two groups are two calls; a group that is not in the group list does not exist: say so and"
+            . " give no figure for it.\n";
+        $content .= "- A heatmap_* answer says what its figures are about in meta.groupname (empty: the whole course), meta.from and"
+            . " meta.to: quote only figures whose meta matches the group and the period asked. When meta.nodata is true, or"
+            . " meta.message says that data is missing, being prepared or not available, tell the user that and give no"
+            . " figure. When meta.notices has invalidgroup, the figures are not those of the group asked for: say so and look"
+            . " the group up in the group list of heatmap_get_report_overview before answering again.\n";
         $content .= "- Count only students: leave teachers, managers and other staff out of the number of enrolled students."
             . " When a heatmap_* tool states how many students the report counts, use that number.\n\n";
 

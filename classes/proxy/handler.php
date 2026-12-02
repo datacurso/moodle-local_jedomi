@@ -464,6 +464,14 @@ class handler {
         $configuredtimeout = \local_jedomi\ai\client::configured_timeout();
         $retriedempty = false;
         $retriedcall = false;
+        $retriedfigures = false;
+        // Heatmap tools offered: the figures of the answer must come from their answers in this question (3279).
+        $checkfigures = array_reduce(
+            array_column(array_column($tools, 'function'), 'name'),
+            static fn(bool $found, string $name): bool => $found || \local_jedomi\ai\figure_check::is_heatmap_tool($name),
+            false
+        );
+        $heatmapresults = [];
         // Names of every tool, offered or not: a call written as text with any of them is never shown.
         $toolnames = array_merge(
             \local_jedomi\local\plugin_tools::RESERVED_NAMES,
@@ -539,6 +547,20 @@ class handler {
                 }
                 $retriedcall = true;
                 $messages[] = \local_jedomi\ai\leaked_output::retry_message();
+                continue;
+            }
+
+            if ($response['type'] === 'text' && $checkfigures
+                    && \local_jedomi\ai\figure_check::ungrounded($response['content'], $heatmapresults) !== []) {
+                // Figures that no Heatmap tool gave in this question (a follow-up answered from an earlier answer or from
+                // nothing): the tool is asked for once; a second answer with them is not shown.
+                \local_jedomi_log('AI_UNGROUNDED_FIGURES', ['iteration' => $i, 'retried' => $retriedfigures]);
+                if ($retriedfigures) {
+                    self::stream_sse_content(get_string('error_ungrounded_figures', 'local_jedomi'));
+                    return false;
+                }
+                $retriedfigures = true;
+                $messages[] = \local_jedomi\ai\figure_check::retry_message();
                 continue;
             }
 
@@ -655,6 +677,10 @@ class handler {
                             'detail' => \local_jedomi\local\safe_error::for_model($e),
                         ]);
                     }
+                }
+
+                if ($checkfigures && \local_jedomi\ai\figure_check::is_heatmap_tool($name)) {
+                    $heatmapresults[] = (string) $result;
                 }
 
                 // Send result summary to client.
