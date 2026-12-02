@@ -119,6 +119,9 @@ switch ($tab) {
         break;
 
     case 'integrations':
+        // After a save the page opens the saved section, so the administrator sees the result.
+        $telegramurl = new moodle_url($pageurl, ['open' => 'telegram']);
+        $whatsappurl = new moodle_url($pageurl, ['open' => 'whatsapp']);
         $roles = admin_settings_service::get_roles();
         $telegram = admin_settings_service::get_telegram_settings();
         $form = new telegram_settings_form($pageurl, ['roles' => $roles, 'tokenset' => $telegram['bot_token_set']]);
@@ -129,7 +132,7 @@ switch ($tab) {
             $registered = \local_jedomi\telegram\manager::get_last_webhook_error() === '';
             $key = $registered ? 'telegram_secret_regenerated' : 'telegram_secret_regenerated_unregistered';
             redirect(
-                $pageurl,
+                $telegramurl,
                 get_string($key, 'local_jedomi'),
                 null,
                 $registered ? notification::NOTIFY_SUCCESS : notification::NOTIFY_WARNING
@@ -161,7 +164,7 @@ switch ($tab) {
                 telegram_settings_form::visible_role_ids($data, $roles),
                 !empty($data->telegram_require_pin)
             );
-            redirect($pageurl, $message, null, $type);
+            redirect($telegramurl, $message, null, $type);
         }
         $defaults = [
             'telegram_rate_limit' => $telegram['rate_limit'],
@@ -184,27 +187,34 @@ switch ($tab) {
             [$message, $type] = admin_settings_service::describe_whatsapp_health(
                 admin_settings_service::check_whatsapp_connection()
             );
-            redirect($pageurl, $message, null, $type);
+            redirect($whatsappurl, $message, null, $type);
         }
         if ($wadata = $waform->get_data()) {
             require_sesskey();
             $settings = whatsapp_settings_form::settings($wadata);
+            $wason = (bool) $whatsapp['enabled'];
             $enabled = admin_settings_service::save_whatsapp_settings(
                 $settings,
                 whatsapp_settings_form::visible_role_ids($wadata, $roles)
             );
             if ($settings['delete_credentials']) {
                 $deleted = get_string('whatsapp_msg_credentials_deleted', 'local_jedomi');
-                redirect($pageurl, $deleted, null, notification::NOTIFY_SUCCESS);
+                redirect($whatsappurl, $deleted, null, notification::NOTIFY_SUCCESS);
             }
-            if ($settings['enabled'] && !$enabled) {
+            if ($wason && !$enabled) {
+                // A credential the channel needs is no longer saved, so the switch was turned off.
                 $refused = get_string('whatsapp_enable_not_configured', 'local_jedomi');
-                redirect($pageurl, $refused, null, notification::NOTIFY_WARNING);
+                redirect($whatsappurl, $refused, null, notification::NOTIFY_WARNING);
             }
-            redirect($pageurl, $saved, null, notification::NOTIFY_SUCCESS);
+            redirect($whatsappurl, $saved, null, notification::NOTIFY_SUCCESS);
         }
         $waform->set_data(admin_settings_service::whatsapp_form_defaults($whatsapp, $roles));
-        $content = new integrations_tab($telegram, $form->render(), $whatsapp, $waform->render());
+        $expanded = integrations_tab::expanded_sections(
+            optional_param('open', '', PARAM_ALPHA),
+            $form->is_submitted() && !$form->is_validated(),
+            $waform->is_submitted() && !$waform->is_validated()
+        );
+        $content = new integrations_tab($telegram, $form->render(), $whatsapp, $waform->render(), $expanded);
         break;
 
     case 'apis':
@@ -279,7 +289,6 @@ switch ($tab) {
         if ($data = $form->get_data()) {
             require_sesskey();
             admin_settings_service::save_general_settings(
-                (string) $data->spt_secret,
                 (int) $data->profiler_slow_ms,
                 (int) $data->profiler_retention_days,
                 (int) $data->sql_row_limit_web,

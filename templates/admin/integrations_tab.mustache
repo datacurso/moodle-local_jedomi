@@ -17,9 +17,10 @@
 {{!
     @template local_jedomi/admin/integrations_tab
 
-    Integrations tab of the Jedomi settings: the Telegram bot card (local_jedomi/admin/card) with its switch in the
-    header, and the webhook status, settings form and setup guide in its body; then the WhatsApp card with its state,
-    the webhook URL to copy into Meta, its settings form and its setup guide.
+    Integrations tab of the Jedomi settings: two collapsible cards (local_jedomi/admin/accordion_card), collapsed unless
+    just saved or sent with errors. The Telegram bot card has its switch in the header, and the webhook status,
+    settings form and setup guide in its body; the WhatsApp card has the same switch in its header, and its state, the
+    webhook URL to copy into Meta, its settings form, its usage and its setup guide in its body.
 
     Classes required for JS:
     * none
@@ -33,8 +34,14 @@
     * data-action="local_jedomi/admin/integrations/drop-pending" and data-region="local_jedomi/admin/integrations/drop-pending-result"
     * data-region="local_jedomi/admin/integrations/button-label" and "button-busy" inside the action buttons
     * data-region="local_jedomi/admin/integrations/whatsapp" on the WhatsApp card
+    * data-action="local_jedomi/admin/integrations/toggle-whatsapp" on the WhatsApp switch, saved at once
+    * data-region="local_jedomi/admin/integrations/whatsapp-enabled" and "whatsapp-disabled" on the WhatsApp state lines
+    * data-region="local_jedomi/admin/integrations/status" and "collapse" from local_jedomi/admin/accordion_card
 
     Context variables required for this template:
+    * collapseid string - Id of the collapsible body of the Telegram card
+    * expanded bool - Whether the Telegram card is expanded
+    * statuson bool - Whether Telegram is on, for the badge of the header
     * enabled bool - Whether the Telegram integration is enabled
     * tokenset bool - Whether a bot token is stored
     * tokenunreadable bool - Whether the stored bot token cannot be decrypted
@@ -57,7 +64,8 @@
       the language pack), showwebhookstate bool
     * usersteps array - User setup steps: number string, titlekey string, title string, desc string (trusted HTML)
     * haswhatsapp bool - Whether to show the WhatsApp card
-    * whatsapp object - WhatsApp card: webhookurl string, notconfigured bool, disabled bool, enabled bool, form string
+    * whatsapp object - WhatsApp card: collapseid string, expanded bool, statuson bool, webhookurl string,
+      notconfigured bool, disabled bool, enabled bool, form string
       (HTML of the WhatsApp settings form, rendered by moodleform), adminsteps array (institution setup steps: number
       string, title string, desc string, trusted HTML from the language pack), usersteps array (steps each student
       follows once: number string, title string, desc string, trusted HTML from the language pack), hasusage bool,
@@ -65,6 +73,7 @@
 
     Example context (json):
     {
+        "collapseid": "local_jedomi-integrations-telegram", "expanded": false, "statuson": true,
         "enabled": true, "tokenset": true, "verified": true, "botusername": "jedomibot", "botfirstname": "Jedomi",
         "showbadge": true, "webhookurl": "https://example.com/local/jedomi/telegram_webhook.php",
         "haslasterror": false, "lasterror": "", "lasterrortime": 1700000000, "haslasterrortime": true,
@@ -75,7 +84,8 @@
             "showwebhookstate": false}],
         "usersteps": [{"number": "U1", "titlekey": "telegram_stepU1_title", "title": "Link your account", "desc": "Open your profile."}],
         "haswhatsapp": true,
-        "whatsapp": {"webhookurl": "https://example.com/local/jedomi/whatsapp_webhook.php", "notconfigured": false,
+        "whatsapp": {"collapseid": "local_jedomi-integrations-whatsapp", "expanded": true, "statuson": true,
+            "webhookurl": "https://example.com/local/jedomi/whatsapp_webhook.php", "notconfigured": false,
             "disabled": false, "enabled": true, "form": "<form></form>", "hasusage": true,
             "usage": [{"month": "January 2027", "inbound": 61, "outservice": 52, "outtemplate": 43, "media": 34}],
             "adminsteps": [{"number": "1", "title": "Create the Meta app", "desc": "Open developers.facebook.com."}],
@@ -83,7 +93,7 @@
     }
 }}
 <div class="local_jedomi-admin local_jedomi-admin-integrations_tab">
-    {{< local_jedomi/admin/card }}
+    {{< local_jedomi/admin/accordion_card }}
         {{$cardattributes}} data-region="local_jedomi/admin/integrations/telegram"{{/cardattributes}}
         {{$icon}}{{#pix}} t/sendmessage, core {{/pix}}{{/icon}}
         {{$color}}sky{{/color}}
@@ -232,7 +242,7 @@
                 {{/usersteps}}
             </details>
         {{/body}}
-    {{/ local_jedomi/admin/card }}
+    {{/ local_jedomi/admin/accordion_card }}
 
     {{#needsregistration}}
     <div class="alert alert-warning d-flex align-items-start mt-3" role="alert">
@@ -261,12 +271,21 @@
 
     {{#haswhatsapp}}
     {{#whatsapp}}
-    {{< local_jedomi/admin/card }}
+    {{< local_jedomi/admin/accordion_card }}
         {{$cardattributes}} data-region="local_jedomi/admin/integrations/whatsapp"{{/cardattributes}}
         {{$icon}}{{#pix}} t/message, core {{/pix}}{{/icon}}
         {{$color}}green{{/color}}
         {{$title}}{{#str}} whatsapp_heading, local_jedomi {{/str}}{{/title}}
         {{$subtitle}}{{#str}} whatsapp_heading_help, local_jedomi {{/str}}{{/subtitle}}
+        {{$actions}}
+            {{< core/toggle }}
+                {{$id}}{{uniqid}}-whatsapp-enabled{{/id}}
+                {{$extraclasses}}mb-0{{/extraclasses}}
+                {{$attributes}}data-action="local_jedomi/admin/integrations/toggle-whatsapp"{{#enabled}} checked{{/enabled}}{{/attributes}}
+                {{$label}}{{#str}} whatsapp_enabled, local_jedomi {{/str}}{{/label}}
+                {{$labelclasses}}sr-only visually-hidden{{/labelclasses}}
+            {{/ core/toggle }}
+        {{/actions}}
         {{$bodyclasses}} p-0{{/bodyclasses}}
         {{$body}}
             <div class="local_jedomi-admin-int-section">
@@ -275,16 +294,14 @@
                     {{#pix}} i/warning, core {{/pix}}{{#str}} whatsapp_status_not_configured, local_jedomi {{/str}}
                 </div>
                 {{/notconfigured}}
-                {{#disabled}}
-                <div class="local_jedomi-admin-status local_jedomi-admin-status-warn mb-3">
+                {{^notconfigured}}
+                <div class="local_jedomi-admin-status local_jedomi-admin-status-warn mb-3{{^disabled}} d-none{{/disabled}}" data-region="local_jedomi/admin/integrations/whatsapp-disabled">
                     {{#pix}} i/excluded, core {{/pix}}{{#str}} whatsapp_status_disabled, local_jedomi {{/str}}
                 </div>
-                {{/disabled}}
-                {{#enabled}}
-                <div class="local_jedomi-admin-status local_jedomi-admin-status-ok mb-3">
+                <div class="local_jedomi-admin-status local_jedomi-admin-status-ok mb-3{{^enabled}} d-none{{/enabled}}" data-region="local_jedomi/admin/integrations/whatsapp-enabled">
                     {{#pix}} i/checkedcircle, core {{/pix}}{{#str}} whatsapp_status_enabled, local_jedomi {{/str}}
                 </div>
-                {{/enabled}}
+                {{/notconfigured}}
 
                 <label class="font-weight-bold fw-bold" for="{{uniqid}}-whatsapp-webhook-url">{{#str}} whatsapp_webhook_url, local_jedomi {{/str}}</label>
                 <div class="input-group local_jedomi-admin-webhook-url">
@@ -367,7 +384,7 @@
                 {{/usersteps}}
             </details>
         {{/body}}
-    {{/ local_jedomi/admin/card }}
+    {{/ local_jedomi/admin/accordion_card }}
     {{/whatsapp}}
     {{/haswhatsapp}}
 </div>

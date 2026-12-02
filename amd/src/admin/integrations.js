@@ -14,7 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Integrations tab of the Jedomi settings: Telegram switch, webhook check, pending updates and secret regeneration.
+ * Integrations tab of the Jedomi settings: Telegram and WhatsApp switches, webhook check, pending updates and secret
+ * regeneration.
  *
  * @module     local_jedomi/admin/integrations
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -57,6 +58,34 @@ const setBusy = (button, busy) => {
 };
 
 /**
+ * Show the on/off state in the badge of the card header.
+ *
+ * @param {HTMLElement} card Integration card.
+ * @param {boolean} enabled Whether the integration is enabled.
+ */
+const setStatusBadge = async(card, enabled) => {
+    const badge = card.querySelector(Selectors.integrations.status);
+    if (!badge) {
+        return;
+    }
+    badge.textContent = await getString(enabled ? 'integration_status_on' : 'integration_status_off', 'local_jedomi');
+    badge.classList.toggle('badge-success', enabled);
+    badge.classList.toggle('badge-secondary', !enabled);
+};
+
+/**
+ * Expand a collapsed card, so the settings shown by turning the integration on are visible.
+ *
+ * @param {HTMLElement} card Integration card.
+ */
+const expandCard = (card) => {
+    const toggler = card.querySelector(Selectors.integrations.collapseToggler);
+    if (toggler && toggler.getAttribute('aria-expanded') !== 'true') {
+        toggler.click();
+    }
+};
+
+/**
  * Reflect the enabled state on the card: the body is shown only while the integration is enabled.
  *
  * @param {HTMLElement} card Integration card.
@@ -89,6 +118,45 @@ const toggleTelegram = async(input) => {
         Notification.addNotification({message, type: 'error'});
     }
     setEnabledState(card, input.checked);
+    await setStatusBadge(card, input.checked);
+    if (input.checked) {
+        expandCard(card);
+    }
+    input.disabled = false;
+    pending.resolve();
+};
+
+/**
+ * Save the WhatsApp switch at once, as the Telegram one; the channel is turned on only with every Cloud API
+ * credential saved, otherwise the switch goes back off with a warning. The body stays visible, since the credentials
+ * are typed there.
+ *
+ * @param {HTMLInputElement} input Switch checkbox.
+ */
+const toggleWhatsapp = async(input) => {
+    const card = input.closest(Selectors.integrations.whatsappCard);
+    const enabled = input.checked;
+    const pending = new Pending('local_jedomi/admin/integrations:toggle-whatsapp');
+    input.disabled = true;
+    try {
+        const result = await Repository.setWhatsappEnabled(enabled);
+        input.checked = !!result.enabled;
+        if (enabled && !result.enabled) {
+            const message = await getString('whatsapp_enable_not_configured', 'local_jedomi');
+            Notification.addNotification({message, type: 'warning'});
+            expandCard(card);
+        }
+    } catch (error) {
+        input.checked = !enabled;
+        let message = await getString('whatsapp_enabled_save_failed', 'local_jedomi');
+        if (error && error.message) {
+            message += ' (' + escapeText(error.message) + ')';
+        }
+        Notification.addNotification({message, type: 'error'});
+    }
+    card.querySelector(Selectors.integrations.whatsappEnabled)?.classList.toggle('d-none', !input.checked);
+    card.querySelector(Selectors.integrations.whatsappDisabled)?.classList.toggle('d-none', input.checked);
+    await setStatusBadge(card, input.checked);
     input.disabled = false;
     pending.resolve();
 };
@@ -192,6 +260,11 @@ const registerEventListeners = () => {
         const toggle = e.target.closest(Selectors.integrations.toggle);
         if (toggle) {
             toggleTelegram(toggle);
+            return;
+        }
+        const whatsapp = e.target.closest(Selectors.integrations.whatsappToggle);
+        if (whatsapp) {
+            toggleWhatsapp(whatsapp);
         }
     });
 

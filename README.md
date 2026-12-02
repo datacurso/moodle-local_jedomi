@@ -216,8 +216,8 @@ delivers again (same `update_id`) is acknowledged and not processed twice.
 
 The secrets of Jedomi are stored encrypted with the encryption key of the site, kept in dataroot: the bot token, the
 API key of the custom AI service, the webhook secret, the secret that signs the chat permission tokens and the HMAC
-secret of the companion web service. The permission token secret is never shown in the General
-tab: leave the field empty to keep it, or type a new one to replace it.
+secret of the companion web service. The permission token secret is generated automatically when the plugin is
+installed and is not a field of the settings page; it is never shown.
 
 ## Telegram link security
 
@@ -252,7 +252,9 @@ Meta WhatsApp Cloud API, with no intermediary: each institution owns its Meta ap
 
 ### Settings
 
-Site administration > Plugins > Local plugins > Jedomi AI Sidebar > Integrations > WhatsApp:
+Site administration > Plugins > Local plugins > Jedomi AI Sidebar > Integrations > WhatsApp. Telegram and WhatsApp are
+collapsible cards, collapsed by default, with the on/off state in their header; select the header to show the
+settings. The card just saved, or with errors in its form, opens expanded.
 
 - **Credentials**: phone number ID, WhatsApp Business Account ID, access token, App Secret and a verify token you
   choose. They are stored encrypted with the encryption key of the site. The access token, the App Secret and the verify
@@ -262,7 +264,8 @@ Site administration > Plugins > Local plugins > Jedomi AI Sidebar > Integrations
   the users are kept. The deletion is written to the technical log without any value.
 - **Graph API version** (default `v25.0`) and **processing mode**: immediately, after answering Meta (default), or in a
   background task for sites whose proxies hold the early answer back.
-- **Enable WhatsApp integration**: refused until every credential is saved.
+- **Enable WhatsApp integration**: the switch in the header of the card, saved at once like the Telegram one. It stays
+  off, with a warning, until every credential is saved.
 - **Webhook URL**: `https://<site>/local/jedomi/whatsapp_webhook.php`, shown read-only with a copy button.
 - **Check connection**: reads the number from Meta with the saved settings and shows its verified name, or only the
   HTTP status and the Meta error code when it fails (never the text Meta answered).

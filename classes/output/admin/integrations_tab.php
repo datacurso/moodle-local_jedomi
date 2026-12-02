@@ -17,7 +17,7 @@
 namespace local_jedomi\output\admin;
 
 /**
- * Integrations tab of the Jedomi settings: the Telegram bot card and the WhatsApp card.
+ * Integrations tab of the Jedomi settings: the Telegram bot card and the WhatsApp card, both collapsible.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -33,6 +33,12 @@ class integrations_tab extends form_tab {
     /** @var string HTML of the WhatsApp settings form. */
     protected string $whatsappformhtml;
 
+    /** @var string[] Sections shown expanded: telegram and/or whatsapp. */
+    protected array $expanded;
+
+    /** @var string[] Sections of the tab, in order. */
+    public const SECTIONS = ['telegram', 'whatsapp'];
+
     /**
      * Store the settings and the rendered forms.
      *
@@ -40,12 +46,47 @@ class integrations_tab extends form_tab {
      * @param string $formhtml HTML of the Telegram settings form.
      * @param array $whatsapp WhatsApp settings from admin_settings_service::get_whatsapp_settings(); empty hides its card.
      * @param string $whatsappformhtml HTML of the WhatsApp settings form.
+     * @param string[] $expanded Sections shown expanded (see expanded_sections()); the others are collapsed.
      */
-    public function __construct(array $telegram, string $formhtml, array $whatsapp = [], string $whatsappformhtml = '') {
+    public function __construct(
+        array $telegram,
+        string $formhtml,
+        array $whatsapp = [],
+        string $whatsappformhtml = '',
+        array $expanded = []
+    ) {
         parent::__construct($formhtml);
         $this->telegram = $telegram;
         $this->whatsapp = $whatsapp;
         $this->whatsappformhtml = $whatsappformhtml;
+        $this->expanded = $expanded;
+    }
+
+    /**
+     * Sections to show expanded: the one just saved, named in the open parameter of the page after the redirect, and
+     * each one whose form was sent with errors, so the administrator sees the result.
+     *
+     * @param string $open Section named in the open parameter of the page; an unknown name is ignored.
+     * @param bool $telegramerrors Whether the Telegram form was sent with errors.
+     * @param bool $whatsapperrors Whether the WhatsApp form was sent with errors.
+     * @return string[] Sections in the order of the tab.
+     */
+    public static function expanded_sections(string $open, bool $telegramerrors, bool $whatsapperrors): array {
+        $errors = ['telegram' => $telegramerrors, 'whatsapp' => $whatsapperrors];
+        return array_values(array_filter(
+            self::SECTIONS,
+            static fn(string $section): bool => $section === $open || $errors[$section]
+        ));
+    }
+
+    /**
+     * Id of the collapsible body of a section.
+     *
+     * @param string $section Section name.
+     * @return string
+     */
+    protected static function collapse_id(string $section): string {
+        return 'local_jedomi-integrations-' . $section;
     }
 
     /**
@@ -86,6 +127,9 @@ class integrations_tab extends form_tab {
         }
 
         return parent::export_for_template($output) + [
+            'collapseid' => self::collapse_id('telegram'),
+            'expanded' => in_array('telegram', $this->expanded, true),
+            'statuson' => (bool) $tg['enabled'],
             'enabled' => (bool) $tg['enabled'],
             'tokenset' => $tokenset,
             // The stored token cannot be decrypted: the bot is silent until the token is entered again.
@@ -113,8 +157,8 @@ class integrations_tab extends form_tab {
     }
 
     /**
-     * Data of the WhatsApp card: its state, the webhook URL to copy into Meta, its form, the usage of each month and
-     * its setup guide.
+     * Data of the WhatsApp card: its ids, whether it is expanded, its state, the webhook URL to copy into Meta, its
+     * form, the usage of each month and its setup guide.
      *
      * @return array
      */
@@ -156,6 +200,9 @@ class integrations_tab extends form_tab {
             ];
         }
         return [
+            'collapseid' => self::collapse_id('whatsapp'),
+            'expanded' => in_array('whatsapp', $this->expanded, true),
+            'statuson' => $configured && $enabled,
             'webhookurl' => (string) $wa['webhook_url'],
             'usage' => $usage,
             'hasusage' => $usage !== [],

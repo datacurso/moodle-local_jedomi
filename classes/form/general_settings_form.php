@@ -44,19 +44,6 @@ class general_settings_form extends \moodleform {
         $mform = $this->_form;
 
         $this->add_card_start(
-            'securityheader',
-            get_string('security_heading', 'local_jedomi'),
-            get_string('security_heading_help', 'local_jedomi'),
-            'i/lock',
-            'red'
-        );
-        $mform->addElement('passwordunmask', 'spt_secret', get_string('spt_secret', 'local_jedomi'));
-        $mform->setType('spt_secret', PARAM_TEXT);
-        $mform->addElement('static', 'spt_secret_help', '', get_string('spt_secret_help', 'local_jedomi'));
-
-        $this->add_card_end();
-
-        $this->add_card_start(
             'profilerheader',
             get_string('profiler_heading', 'local_jedomi'),
             get_string('profiler_heading_help', 'local_jedomi'),

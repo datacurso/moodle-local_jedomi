@@ -31,8 +31,8 @@ require_once($CFG->libdir . '/formslib.php');
  * the staff and role access.
  *
  * The access token, the App Secret and the verify token are write-only: the form never shows them, and an empty field
- * keeps the saved value. The channel cannot be turned on while a credential is missing. The Check connection button is
- * a no-submit button: the page handles it on its own, without saving the form.
+ * keeps the saved value. The channel is turned on and off with the switch of the card header, saved at once, not with
+ * this form. The Check connection button is a no-submit button: the page handles it on its own, without saving the form.
  *
  * When some Cloud API data is saved, a checkbox deletes all of it (the IDs and the secrets) and turns the channel off.
  *
@@ -74,12 +74,6 @@ class whatsapp_settings_form extends \moodleform {
         $mform = $this->_form;
 
         $this->add_subsection('whatsappconnectionheader', get_string('whatsapp_connection_heading', 'local_jedomi'));
-        $mform->addElement(
-            'advcheckbox',
-            'whatsapp_enabled',
-            get_string('whatsapp_enabled', 'local_jedomi'),
-            get_string('whatsapp_enabled_desc', 'local_jedomi')
-        );
         foreach (self::ID_FIELDS as $field) {
             $mform->addElement('text', $field, get_string($field, 'local_jedomi'), ['size' => 24, 'inputmode' => 'numeric']);
             $mform->setType($field, PARAM_RAW_TRIMMED);
@@ -222,7 +216,7 @@ class whatsapp_settings_form extends \moodleform {
     }
 
     /**
-     * Check the format of every field, and that the channel is turned on only with every credential.
+     * Check the format of every field.
      *
      * @param array $data Submitted values.
      * @param array $files Submitted files.
@@ -281,33 +275,7 @@ class whatsapp_settings_form extends \moodleform {
         if (manager::parse_opt_out_error_codes($text('whatsapp_optout_error_codes')) === null) {
             $errors['whatsapp_optout_error_codes'] = get_string('whatsapp_error_optout_error_codes', 'local_jedomi');
         }
-        // Deleting the Cloud API data turns the channel off, whatever the enable checkbox says.
-        $deleting = !empty($data['whatsapp_delete_credentials']);
-        if (!empty($data['whatsapp_enabled']) && !$deleting && !$this->has_every_credential($data)) {
-            $errors['whatsapp_enabled'] = get_string('whatsapp_enable_not_configured', 'local_jedomi');
-        }
         return $errors;
-    }
-
-    /**
-     * Whether every credential is typed now or already saved, so the channel can be turned on.
-     *
-     * @param array $data Submitted values.
-     * @return bool
-     */
-    private function has_every_credential(array $data): bool {
-        foreach (self::ID_FIELDS as $field) {
-            if (trim((string) ($data[$field] ?? '')) === '') {
-                return false;
-            }
-        }
-        $secretsset = $this->_customdata['secretsset'] ?? [];
-        foreach (self::SECRET_FIELDS as $field) {
-            if (trim((string) ($data[$field] ?? '')) === '' && empty($secretsset[$field])) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /**
@@ -334,7 +302,8 @@ class whatsapp_settings_form extends \moodleform {
      * @return array
      */
     public static function settings(\stdClass $data): array {
-        $settings = ['enabled' => !empty($data->whatsapp_enabled)];
+        // The channel is turned on and off with the switch of the card header (set_whatsapp_enabled), not with the form.
+        $settings = [];
         $textfields = [
             'phone_number_id', 'waba_id', 'access_token', 'app_secret', 'verify_token', 'graph_api_version',
             'processing_mode', 'display_number', 'escalation_contact', 'template_grade_posted', 'template_reply_ready',

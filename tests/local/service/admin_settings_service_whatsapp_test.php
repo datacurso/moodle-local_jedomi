@@ -236,6 +236,30 @@ final class admin_settings_service_whatsapp_test extends \advanced_testcase {
     }
 
     /**
+     * The form no longer carries the enable switch: saving settings without it keeps the state of the switch, and the
+     * channel still goes off when a credential is missing after the save.
+     *
+     * @return void
+     */
+    public function test_saving_without_the_switch_keeps_its_state(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $form = self::submission();
+        unset($form['enabled']);
+
+        $this->assertFalse(admin_settings_service::save_whatsapp_settings($form, []));
+        $this->assertFalse(manager::is_enabled());
+
+        $this->assertTrue(admin_settings_service::set_whatsapp_enabled(true));
+        $this->assertTrue(admin_settings_service::save_whatsapp_settings($form, []));
+        $this->assertTrue(manager::is_enabled());
+
+        unset_config('whatsapp_access_token', 'local_jedomi');
+        $this->assertFalse(admin_settings_service::save_whatsapp_settings(['access_token' => ''] + $form, []));
+        $this->assertFalse(manager::is_enabled());
+    }
+
+    /**
      * Deleting the saved Cloud API data clears the access token, the App Secret, the verify token, the phone number ID
      * and the WABA ID, turns the channel off even when it is asked on, keeps the other settings and logs the change
      * without any value.
@@ -357,6 +381,7 @@ final class admin_settings_service_whatsapp_test extends \advanced_testcase {
         $this->assertSame('noncritical', $defaults['whatsapp_staff_writes']);
         $this->assertSame(10, $defaults['whatsapp_staff_link_expiry']);
         $this->assertSame(1, $defaults['whatsapp_require_pin']);
+        $this->assertArrayNotHasKey('whatsapp_enabled', $defaults, 'The switch of the card header is not in the form');
         foreach (['whatsapp_access_token', 'whatsapp_app_secret', 'whatsapp_verify_token'] as $secret) {
             $this->assertArrayNotHasKey($secret, $defaults);
         }

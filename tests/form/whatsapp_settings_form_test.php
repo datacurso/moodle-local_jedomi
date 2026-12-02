@@ -42,7 +42,6 @@ final class whatsapp_settings_form_test extends \advanced_testcase {
      */
     private static function valid_submission(): array {
         return [
-            'whatsapp_enabled' => 0,
             'whatsapp_phone_number_id' => '123456789012345',
             'whatsapp_waba_id' => '987654321098765',
             'whatsapp_access_token' => '',
@@ -200,50 +199,19 @@ final class whatsapp_settings_form_test extends \advanced_testcase {
     }
 
     /**
-     * The channel cannot be turned on while a credential is missing: neither saved nor typed.
+     * The channel is turned on and off with the switch in the header of the WhatsApp card, saved at once like the
+     * Telegram one: the form has no enable checkbox, does not validate it and does not return it, so saving the form
+     * keeps the state of the switch.
      *
      * @return void
      */
-    public function test_enabling_without_every_credential_is_refused(): void {
+    public function test_the_enable_switch_is_not_part_of_the_form(): void {
         $this->resetAfterTest();
-        $data = ['whatsapp_enabled' => 1] + self::valid_submission();
+        $this->setAdminUser();
 
-        $errors = $this->form()->validation($data, []);
-
-        $this->assertSame(['whatsapp_enabled'], array_keys($errors));
-        $this->assertSame(get_string('whatsapp_enable_not_configured', 'local_jedomi'), $errors['whatsapp_enabled']);
-    }
-
-    /**
-     * The channel can be turned on with the credentials typed now, or with the ones already saved.
-     *
-     * @return void
-     */
-    public function test_enabling_with_typed_or_saved_credentials_is_accepted(): void {
-        $this->resetAfterTest();
-        $typed = [
-            'whatsapp_enabled' => 1,
-            'whatsapp_access_token' => 'EAAG-token',
-            'whatsapp_app_secret' => 'app-secret',
-            'whatsapp_verify_token' => 'verify-me',
-        ] + self::valid_submission();
-
-        $this->assertSame([], $this->form()->validation($typed, []));
-        $this->assertSame([], $this->form(true)->validation(['whatsapp_enabled' => 1] + self::valid_submission(), []));
-    }
-
-    /**
-     * Saved secrets do not replace a missing ID: the channel stays off without the phone number ID.
-     *
-     * @return void
-     */
-    public function test_enabling_without_the_phone_number_id_is_refused(): void {
-        $this->resetAfterTest();
-        $data = ['whatsapp_enabled' => 1, 'whatsapp_phone_number_id' => ''] + self::valid_submission();
-
-        $errors = $this->form(true)->validation($data, []);
-
-        $this->assertArrayHasKey('whatsapp_enabled', $errors);
+        $this->assertStringNotContainsString('name="whatsapp_enabled"', $this->form()->render());
+        $this->assertSame([], $this->form()->validation(['whatsapp_enabled' => 1] + self::valid_submission(), []));
+        $this->assertArrayNotHasKey('enabled', whatsapp_settings_form::settings((object) ['whatsapp_enabled' => 1]));
     }
 
     /**
@@ -285,18 +253,6 @@ final class whatsapp_settings_form_test extends \advanced_testcase {
         $this->assertStringContainsString('name="whatsapp_delete_credentials"', $with->render());
         $this->assertTrue(whatsapp_settings_form::settings((object) ['whatsapp_delete_credentials' => 1])['delete_credentials']);
         $this->assertFalse(whatsapp_settings_form::settings((object) [])['delete_credentials']);
-    }
-
-    /**
-     * Asking to turn the channel on while deleting the saved Cloud API data is not an error: the channel is turned off.
-     *
-     * @return void
-     */
-    public function test_deleting_the_cloud_api_data_skips_the_enable_guard(): void {
-        $this->resetAfterTest();
-        $data = ['whatsapp_enabled' => 1, 'whatsapp_delete_credentials' => 1] + self::valid_submission();
-
-        $this->assertSame([], $this->form()->validation($data, []));
     }
 
     /**

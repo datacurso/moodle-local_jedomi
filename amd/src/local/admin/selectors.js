@@ -34,6 +34,12 @@ export default {
     integrations: {
         card: '[data-region="local_jedomi/admin/integrations/telegram"]',
         toggle: '[data-action="local_jedomi/admin/integrations/toggle-telegram"]',
+        whatsappCard: '[data-region="local_jedomi/admin/integrations/whatsapp"]',
+        whatsappToggle: '[data-action="local_jedomi/admin/integrations/toggle-whatsapp"]',
+        whatsappEnabled: '[data-region="local_jedomi/admin/integrations/whatsapp-enabled"]',
+        whatsappDisabled: '[data-region="local_jedomi/admin/integrations/whatsapp-disabled"]',
+        status: '[data-region="local_jedomi/admin/integrations/status"]',
+        collapseToggler: '[data-toggle="collapse"]',
         body: '[data-region="local_jedomi/admin/integrations/body"]',
         checkWebhook: '[data-action="local_jedomi/admin/integrations/check-webhook"]',
         webhookLive: '[data-region="local_jedomi/admin/integrations/webhook-live"]',

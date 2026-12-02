@@ -201,6 +201,33 @@ final class whatsapp_channel_test extends \advanced_testcase {
     }
 
     /**
+     * Off-topic questions are declined and a person is offered, in student mode and with the staff tools on: the rules
+     * tell the assistant to decline any topic outside Moodle, and to give the configured contact, or the teacher and
+     * the institution when no contact is set.
+     */
+    public function test_the_prompt_rules_decline_other_topics_and_offer_a_person(): void {
+        $decline = 'politely decline any other topic';
+        $fallback = 'tell them to contact their teacher or the institution';
+        $contact = 'tell them they can contact a person at: soporte@inst.example';
+
+        foreach ([0, 1] as $stafftools) {
+            set_config('whatsapp_staff_tools', $stafftools, 'local_jedomi');
+            set_config('whatsapp_escalation_contact', '', 'local_jedomi');
+            $rules = (new whatsapp_limits())->format_rules('Spanish');
+            $this->assertStringContainsString($decline, $rules, "Staff tools: {$stafftools}");
+            $this->assertStringContainsString('When the user needs a person', $rules, "Staff tools: {$stafftools}");
+            $this->assertStringContainsString($fallback, $rules, "Staff tools: {$stafftools}");
+            $this->assertStringNotContainsString($contact, $rules, "Staff tools: {$stafftools}");
+
+            set_config('whatsapp_escalation_contact', 'soporte@inst.example', 'local_jedomi');
+            $rules = (new whatsapp_limits())->format_rules('Spanish');
+            $this->assertStringContainsString($decline, $rules, "Staff tools: {$stafftools}");
+            $this->assertStringContainsString($contact, $rules, "Staff tools: {$stafftools}");
+            $this->assertStringNotContainsString($fallback, $rules, "Staff tools: {$stafftools}");
+        }
+    }
+
+    /**
      * An image or file the user sends is in scope when it relates to Moodle, the courses or the study material, with
      * the staff tools off and on, so an attached badge or screenshot of Moodle is described instead of declined.
      */

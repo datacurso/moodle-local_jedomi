@@ -75,8 +75,6 @@ class admin_settings_service {
     /**
      * Save the settings of the General tab.
      *
-     * @param string $sptsecret New secret used to sign the chat permission tokens, saved encrypted; empty (or only
-     *        blanks) keeps the stored secret.
      * @param int|null $slowms Slow query threshold in milliseconds; null keeps the current value.
      * @param int|null $retentiondays Days the profiler records are kept; null keeps the current value.
      * @param int|null $sqlrowlimitweb Rows a query of the web chat returns at most, kept within the accepted range; null
@@ -86,15 +84,11 @@ class admin_settings_service {
      * @return void
      */
     public static function save_general_settings(
-        string $sptsecret,
         ?int $slowms = null,
         ?int $retentiondays = null,
         ?int $sqlrowlimitweb = null,
         ?int $chatratelimit = null
     ): void {
-        if (trim($sptsecret) !== '') {
-            \local_jedomi\local\secret_store::set('spt_secret', $sptsecret);
-        }
         if ($slowms !== null) {
             set_config('profiler_slow_ms', max(1, $slowms), 'local_jedomi');
         }
@@ -497,7 +491,7 @@ class admin_settings_service {
      * @return array<string, mixed>
      */
     public static function whatsapp_form_defaults(array $settings, array $roles): array {
-        $defaults = ['whatsapp_enabled' => (int) $settings['enabled']];
+        $defaults = [];
         $fields = [
             'phone_number_id', 'waba_id', 'graph_api_version', 'processing_mode', 'display_number', 'escalation_contact',
             'template_grade_posted', 'template_reply_ready', 'template_language', 'monthly_cap', 'optout_error_codes',
@@ -518,8 +512,9 @@ class admin_settings_service {
      * Save the settings of the WhatsApp channel and log the change (without the values).
      *
      * A secret left empty keeps the saved one. With delete_credentials, the saved Cloud API data is deleted (see
-     * delete_whatsapp_credentials()) and the channel stays off. The channel is turned on only when every credential is
-     * saved, so a caller that skipped the form validation cannot turn on a channel that would fail every message.
+     * delete_whatsapp_credentials()) and the channel stays off. Without an enabled key, as the form sends them, the
+     * state of the switch is kept. The channel stays on only when every credential is saved, so a caller cannot turn on
+     * a channel that would fail every message.
      *
      * @param array $settings Settings from whatsapp_settings_form::settings().
      * @param int[] $visibleroleids Roles that can use the channel; every other role is hidden.
@@ -563,7 +558,23 @@ class admin_settings_service {
         if (!empty($settings['delete_credentials'])) {
             self::delete_whatsapp_credentials();
         }
-        $enabled = !empty($settings['enabled']) && whatsapp_manager::is_configured();
+        $wanted = array_key_exists('enabled', $settings) ? !empty($settings['enabled']) : whatsapp_manager::is_enabled();
+        $enabled = $wanted && whatsapp_manager::is_configured();
+        self::save_logged('whatsapp_enabled', $enabled ? '1' : '0');
+        \local_jedomi\event\settings_updated::create_for_tab('whatsapp')->trigger();
+        return $enabled;
+    }
+
+    /**
+     * Turn the WhatsApp channel on or off from the switch of the Integrations tab, and log the change.
+     *
+     * Like the form used to, the channel is turned on only when every Cloud API credential is saved.
+     *
+     * @param bool $enabled Whether the channel should be on.
+     * @return bool Whether the channel is on after saving.
+     */
+    public static function set_whatsapp_enabled(bool $enabled): bool {
+        $enabled = $enabled && whatsapp_manager::is_configured();
         self::save_logged('whatsapp_enabled', $enabled ? '1' : '0');
         \local_jedomi\event\settings_updated::create_for_tab('whatsapp')->trigger();
         return $enabled;

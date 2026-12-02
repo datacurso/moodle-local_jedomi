@@ -50,6 +50,15 @@ $functions = [
         'ajax'         => true,
         'loginrequired' => true,
     ],
+    'local_jedomi_set_whatsapp_enabled' => [
+        'classname'    => 'local_jedomi\external\set_whatsapp_enabled',
+        'methodname'   => 'execute',
+        'description'  => 'Turn the WhatsApp channel on or off from the Jedomi settings page switch.',
+        'type'         => 'write',
+        'capabilities' => 'moodle/site:config',
+        'ajax'         => true,
+        'loginrequired' => true,
+    ],
     'local_jedomi_verify_custom_service' => [
         'classname'    => 'local_jedomi\external\verify_custom_service',
         'methodname'   => 'execute',

@@ -14,19 +14,33 @@ Feature: Telegram configuration in the Integrations tab
     Then the field "Enable Telegram integration" matches value "1"
 
   @MDL-E2E-006
-  Scenario: The switch alone shows or hides the Telegram settings, with no collapse arrow
+  Scenario: The Telegram card is collapsed by default and turning the switch on opens its settings
     Given I log in as "admin"
     And I visit "/local/jedomi/admin_settings.php?tab=integrations"
     And "[data-action='local_jedomi/admin/integrations/expand']" "css_element" should not exist
+    And I should see "Off" in the "[data-target='#local_jedomi-integrations-telegram']" "css_element"
     And I should not see "Telegram limits and response time"
     When I click on "Enable Telegram integration" "checkbox"
     And I wait until the page is ready
-    Then I should see "Telegram bot" in the "[data-region='local_jedomi/admin/integrations/body']" "css_element"
+    Then I should see "On" in the "[data-target='#local_jedomi-integrations-telegram']" "css_element"
+    And I should see "Telegram bot" in the "[data-region='local_jedomi/admin/integrations/body']" "css_element"
     And I should see "Telegram limits and response time"
     And I should see "Telegram access by role"
     And I should not see "Expand all"
     And I click on "Enable Telegram integration" "checkbox"
     And I wait until the page is ready
+    And I should not see "Telegram limits and response time"
+
+  @MDL-E2E-006
+  Scenario: The header of the Telegram card expands and collapses its settings
+    Given the following config values are set as admin:
+      | telegram_enabled | 1 | local_jedomi |
+    And I log in as "admin"
+    And I visit "/local/jedomi/admin_settings.php?tab=integrations"
+    And I should not see "Telegram limits and response time"
+    When I click on "[data-target='#local_jedomi-integrations-telegram']" "css_element"
+    Then I should see "Telegram limits and response time"
+    And I click on "[data-target='#local_jedomi-integrations-telegram']" "css_element"
     And I should not see "Telegram limits and response time"
 
   @MDL-E2E-006
