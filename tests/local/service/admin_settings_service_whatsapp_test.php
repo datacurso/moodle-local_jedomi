@@ -260,9 +260,9 @@ final class admin_settings_service_whatsapp_test extends \advanced_testcase {
     }
 
     /**
-     * Deleting the saved Cloud API data clears the access token, the App Secret, the verify token, the phone number ID
-     * and the WABA ID, turns the channel off even when it is asked on, keeps the other settings and logs the change
-     * without any value.
+     * Deleting the saved Cloud API data (the button of the WhatsApp card) clears the access token, the App Secret, the
+     * verify token, the phone number ID and the WABA ID, turns the channel off, keeps the other settings and logs the
+     * change without any value.
      *
      * @return void
      */
@@ -276,17 +276,13 @@ final class admin_settings_service_whatsapp_test extends \advanced_testcase {
         @unlink($logfile);
         $sink = $this->redirectEvents();
 
-        $enabled = admin_settings_service::save_whatsapp_settings(
-            self::submission(['enabled' => true, 'delete_credentials' => true]),
-            []
-        );
+        admin_settings_service::delete_whatsapp_credentials();
 
         $events = array_values(array_filter(
             $sink->get_events(),
             static fn($event): bool => $event instanceof \local_jedomi\event\settings_updated
         ));
         $sink->close();
-        $this->assertFalse($enabled);
         $this->assertFalse(manager::is_enabled());
         $this->assertFalse(manager::is_configured());
         $names = ['whatsapp_access_token', 'whatsapp_app_secret', 'whatsapp_verify_token', 'whatsapp_phone_number_id',

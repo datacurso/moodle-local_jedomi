@@ -305,6 +305,23 @@ class admin_settings_service {
     }
 
     /**
+     * Register the Telegram webhook again at the current address of the site, keeping the secret and the messages
+     * Telegram is still holding (see manager::register_webhook_again()).
+     *
+     * @param api_client|null $client Client of the stored token; built from the stored token when null.
+     * @return array{0: string, 1: string} Message to show, safe as HTML, and one of the notification types.
+     */
+    public static function register_telegram_webhook(?api_client $client = null): array {
+        if (manager::register_webhook_again($client)) {
+            return [
+                get_string('telegram_webhook_registered', 'local_jedomi', s(manager::get_webhook_url())),
+                \core\output\notification::NOTIFY_SUCCESS,
+            ];
+        }
+        return [s(manager::get_last_webhook_error()), \core\output\notification::NOTIFY_ERROR];
+    }
+
+    /**
      * Remove the stored bot token: its webhook is deleted in Telegram, so the bot stops receiving messages, and the
      * bot details, the verified flag and the webhook state are forgotten.
      *
@@ -456,7 +473,7 @@ class admin_settings_service {
     /**
      * Delete the saved Cloud API data of WhatsApp (the phone number ID, the WABA ID, the access token, the App Secret
      * and the verify token, also when they cannot be decrypted) and turn the channel off. The links and the
-     * conversations of the users are kept. The change is logged without any value.
+     * conversations of the users are kept. The change is logged without any value and triggers settings_updated.
      *
      * @return void
      */
@@ -469,6 +486,7 @@ class admin_settings_service {
         }
         self::save_logged('whatsapp_enabled', '0');
         \local_jedomi_log('WhatsApp Cloud API data deleted', ['user' => \local_jedomi_log_pseudonym('user', (int) $USER->id)]);
+        \local_jedomi\event\settings_updated::create_for_tab('whatsapp')->trigger();
     }
 
     /**
@@ -511,10 +529,9 @@ class admin_settings_service {
     /**
      * Save the settings of the WhatsApp channel and log the change (without the values).
      *
-     * A secret left empty keeps the saved one. With delete_credentials, the saved Cloud API data is deleted (see
-     * delete_whatsapp_credentials()) and the channel stays off. Without an enabled key, as the form sends them, the
-     * state of the switch is kept. The channel stays on only when every credential is saved, so a caller cannot turn on
-     * a channel that would fail every message.
+     * A secret left empty keeps the saved one; the saved Cloud API data is deleted with delete_whatsapp_credentials().
+     * Without an enabled key, as the form sends them, the state of the switch is kept. The channel stays on only when
+     * every credential is saved, so a caller cannot turn on a channel that would fail every message.
      *
      * @param array $settings Settings from whatsapp_settings_form::settings().
      * @param int[] $visibleroleids Roles that can use the channel; every other role is hidden.
@@ -555,9 +572,6 @@ class admin_settings_service {
         self::save_logged('whatsapp_staff_link_expiry', (string) max(1, min(30, $expiry)));
         self::save_logged('whatsapp_require_pin', !empty($settings['require_pin']) ? '1' : '0');
         self::save_logged('whatsapp_hidden_roles', implode(',', self::hidden_role_ids($visibleroleids)));
-        if (!empty($settings['delete_credentials'])) {
-            self::delete_whatsapp_credentials();
-        }
         $wanted = array_key_exists('enabled', $settings) ? !empty($settings['enabled']) : whatsapp_manager::is_enabled();
         $enabled = $wanted && whatsapp_manager::is_configured();
         self::save_logged('whatsapp_enabled', $enabled ? '1' : '0');

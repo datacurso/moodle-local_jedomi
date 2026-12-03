@@ -238,21 +238,42 @@ final class whatsapp_settings_form_test extends \advanced_testcase {
     }
 
     /**
-     * The delete checkbox of the saved Cloud API data is offered only when some of it is saved, and its value reaches
-     * the settings to save.
+     * The saved Cloud API data is deleted with a no-submit danger button that asks for confirmation, offered only when
+     * some of it is saved, with its own help icon; the former checkbox is gone and the form no longer deletes anything.
      *
      * @return void
      */
-    public function test_delete_cloud_api_data_is_offered_only_when_saved(): void {
+    public function test_delete_cloud_api_data_is_a_confirmed_button_offered_only_when_saved(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
         $without = new whatsapp_settings_form(null, ['roles' => self::ROLES, 'secretsset' => [], 'credentialsset' => false]);
         $with = new whatsapp_settings_form(null, ['roles' => self::ROLES, 'secretsset' => [], 'credentialsset' => true]);
 
-        $this->assertStringNotContainsString('name="whatsapp_delete_credentials"', $without->render());
-        $this->assertStringContainsString('name="whatsapp_delete_credentials"', $with->render());
-        $this->assertTrue(whatsapp_settings_form::settings((object) ['whatsapp_delete_credentials' => 1])['delete_credentials']);
-        $this->assertFalse(whatsapp_settings_form::settings((object) [])['delete_credentials']);
+        $this->assertStringNotContainsString('name="whatsappdeletecredentials"', $without->render());
+        $html = $with->render();
+        $this->assertMatchesRegularExpression(
+            '/<input[^>]*name="whatsappdeletecredentials"[^>]*data-no-submit="1"/',
+            $html
+        );
+        $this->assertMatchesRegularExpression(
+            '/<input[^>]*class="[^"]*btn-danger[^"]*"[^>]*name="whatsappdeletecredentials"/',
+            $html
+        );
+        $this->assertMatchesRegularExpression(
+            '/<input[^>]*name="whatsappdeletecredentials"[^>]*data-action="local_jedomi\/admin\/integrations\/confirm"/',
+            $html
+        );
+        $this->assertStringContainsString(s(get_string('whatsapp_delete_credentials_confirm', 'local_jedomi')), $html);
+        $this->assertStringNotContainsString('name="whatsapp_delete_credentials"', $html);
+        $this->assertMatchesRegularExpression(
+            '/name="whatsappdeletecredentials"(?:(?!<input).)*?data-toggle="popover"(?:(?!<input).)*?'
+                . preg_quote(s(get_string('whatsapp_delete_credentials', 'local_jedomi')), '/') . '/s',
+            $html,
+            'The delete button shows its help beside it'
+        );
+        $this->assertArrayNotHasKey('delete_credentials', whatsapp_settings_form::settings((object) [
+            'whatsapp_delete_credentials' => 1,
+        ]));
     }
 
     /**
@@ -275,5 +296,24 @@ final class whatsapp_settings_form_test extends \advanced_testcase {
         $form->display();
         $html = ob_get_clean();
         $this->assertMatchesRegularExpression('/<input[^>]*name="whatsapphealthcheck"[^>]*data-no-submit="1"/', $html);
+    }
+
+    /**
+     * The connection check shows its help icon beside it, like the other action buttons, instead of a loose line.
+     *
+     * @return void
+     */
+    public function test_health_check_button_has_its_help_beside_it(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $html = $this->form()->render();
+
+        $this->assertMatchesRegularExpression(
+            '/name="whatsapphealthcheck"(?:(?!<input).)*?data-toggle="popover"(?:(?!<input).)*?'
+                . preg_quote(s(get_string('whatsapp_health_check', 'local_jedomi')), '/') . '/s',
+            $html
+        );
+        $this->assertStringNotContainsString('whatsapphealthcheck_desc', $html);
     }
 }

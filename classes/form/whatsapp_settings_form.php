@@ -34,7 +34,8 @@ require_once($CFG->libdir . '/formslib.php');
  * keeps the saved value. The channel is turned on and off with the switch of the card header, saved at once, not with
  * this form. The Check connection button is a no-submit button: the page handles it on its own, without saving the form.
  *
- * When some Cloud API data is saved, a checkbox deletes all of it (the IDs and the secrets) and turns the channel off.
+ * When some Cloud API data is saved, a no-submit button, confirmed first, deletes all of it (the IDs and the secrets)
+ * and turns the channel off.
  *
  * Custom data: roles (array of ['id' => int, 'shortname' => string, 'name' => string]), secretsset (array of bool
  * keyed by secret field name, whether that secret is already saved) and credentialsset (bool, whether any Cloud API
@@ -94,15 +95,21 @@ class whatsapp_settings_form extends \moodleform {
             $mform->addHelpButton($field, $field, 'local_jedomi');
         }
         if (!empty($this->_customdata['credentialsset'])) {
-            $mform->addElement(
-                'advcheckbox',
-                'whatsapp_delete_credentials',
-                get_string('whatsapp_delete_credentials', 'local_jedomi'),
-                get_string('whatsapp_delete_credentials_desc', 'local_jedomi')
+            // Deleting the saved data is an action of its own, confirmed first: it does not save the rest of the form.
+            $mform->registerNoSubmitButton('whatsappdeletecredentials');
+            $label = get_string('whatsapp_delete_credentials', 'local_jedomi');
+            telegram_settings_form::add_button_with_help(
+                $mform,
+                'whatsappdeletecredentials',
+                $label,
+                [
+                    'data-action' => 'local_jedomi/admin/integrations/confirm',
+                    'data-confirm-title' => $label,
+                    'data-confirm-question' => get_string('whatsapp_delete_credentials_confirm', 'local_jedomi'),
+                ],
+                'btn-danger',
+                'whatsapp_delete_credentials'
             );
-            foreach (array_merge(self::ID_FIELDS, self::SECRET_FIELDS) as $field) {
-                $mform->disabledIf($field, 'whatsapp_delete_credentials', 'checked');
-            }
         }
         $mform->addElement('text', 'whatsapp_graph_api_version', get_string('whatsapp_graph_api_version', 'local_jedomi'), [
             'size' => 8,
@@ -117,15 +124,14 @@ class whatsapp_settings_form extends \moodleform {
         $mform->addHelpButton('whatsapp_processing_mode', 'whatsapp_processing_mode', 'local_jedomi');
         // Checking the connection is an action of its own: it does not save, nor validate, the rest of the form.
         $mform->registerNoSubmitButton('whatsapphealthcheck');
-        $mform->addElement(
-            'submit',
+        telegram_settings_form::add_button_with_help(
+            $mform,
             'whatsapphealthcheck',
             get_string('whatsapp_health_check', 'local_jedomi'),
             ['data-action' => 'local_jedomi/admin/integrations/whatsapp-health-check'],
-            false,
-            ['customclassoverride' => 'btn-outline-secondary']
+            'btn-outline-secondary',
+            'whatsapp_health_check'
         );
-        $mform->addElement('static', 'whatsapphealthcheck_desc', '', get_string('whatsapp_health_check_desc', 'local_jedomi'));
 
         $this->add_subsection('whatsappinstitutionheader', get_string('whatsapp_institution_heading', 'local_jedomi'));
         $mform->addElement('text', 'whatsapp_display_number', get_string('whatsapp_display_number', 'local_jedomi'), [
@@ -318,7 +324,6 @@ class whatsapp_settings_form extends \moodleform {
         $settings['staff_tools'] = !empty($data->whatsapp_staff_tools);
         $settings['staff_writes'] = trim((string) ($data->whatsapp_staff_writes ?? whatsapp_limits::STAFF_WRITES_NONE));
         $settings['require_pin'] = !empty($data->whatsapp_require_pin);
-        $settings['delete_credentials'] = !empty($data->whatsapp_delete_credentials);
         return $settings;
     }
 }

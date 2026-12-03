@@ -138,20 +138,28 @@ switch ($tab) {
                 $registered ? notification::NOTIFY_SUCCESS : notification::NOTIFY_WARNING
             );
         }
+        if ($form->no_submit_button_pressed() && optional_param('registerwebhook', '', PARAM_RAW) !== '') {
+            // Registers the current address again, keeping the secret and the pending updates; nothing else is saved.
+            require_sesskey();
+            [$message, $type] = admin_settings_service::register_telegram_webhook();
+            redirect($telegramurl, $message, null, $type);
+        }
+        if ($form->no_submit_button_pressed() && optional_param('telegramremovetoken', '', PARAM_RAW) !== '') {
+            // Confirmed in the page before it is sent; nothing else typed in the form is saved.
+            require_sesskey();
+            if (!admin_settings_service::remove_telegram_token()) {
+                // The token could not be decrypted, so its webhook could not be deleted in Telegram.
+                $removed = get_string('telegram_msg_token_removed_webhook_kept', 'local_jedomi');
+                redirect($telegramurl, $removed, null, notification::NOTIFY_WARNING);
+            }
+            redirect($telegramurl, get_string('telegram_msg_token_removed', 'local_jedomi'), null, notification::NOTIFY_SUCCESS);
+        }
         if ($data = $form->get_data()) {
             require_sesskey();
             $message = $saved;
             $type = notification::NOTIFY_SUCCESS;
             $token = trim((string) ($data->telegram_bot_token ?? ''));
-            if (!empty($data->telegram_remove_token)) {
-                if (!admin_settings_service::remove_telegram_token()) {
-                    // The token could not be decrypted, so its webhook could not be deleted in Telegram.
-                    $message = get_string('telegram_msg_token_removed_webhook_kept', 'local_jedomi');
-                    $type = notification::NOTIFY_WARNING;
-                } else {
-                    $message = get_string('telegram_msg_token_removed', 'local_jedomi');
-                }
-            } else if ($token !== '' && !admin_settings_service::verify_and_save_telegram_token($token)) {
+            if ($token !== '' && !admin_settings_service::verify_and_save_telegram_token($token)) {
                 // The rejected token does not leave the previous one in use; the other changes are still saved.
                 $message = get_string('telegram_msg_token_invalid', 'local_jedomi');
                 $type = notification::NOTIFY_ERROR;
@@ -189,6 +197,14 @@ switch ($tab) {
             );
             redirect($whatsappurl, $message, null, $type);
         }
+        if ($waform->is_submitted() && optional_param('whatsappdeletecredentials', '', PARAM_RAW) !== '') {
+            // Confirmed in the page before it is sent; nothing else typed in the form is saved. As for the connection
+            // check, is_submitted() is used: no_submit_button_pressed() keeps the answer given for the Telegram form.
+            require_sesskey();
+            admin_settings_service::delete_whatsapp_credentials();
+            $deleted = get_string('whatsapp_msg_credentials_deleted', 'local_jedomi');
+            redirect($whatsappurl, $deleted, null, notification::NOTIFY_SUCCESS);
+        }
         if ($wadata = $waform->get_data()) {
             require_sesskey();
             $settings = whatsapp_settings_form::settings($wadata);
@@ -197,10 +213,6 @@ switch ($tab) {
                 $settings,
                 whatsapp_settings_form::visible_role_ids($wadata, $roles)
             );
-            if ($settings['delete_credentials']) {
-                $deleted = get_string('whatsapp_msg_credentials_deleted', 'local_jedomi');
-                redirect($whatsappurl, $deleted, null, notification::NOTIFY_SUCCESS);
-            }
             if ($wason && !$enabled) {
                 // A credential the channel needs is no longer saved, so the switch was turned off.
                 $refused = get_string('whatsapp_enable_not_configured', 'local_jedomi');

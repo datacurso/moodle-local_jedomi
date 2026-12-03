@@ -337,6 +337,23 @@ class manager {
     }
 
     /**
+     * Register the webhook again at the current address, keeping the updates Telegram is still holding.
+     *
+     * Meant for when the address of the site changes (a new domain or tunnel): the current secret is kept, unless the
+     * webhook must be registered again (RES-001), when the kept secret is not trusted and a new one is used, stored only
+     * once Telegram accepts it (FIX-001). The result is recorded as the last webhook error or success.
+     *
+     * @param api_client|null $client Client of the stored token; built from it when null.
+     * @return bool Whether Telegram accepted the registration.
+     */
+    public static function register_webhook_again(?api_client $client = null): bool {
+        if (self::needs_webhook_registration()) {
+            return self::register_webhook_with_new_secret($client, false);
+        }
+        return self::register_webhook($client, false);
+    }
+
+    /**
      * Persist the last webhook error so it is visible in the admin UI.
      *
      * The identifier of a language string of local_jedomi is stored, so the Integrations tab shows it in the language of

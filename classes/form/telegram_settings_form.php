@@ -24,7 +24,8 @@ require_once($CFG->libdir . '/formslib.php');
 /**
  * Telegram form of the Integrations tab of the Jedomi settings: bot token, limits and role access.
  *
- * The Regenerate secret button is a no-submit button: the page handles it on its own, without saving the form.
+ * The Regenerate secret, Register the webhook again and Remove the bot token buttons are no-submit buttons: the page
+ * handles each on its own, without saving the form. The last two are shown only when a bot token is stored.
  *
  * Custom data: roles (array of ['id' => int, 'shortname' => string, 'name' => string]) and
  * tokenset (bool, whether a bot token is already stored).
@@ -65,28 +66,32 @@ class telegram_settings_form extends \moodleform {
         );
         $mform->setType('telegram_bot_token', PARAM_TEXT);
         $mform->addElement('static', 'telegram_bot_token_help', '', get_string('telegram_bot_token_help', 'local_jedomi'));
-        if ($tokenset) {
-            $mform->addElement(
-                'advcheckbox',
-                'telegram_remove_token',
-                get_string('telegram_remove_token', 'local_jedomi'),
-                get_string('telegram_remove_token_desc', 'local_jedomi')
-            );
-            $mform->disabledIf('telegram_bot_token', 'telegram_remove_token', 'checked');
-        }
-        // Regenerating the secret is an action of its own: it does not save, nor validate, the rest of the form.
-        $mform->registerNoSubmitButton('regeneratesecret');
+        // Each button is an action of its own: it does not save, nor validate, the rest of the form.
         // The class replaces btn-primary instead of being added to it: both together gave orange text on a blue button.
         // Danger, not warning: it breaks the current webhook, and Boost's warning colour fails contrast on white.
-        $mform->addElement(
-            'submit',
+        $this->add_action_button(
             'regeneratesecret',
-            get_string('regenerate', 'local_jedomi'),
-            ['data-action' => 'local_jedomi/admin/integrations/regenerate-secret'],
-            false,
-            ['customclassoverride' => 'btn-outline-danger']
+            'regenerate',
+            'telegram_webhook_secret',
+            'btn-outline-danger',
+            'telegram_regenerate_confirm'
         );
-        $mform->addElement('static', 'regeneratesecret_help', '', get_string('telegram_webhook_secret_help', 'local_jedomi'));
+        if ($tokenset) {
+            // Registers the current address of the site again, keeping the secret and the pending updates.
+            $this->add_action_button(
+                'registerwebhook',
+                'telegram_register_webhook',
+                'telegram_register_webhook',
+                'btn-outline-secondary'
+            );
+            $this->add_action_button(
+                'telegramremovetoken',
+                'telegram_remove_token',
+                'telegram_remove_token',
+                'btn-danger',
+                'telegram_remove_token_confirm'
+            );
+        }
 
         $this->add_subsection('telegramlimitsheader', get_string('telegram_limits_heading', 'local_jedomi'));
         foreach (array_keys(self::RANGES) as $field) {
@@ -117,6 +122,58 @@ class telegram_settings_form extends \moodleform {
         $mform->setDefault('telegram_require_pin', 0);
 
         $this->add_action_buttons(false);
+    }
+
+    /**
+     * Add a no-submit action button with its help icon; with a confirmation, the page asks it before the button runs.
+     *
+     * @param string $name Element name, as sent when the button is pressed.
+     * @param string $label Identifier of the label string of local_jedomi.
+     * @param string $help Identifier of the help string of local_jedomi (with its _help string).
+     * @param string $class Button class, replacing btn-primary.
+     * @param string $confirm Identifier of the confirmation question of local_jedomi; empty for none.
+     * @return void
+     */
+    private function add_action_button(string $name, string $label, string $help, string $class, string $confirm = ''): void {
+        $mform = $this->_form;
+        $text = get_string($label, 'local_jedomi');
+        $attributes = [];
+        if ($confirm !== '') {
+            $attributes = [
+                'data-action' => 'local_jedomi/admin/integrations/confirm',
+                'data-confirm-title' => $text,
+                'data-confirm-question' => get_string($confirm, 'local_jedomi'),
+            ];
+        }
+        $mform->registerNoSubmitButton($name);
+        self::add_button_with_help($mform, $name, $text, $attributes, $class, $help);
+    }
+
+    /**
+     * Add a no-submit button with its help icon right beside it. A submit button alone does not show a help icon in
+     * the Boost theme, so the button and the icon are grouped; the button keeps its own name.
+     *
+     * @param \MoodleQuickForm $mform Form.
+     * @param string $name Name of the button.
+     * @param string $text Text of the button.
+     * @param array $attributes Attributes of the button.
+     * @param string $class Bootstrap class of the button.
+     * @param string $help Identifier of the help string (without the _help suffix).
+     * @return void
+     */
+    public static function add_button_with_help(
+        \MoodleQuickForm $mform,
+        string $name,
+        string $text,
+        array $attributes,
+        string $class,
+        string $help
+    ): void {
+        global $OUTPUT;
+        $mform->addGroup([
+            $mform->createElement('submit', $name, $text, $attributes, false, ['customclassoverride' => $class]),
+            $mform->createElement('static', $name . '_helpicon', '', $OUTPUT->help_icon($help, 'local_jedomi')),
+        ], $name . '_group', '', ' ', false);
     }
 
     /**

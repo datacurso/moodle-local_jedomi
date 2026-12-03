@@ -214,6 +214,16 @@ secret. If Telegram cannot be reached at that moment, the Integrations tab shows
 again. While that warning is shown, "Drop pending updates" registers the webhook with a new secret. An update Telegram
 delivers again (same `update_id`) is acknowledged and not processed twice.
 
+The Telegram card has three buttons, each with its own help icon, that act at once without saving the rest of the form:
+
+- **Regenerate secret**: creates a new secret and registers the webhook with the current address of the site. Telegram
+  discards the messages it was still holding, so they are never answered. Asks for confirmation.
+- **Register the webhook again** (shown with a bot token saved): registers the current address of the site again,
+  keeping the secret and the messages Telegram is still holding. Use it after the address of the site or of the tunnel
+  changes.
+- **Remove the bot token** (shown with a bot token saved): deletes the token and the webhook in Telegram, so the bot
+  stops answering; the links of the users are kept. Asks for confirmation.
+
 The secrets of Jedomi are stored encrypted with the encryption key of the site, kept in dataroot: the bot token, the
 API key of the custom AI service, the webhook secret, the secret that signs the chat permission tokens and the HMAC
 secret of the companion web service. The permission token secret is generated automatically when the plugin is
@@ -259,9 +269,10 @@ settings. The card just saved, or with errors in its form, opens expanded.
 - **Credentials**: phone number ID, WhatsApp Business Account ID, access token, App Secret and a verify token you
   choose. They are stored encrypted with the encryption key of the site. The access token, the App Secret and the verify
   token are never shown again: leave the field empty to keep the saved value.
-- **Delete the saved Cloud API data**: shown once any of those five values is saved. It deletes the two IDs and the
-  three secrets (also a secret that can no longer be decrypted) and turns WhatsApp off; the links and conversations of
-  the users are kept. The deletion is written to the technical log without any value.
+- **Delete the saved Cloud API data**: a button shown once any of those five values is saved. After a confirmation, it
+  deletes the two IDs and the three secrets (also a secret that can no longer be decrypted) and turns WhatsApp off,
+  without saving the rest of the form; the links and conversations of the users are kept. The deletion is written to
+  the technical log without any value.
 - **Graph API version** (default `v25.0`) and **processing mode**: immediately, after answering Meta (default), or in a
   background task for sites whose proxies hold the early answer back.
 - **Enable WhatsApp integration**: the switch in the header of the card, saved at once like the Telegram one. It stays

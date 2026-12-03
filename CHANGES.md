@@ -31,9 +31,11 @@
 - WhatsApp prompt rules for the staff: call a write tool directly (the confirmation card asks for confirmation) and
   never name internal functions or tools to the user
 - `action_refused` event when a change is refused (PIN needed, severity not allowed, card not delivered)
-- "Delete the saved Cloud API data" option in the WhatsApp card: removes the phone number ID, the WhatsApp Business
-  Account ID, the access token, the App Secret and the verify token and turns WhatsApp off, keeping the links and
-  conversations of the users
+- "Delete the saved Cloud API data" button in the WhatsApp card, confirmed first: removes the phone number ID, the
+  WhatsApp Business Account ID, the access token, the App Secret and the verify token and turns WhatsApp off, keeping
+  the links and conversations of the users
+- "Register the webhook again" button in the Telegram card: registers the current site address (after a domain or
+  tunnel change) keeping the webhook secret and the messages Telegram is still holding
 - "Usage per month" table in the WhatsApp card with the messages received, service replies, templates and media
   received of all users over the last 12 months
 - WhatsApp data declared in the Privacy API (links, conversations and the data sent to Meta) with export and deletion,
@@ -47,6 +49,8 @@
   on/off state in the header; the card just saved, or with errors in its form, opens expanded
 - WhatsApp is turned on and off with a switch in the header of its card, saved at once like the Telegram one, and
   still only when every Cloud API credential is saved
+- "Remove the bot token" in the Telegram card is a button confirmed first instead of a checkbox saved with the form,
+  and "Regenerate secret" has a help icon that explains that the messages Telegram is still holding are discarded
 - The permission token secret is no longer a field of the General tab: it is generated automatically and keeps
   signing the chat permissions
 - The confirmation word alone no longer runs a critical action when two or more are waiting, on Telegram and

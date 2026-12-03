@@ -45,7 +45,7 @@ export default {
         webhookLive: '[data-region="local_jedomi/admin/integrations/webhook-live"]',
         dropPending: '[data-action="local_jedomi/admin/integrations/drop-pending"]',
         dropPendingResult: '[data-region="local_jedomi/admin/integrations/drop-pending-result"]',
-        regenerateSecret: '[data-action="local_jedomi/admin/integrations/regenerate-secret"]',
+        confirmAction: '[data-action="local_jedomi/admin/integrations/confirm"]',
         buttonLabel: '[data-region="local_jedomi/admin/integrations/button-label"]',
         buttonBusy: '[data-region="local_jedomi/admin/integrations/button-busy"]',
     },

@@ -306,4 +306,67 @@ final class webhook_secret_test extends \advanced_testcase {
         $this->assertSame('true', $client->requests[0][1]['drop_pending_updates']);
         $this->assertFalse(manager::needs_webhook_registration());
     }
+
+    /**
+     * Register the webhook again: setWebhook gets the current address and the same secret, keeps the pending updates
+     * and clears the last webhook error.
+     */
+    public function test_register_webhook_again_keeps_the_secret_and_the_pending_updates(): void {
+        $this->resetAfterTest();
+        manager::set_bot_token('123:abc');
+        $secret = manager::get_webhook_secret();
+        manager::set_last_webhook_error('telegram_webhook_set_failed');
+        $client = self::recording_client();
+
+        $this->assertTrue(manager::register_webhook_again($client));
+
+        $this->assertSame(['setWebhook'], array_column($client->requests, 0));
+        $this->assertSame(manager::get_webhook_url(), $client->requests[0][1]['url']);
+        $this->assertSame($secret, $client->requests[0][1]['secret_token']);
+        $this->assertSame($secret, manager::get_webhook_secret());
+        $this->assertArrayNotHasKey('drop_pending_updates', $client->requests[0][1]);
+        $this->assertSame('', manager::get_last_webhook_error());
+        $this->assertGreaterThan(0, manager::get_webhook_ok_time());
+    }
+
+    /**
+     * Register the webhook again: when Telegram refuses it, the error is recorded and the secret is kept.
+     */
+    public function test_register_webhook_again_records_the_error_when_telegram_refuses_it(): void {
+        $this->resetAfterTest();
+        manager::set_bot_token('123:abc');
+        $secret = manager::get_webhook_secret();
+        $client = new class ('123:abc') extends api_client {
+            #[\Override]
+            protected function post(string $method, array $params): ?array {
+                return ['ok' => false, 'description' => 'Bad Request: bad webhook'];
+            }
+        };
+
+        $this->assertFalse(manager::register_webhook_again($client));
+
+        $this->assertSame(get_string('telegram_webhook_set_failed', 'local_jedomi'), manager::get_last_webhook_error());
+        $this->assertSame($secret, manager::get_webhook_secret());
+        $this->assertSame(0, manager::get_webhook_ok_time());
+    }
+
+    /**
+     * FIX-001: while the webhook must be registered again the kept secret is not trusted, so registering it again uses
+     * a new secret (stored once Telegram accepts it), still keeping the pending updates.
+     */
+    public function test_register_webhook_again_rotates_the_secret_while_the_registration_is_pending(): void {
+        $this->resetAfterTest();
+        manager::set_bot_token('123:abc');
+        $secret = manager::get_webhook_secret();
+        manager::require_webhook_registration();
+        $client = self::recording_client();
+
+        $this->assertTrue(manager::register_webhook_again($client));
+
+        $newsecret = manager::get_webhook_secret();
+        $this->assertNotSame($secret, $newsecret);
+        $this->assertSame($newsecret, $client->requests[0][1]['secret_token']);
+        $this->assertArrayNotHasKey('drop_pending_updates', $client->requests[0][1]);
+        $this->assertFalse(manager::needs_webhook_registration());
+    }
 }

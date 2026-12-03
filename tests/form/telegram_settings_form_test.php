@@ -64,6 +64,91 @@ final class telegram_settings_form_test extends \advanced_testcase {
     }
 
     /**
+     * The Register the webhook again button is a no-submit button shown only when a bot token is stored.
+     *
+     * @return void
+     */
+    public function test_register_webhook_button_is_shown_only_with_a_token(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $pattern = '/<input[^>]*name="registerwebhook"[^>]*data-no-submit="1"/';
+
+        $withtoken = new telegram_settings_form(null, ['roles' => [], 'tokenset' => true]);
+        $this->assertMatchesRegularExpression($pattern, $withtoken->render());
+        $this->assertStringContainsString(get_string('telegram_register_webhook', 'local_jedomi'), $withtoken->render());
+
+        $withouttoken = new telegram_settings_form(null, ['roles' => [], 'tokenset' => false]);
+        $this->assertStringNotContainsString('name="registerwebhook"', $withouttoken->render());
+    }
+
+    /**
+     * The bot token is removed with a no-submit danger button that asks for confirmation, shown only when a token is
+     * stored; the former checkbox is gone.
+     *
+     * @return void
+     */
+    public function test_remove_token_is_a_confirmed_button_shown_only_with_a_token(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $html = (new telegram_settings_form(null, ['roles' => [], 'tokenset' => true]))->render();
+        $this->assertMatchesRegularExpression(
+            '/<input[^>]*name="telegramremovetoken"[^>]*data-no-submit="1"/',
+            $html
+        );
+        $this->assertMatchesRegularExpression('/<input[^>]*class="[^"]*btn-danger[^"]*"[^>]*name="telegramremovetoken"/', $html);
+        $this->assertMatchesRegularExpression(
+            '/<input[^>]*name="telegramremovetoken"[^>]*data-action="local_jedomi\/admin\/integrations\/confirm"/',
+            $html
+        );
+        $this->assertStringContainsString(s(get_string('telegram_remove_token_confirm', 'local_jedomi')), $html);
+        $this->assertStringNotContainsString('name="telegram_remove_token"', $html);
+
+        $html = (new telegram_settings_form(null, ['roles' => [], 'tokenset' => false]))->render();
+        $this->assertStringNotContainsString('name="telegramremovetoken"', $html);
+    }
+
+    /**
+     * Every action button of the card is rendered with its own help icon right beside it, in the same format (a
+     * submit button alone does not show a help icon in the Boost theme).
+     *
+     * @return void
+     */
+    public function test_every_action_button_has_a_help_icon(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $form = new telegram_settings_form(null, ['roles' => [], 'tokenset' => true]);
+        $html = $form->render();
+
+        $buttons = ['regeneratesecret' => 'telegram_webhook_secret', 'registerwebhook' => 'telegram_register_webhook',
+            'telegramremovetoken' => 'telegram_remove_token'];
+        foreach ($buttons as $name => $identifier) {
+            $this->assertMatchesRegularExpression(
+                '/name="' . $name . '"(?:(?!<input).)*?data-toggle="popover"(?:(?!<input).)*?'
+                    . preg_quote(s(get_string($identifier, 'local_jedomi')), '/') . '/s',
+                $html,
+                "{$name} shows the help of {$identifier} beside it"
+            );
+        }
+        $mform = (new \ReflectionProperty(\moodleform::class, '_form'))->getValue($form);
+        $this->assertFalse($mform->elementExists('regeneratesecret_help'), 'The static help line is replaced');
+    }
+
+    /**
+     * The help of both webhook buttons says which one keeps the messages Telegram is still holding.
+     *
+     * @return void
+     */
+    public function test_webhook_button_help_explains_the_pending_messages(): void {
+        $regenerate = get_string('telegram_webhook_secret_help', 'local_jedomi');
+        $register = get_string('telegram_register_webhook_help', 'local_jedomi');
+
+        $this->assertStringContainsString('discards', $regenerate);
+        $this->assertStringContainsString('keeps', $register);
+        $this->assertStringContainsString('address', $register);
+    }
+
+    /**
      * Values outside the allowed ranges.
      *
      * @return array
