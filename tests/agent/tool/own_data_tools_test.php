@@ -194,6 +194,71 @@ final class own_data_tools_test extends \advanced_testcase {
         $names = array_column($courses, 'fullname');
         $this->assertSame(['Own Course Marker'], $names);
         $this->assertSame((int) $data['course']->id, $courses[0]['id']);
+        // The student also gets their own role in the course, and is not a teacher there.
+        $this->assertSame(['student'], array_column($courses[0]['roles'], 'shortname'));
+        $this->assertFalse($courses[0]['is_teacher']);
+    }
+
+    /**
+     * MDL-INT-104: for a teacher, My courses lists only the courses of the teacher in Jedomi, each with the roles of the
+     * teacher in it and whether the teacher teaches it; courses of other teachers and excluded courses are left out.
+     *
+     * @return void
+     */
+    public function test_my_courses_of_a_teacher_give_the_role_in_each_course(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $taught = $generator->create_course(['fullname' => 'Taught Course Marker']);
+        $assisted = $generator->create_course(['fullname' => 'Assisted Course Marker']);
+        $learning = $generator->create_course(['fullname' => 'Learning Course Marker']);
+        $foreign = $generator->create_course(['fullname' => 'Foreign Course Marker']);
+        $excluded = $generator->create_course(['fullname' => 'Excluded Course Marker']);
+        $teacher = $generator->create_user();
+        $colleague = $generator->create_user();
+        $generator->enrol_user($teacher->id, $taught->id, 'editingteacher');
+        $generator->enrol_user($teacher->id, $assisted->id, 'teacher');
+        $generator->enrol_user($teacher->id, $learning->id, 'student');
+        $generator->enrol_user($teacher->id, $excluded->id, 'editingteacher');
+        $generator->enrol_user($colleague->id, $foreign->id, 'editingteacher');
+        set_config('course_mode', 'exclude', 'local_jedomi');
+        set_config('course_list', (string) $excluded->id, 'local_jedomi');
+
+        $result = (new my_courses_tool((int) $teacher->id))->execute((object) []);
+        $courses = array_column(json_decode($result, true), null, 'fullname');
+
+        ksort($courses);
+        $this->assertSame(['Assisted Course Marker', 'Learning Course Marker', 'Taught Course Marker'], array_keys($courses));
+        $this->assertSame(['editingteacher'], array_column($courses['Taught Course Marker']['roles'], 'shortname'));
+        $this->assertSame(['teacher'], array_column($courses['Assisted Course Marker']['roles'], 'shortname'));
+        $this->assertSame(['student'], array_column($courses['Learning Course Marker']['roles'], 'shortname'));
+        $this->assertNotEmpty($courses['Taught Course Marker']['roles'][0]['name']);
+        $this->assertTrue($courses['Taught Course Marker']['is_teacher']);
+        $this->assertTrue($courses['Assisted Course Marker']['is_teacher']);
+        $this->assertFalse($courses['Learning Course Marker']['is_teacher']);
+        $this->assertStringNotContainsString('Foreign Course Marker', $result);
+        $this->assertStringNotContainsString('Excluded Course Marker', $result);
+        $this->assertStringNotContainsString((string) $colleague->id, json_encode(array_column($courses, 'roles')));
+    }
+
+    /**
+     * MDL-UNIT-094: My courses is offered to students and teachers; the own grades and assignments only to students.
+     *
+     * @return void
+     */
+    public function test_each_own_data_tool_is_offered_to_its_roles(): void {
+        $this->resetAfterTest();
+        $names = static fn(string $role): array => array_map(
+            static fn(array $tool): string => $tool['function']['name'],
+            own_data_tool::definitions($role)
+        );
+
+        $this->assertSame(['my_courses', 'my_grades', 'my_assignments'], $names('student'));
+        $this->assertSame(['my_courses'], $names('teacher'));
+        $this->assertSame([], $names('manager'));
+        $this->assertSame([], $names('admin'));
+        $this->assertSame([], $names('guest'));
+        $this->assertTrue(own_data_tool::is_offered('teacher'));
+        $this->assertFalse(own_data_tool::is_offered('manager'));
     }
 
     /**

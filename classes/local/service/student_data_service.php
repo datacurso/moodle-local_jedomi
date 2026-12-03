@@ -33,6 +33,9 @@ class student_data_service {
     /** @var int Most upcoming calendar events returned. */
     private const UPCOMING_LIMIT = 20;
 
+    /** @var string[] Archetypes of the roles that teach a course. */
+    private const TEACHER_ARCHETYPES = ['editingteacher', 'teacher'];
+
     /**
      * Whether a user can read their own data (a real, active, non-guest account).
      *
@@ -109,7 +112,8 @@ class student_data_service {
      * Courses of a user with an active enrolment that the user can see.
      *
      * @param int $userid User the data is read for.
-     * @return array List of courses (id, shortname, fullname, start and end dates).
+     * @return array List of courses (id, shortname, fullname, start and end dates, the roles of the user in the course
+     *               and whether one of them teaches it).
      * @throws \moodle_exception When the user cannot read their data.
      */
     public static function my_courses(int $userid): array {
@@ -120,15 +124,48 @@ class student_data_service {
         $result = [];
         foreach (self::enrolled_courses($userid) as $course) {
             $context = \context_course::instance($course->id);
+            $roles = self::course_roles($userid, $context);
             $result[] = [
                 'id' => (int) $course->id,
                 'shortname' => format_string($course->shortname, true, ['context' => $context]),
                 'fullname' => format_string($course->fullname, true, ['context' => $context]),
                 'startdate' => self::date((int) $course->startdate, $user),
                 'enddate' => self::date((int) $course->enddate, $user),
+                'roles' => array_map(
+                    static fn(\stdClass $role): array => ['shortname' => $role->shortname, 'name' => $role->name],
+                    $roles
+                ),
+                'is_teacher' => !empty(array_filter(
+                    $roles,
+                    static fn(\stdClass $role): bool => in_array($role->archetype, self::TEACHER_ARCHETYPES, true)
+                )),
             ];
         }
         return $result;
+    }
+
+    /**
+     * Roles of a user given in a course (not inherited from a category or the site), once each.
+     *
+     * @param int $userid User.
+     * @param \context_course $context Course context.
+     * @return \stdClass[] Each with shortname, name (as shown in the course) and archetype.
+     */
+    private static function course_roles(int $userid, \context_course $context): array {
+        $allroles = get_all_roles($context);
+        $roles = [];
+        foreach (get_user_roles($context, $userid, false) as $assignment) {
+            $role = $allroles[$assignment->roleid] ?? null;
+            if ($role === null || isset($roles[$role->id])) {
+                continue;
+            }
+            $roles[$role->id] = (object) [
+                'shortname' => $role->shortname,
+                'name' => role_get_name($role, $context, ROLENAME_ALIAS),
+                'archetype' => (string) $role->archetype,
+            ];
+        }
+        return array_values($roles);
     }
 
     /**

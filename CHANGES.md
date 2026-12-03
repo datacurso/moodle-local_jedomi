@@ -21,6 +21,8 @@
 ### Fixed
 
 - Missing names of the `conversation`, `telegram_link_codes` and `schema_cache` cache definitions
+- Teachers can answer the "My courses" quick action: `my_courses` is offered to teachers in the chat, Telegram and the
+  agents (not `my_grades` nor `my_assignments`), and each course gives the roles of the user in it and `is_teacher`
 
 ### Changed
 

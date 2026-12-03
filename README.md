@@ -336,6 +336,12 @@ results.
   stops between two courses after 20 seconds (`manager_report_tool::TIME_BUDGET`): `stopped_early` and `truncated` are
   then true and the result holds the courses read so far (`courses_read`).
 
+## Own data tools
+
+The own data tools (web chat, Telegram and scheduled agents) always read the user of the channel, never another user.
+Students get `my_courses`, `my_grades` and `my_assignments`; teachers get `my_courses`, whose courses give the roles
+of the user in each one and `is_teacher`.
+
 ## Course exclusion
 
 The Course availability tab sets which courses are in Jedomi: "All courses", "All courses except the selected ones",

@@ -55,7 +55,7 @@ final class prompt_builder {
         'create_agent' => 'create_agent(prompt, schedule_cron, name?, context_type?, context_id?, enabled?)'
             . ' — create a new AI agent',
         'delete_agent' => 'delete_agent(id) — delete an AI agent by ID',
-        'my_courses' => 'my_courses() — the courses of the user',
+        'my_courses' => 'my_courses() — the courses of the user, with the role of the user in each one',
         'my_grades' => 'my_grades(courseid?) — the grades the user can see',
         'my_assignments' => 'my_assignments(courseid?) — the assignments, due dates and upcoming deadlines of the user',
     ];

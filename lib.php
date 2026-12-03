@@ -1169,10 +1169,9 @@ function local_jedomi_get_tool_definitions(string $role, ?int $userid = null, st
         ];
     }
 
-    // Own data (courses, visible grades, assignments and deadlines) — students; the user is never an argument.
-    if (\local_jedomi\agent\tool\own_data_tool::is_offered($role)) {
-        $tools = array_merge($tools, \local_jedomi\agent\tool\own_data_tool::definitions());
-    }
+    // Own data, never of another user (the user is never an argument): students get their courses, visible grades,
+    // assignments and deadlines; teachers get their courses with their role in each one.
+    $tools = array_merge($tools, \local_jedomi\agent\tool\own_data_tool::definitions($role));
 
     // Document reader — teacher / editingteacher and above, while file and image processing is on.
     if (\local_jedomi\agent\tool\document_read_tool::is_offered($role)) {
