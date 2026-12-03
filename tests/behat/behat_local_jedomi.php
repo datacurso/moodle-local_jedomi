@@ -581,11 +581,14 @@ JS;
                 . " x.send(JSON.stringify({sesskey: M.cfg.sesskey, spt: spt, context: named ? {course_id: named} : {},"
                 . " messages: [{role: 'user', content: 'Show me the courses'}]})); done(x);";
         } else if ($what === 'conversation history') {
+            // A web service answers HTTP 200 also when it refuses: the refusal is the error of the answer.
             $script = $common . $config
-                . " var body = new URLSearchParams({action: 'get', sesskey: M.cfg.sesskey, spt: JSON.stringify(spt)});"
-                . " if (named) { body.append('courseid', named); }"
-                . " x.open('POST', M.cfg.wwwroot + '/local/jedomi/conversation.php', false);"
-                . " x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded'); x.send(body.toString()); done(x);";
+                . self::web_service_call_script(
+                    'local_jedomi_get_conversation',
+                    '{spt: JSON.stringify(spt), courseid: named || null}'
+                )
+                . " var refused = true; try { refused = JSON.parse(x.responseText)[0].error !== false; } catch (e) {}"
+                . " window.jedomiLastRequest = {status: (x.status === 200 && !refused) ? 200 : 403, body: x.responseText};";
         } else {
             // A 1x1 transparent PNG.
             $script = $common . $config
@@ -597,6 +600,19 @@ JS;
                 . " x.open('POST', M.cfg.wwwroot + '/local/jedomi/read_file.php', false); x.send(form); done(x);";
         }
         $this->execute_script('(function() {' . $script . '})();');
+    }
+
+    /**
+     * Script that calls a web service of the plugin synchronously through the AJAX layer, as core/ajax does, into "x".
+     *
+     * @param string $methodname Web service function.
+     * @param string $args JavaScript expression of the arguments.
+     * @return string JavaScript statements.
+     */
+    protected static function web_service_call_script(string $methodname, string $args): string {
+        return " var x = new XMLHttpRequest(); x.open('POST', M.cfg.wwwroot + '/lib/ajax/service.php?sesskey='"
+            . " + M.cfg.sesskey + '&info={$methodname}', false); x.setRequestHeader('Content-Type', 'application/json');"
+            . " x.send(JSON.stringify([{index: 0, methodname: '{$methodname}', args: {$args}}]));";
     }
 
     /**
@@ -987,10 +1003,9 @@ JS;
     public function i_have_a_jedomi_conversation_of_messages(int $count): void {
         $this->execute_script('(function() { ' . $this->panel_permissions_script()
             . ' for (var i = 1; i <= ' . $count . '; i++) {'
-            . " var body = new URLSearchParams({action: 'append', sesskey: M.cfg.sesskey, spt: JSON.stringify(spt),"
-            . " role: i % 2 ? 'user' : 'assistant', content: 'Message ' + String(i).padStart(3, '0')});"
-            . " var x = new XMLHttpRequest(); x.open('POST', M.cfg.wwwroot + '/local/jedomi/conversation.php', false);"
-            . " x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded'); x.send(body.toString()); } })();");
+            . self::web_service_call_script('local_jedomi_update_conversation', "{action: 'append', spt: JSON.stringify(spt),"
+                . " role: i % 2 ? 'user' : 'assistant', content: 'Message ' + String(i).padStart(3, '0')}")
+            . ' } })();');
         $this->execute('behat_general::reload');
     }
 
@@ -1044,11 +1059,10 @@ JS;
      */
     protected function stored_conversation(): array {
         $json = $this->evaluate_script('return (function() { ' . $this->panel_permissions_script()
-            . " var x = new XMLHttpRequest(); x.open('POST', M.cfg.wwwroot + '/local/jedomi/conversation.php', false);"
-            . " x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');"
-            . " x.send(new URLSearchParams({action: 'get', sesskey: M.cfg.sesskey, spt: JSON.stringify(spt)}).toString());"
+            . self::web_service_call_script('local_jedomi_get_conversation', '{spt: JSON.stringify(spt)}')
             . ' return x.responseText; })();');
-        $data = json_decode((string) $json, true);
+        $answer = json_decode((string) $json, true);
+        $data = is_array($answer) && empty($answer[0]['error']) ? ($answer[0]['data'] ?? null) : null;
         if (!is_array($data) || !isset($data['messages']) || !is_array($data['messages'])) {
             throw new ExpectationException('The stored conversation could not be read: ' . $json, $this->getSession());
         }

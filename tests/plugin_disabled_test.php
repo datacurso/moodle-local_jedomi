@@ -344,6 +344,7 @@ final class plugin_disabled_test extends \advanced_testcase {
      * @return string[] Texts sent to Telegram.
      */
     private function student_is_graded(): array {
+        global $DB;
         set_config('telegram_enabled', 1, 'local_jedomi');
         $course = $this->getDataGenerator()->create_course();
         $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
@@ -352,9 +353,11 @@ final class plugin_disabled_test extends \advanced_testcase {
         $context = \context_module::instance($instance->cmid);
         $assign = new \assign($context, get_coursemodule_from_id('assign', $instance->cmid), $course);
         $grade = $assign->get_user_grade((int) $student->id, true);
+        $DB->set_field('assign_grades', 'grade', 50.0, ['id' => $grade->id]);
         $event = \mod_assign\event\submission_graded::create_from_grade($assign, $grade);
 
         observers::submission_graded($event);
+        $this->runAdhocTasks(\local_jedomi\task\send_grade_notification::class);
 
         return array_column($this->telegram->sent, 'text');
     }

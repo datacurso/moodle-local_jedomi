@@ -45,6 +45,12 @@ final class prompt_builder {
         'get_site_config' => 'get_site_config(keys) — read site configuration',
         'site_overview' => 'site_overview(days?) — the overall state of the platform in ONE call (users, courses,'
             . ' enrolments, activities, agents, storage); call it FIRST for a general summary',
+        'inactive_users' => 'inactive_users(days?, courseid?, limit?) — enrolled users without access to the site for'
+            . ' N days; use it instead of SQL',
+        'courses_without_teacher' => 'courses_without_teacher(courseid?, limit?) — courses with no teacher;'
+            . ' use it instead of SQL',
+        'students_at_risk' => 'students_at_risk(threshold?, days?, courseid?, limit?) — students with a low course total'
+            . ' or no recent course access; use it instead of SQL',
         'list_agents' => 'list_agents(status?) — list the scheduled AI agents',
         'create_agent' => 'create_agent(prompt, schedule_cron, name?, context_type?, context_id?, enabled?)'
             . ' — create a new AI agent',

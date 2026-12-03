@@ -1,5 +1,36 @@
 # Changes
 
+## 1.0.1 (2026-12-03)
+
+### Security
+
+- SQL guard: only site administrators run queries without the table allowlist. Users with `moodle/course:update` or the
+  manager role at the site level now go through the table allowlist, the column limits and the course checks of a
+  teacher, in the chat, Telegram, the agents and the companion web service
+
+### Added
+
+- Read-only manager report tools for administrators and managers in the chat, Telegram and the agents:
+  `inactive_users`, `courses_without_teacher` and `students_at_risk`. They read course by course with Moodle APIs
+  (enrolment, role and grade APIs), only in the courses where the user holds the capability of the report, never in
+  excluded courses, and return at most 100 rows and 200 courses. They follow separate groups and hidden course totals,
+  count teachers inherited from a category, do not flag new enrolments as inactive, and return partial results
+  (`courses_failed`, `stopped_early`) when a course fails or the 20-second budget runs out. The manager quick actions
+  "Inactive users", "No teacher" and "Global risk" use them instead of SQL
+
+### Fixed
+
+- Missing names of the `conversation`, `telegram_link_codes` and `schema_cache` cache definitions
+
+### Changed
+
+- The web service table of the APIs tab and the conversation history of the panel use external functions
+  (`local_jedomi_get_ws_table`, `local_jedomi_get_conversation`, `local_jedomi_update_conversation`) through
+  `core/ajax`; `ajax/ws_table.php` and `conversation.php` were removed
+- The Telegram grade notification is sent from an ad hoc task (`send_grade_notification`) queued by the
+  `submission_graded` observer, so grading never waits for Telegram. A failed send is retried by the task, and a
+  missing or ungraded grade is not notified
+
 ## 1.0.0 (2026-11-23)
 
 First public release of Jedomi, an AI assistant for Moodle 4.5 that works through the Datacurso AI provider

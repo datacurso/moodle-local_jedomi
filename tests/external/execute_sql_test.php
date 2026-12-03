@@ -321,6 +321,32 @@ final class execute_sql_test extends \advanced_testcase {
     }
 
     /**
+     * SEC-JD-REVIEW (plugins directory): the companion web service runs the same guard as the chat, so a client with
+     * moodle/course:update at the site level who is not a site administrator cannot read every column of the user,
+     * message or user preferences tables.
+     */
+    public function test_companion_site_level_course_editor_is_limited(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $system = \context_system::instance();
+        $roleid = create_role('Companion course editor', 'companioncourseeditor', '');
+        assign_capability('local/jedomi:companion_api', CAP_ALLOW, $roleid, $system->id, true);
+        assign_capability('moodle/course:update', CAP_ALLOW, $roleid, $system->id, true);
+        role_assign($roleid, $user->id, $system->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setUser($user);
+
+        foreach (['SELECT * FROM {user}', 'SELECT * FROM {messages}', 'SELECT * FROM {user_preferences}'] as $sql) {
+            try {
+                $result = $this->run_query($sql);
+                $this->fail("{$sql} must be refused; got " . json_encode($result['rows']));
+            } catch (\moodle_exception $e) {
+                $this->assertContains($e->errorcode, ['sql_table_not_allowed', 'sql_user_column_rejected'], $sql);
+            }
+        }
+    }
+
+    /**
      * JEDOMI-SEC-015: through the companion web service the plain parameters of the own course run, and course B given
      * with a numbered key is checked as course B and refused.
      */

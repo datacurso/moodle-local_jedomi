@@ -959,6 +959,12 @@ function local_jedomi_get_tool_definitions(string $role, ?int $userid = null, st
         $tools[] = \local_jedomi\agent\tool\site_overview_tool::definition();
     }
 
+    // Manager reports — admin, manager. Inactive users, courses without a teacher and students at risk, read with Moodle
+    // APIs course by course, only in the courses where the user holds the capability of the report.
+    if (\local_jedomi\agent\tool\manager_report_tool::is_offered($role)) {
+        $tools = array_merge($tools, \local_jedomi\agent\tool\manager_report_tool::definitions());
+    }
+
     // Ws_search — every role. Semantic keyword search returning full function docs.
     $tools[] = [
         'type' => 'function',

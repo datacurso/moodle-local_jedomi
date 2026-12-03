@@ -104,6 +104,13 @@ class system_message {
                 . " and answer from it. Use other tools only for details it does not give.\n\n";
         }
 
+        if (\local_jedomi\agent\tool\manager_report_tool::is_offered($role)) {
+            $content .= "MANAGER REPORTS:\n";
+            $content .= "- Inactive users → inactive_users. Courses without a teacher → courses_without_teacher."
+                . " Students at risk or failing → students_at_risk. Call these tools FIRST for these questions,"
+                . " before web services or SQL, and answer from them.\n\n";
+        }
+
         $content .= "DECISION RULE — WS FIRST, SQL SECOND:\n";
         $content .= "- Step 1: ws_search(query in ENGLISH). If a relevant function exists → ws_describe → ws_execute.\n";
         $content .= "- Step 2: Evaluate the WS result. If the data is COMPLETE and answers the question → stop and respond.\n";

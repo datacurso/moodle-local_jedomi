@@ -17,7 +17,7 @@
 namespace local_jedomi\local;
 
 /**
- * Tokenizer and parser of the small SELECT subset a user who does not manage every course may run.
+ * Tokenizer and parser of the small SELECT subset a user who is not a site administrator may run.
  *
  * Every token of the query must fit this grammar, so nothing the guard cannot follow (CASE, OR, NOT, subqueries,
  * UNION, comments, quoted identifiers, variables, other functions...) can reach the database:

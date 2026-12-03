@@ -63,7 +63,7 @@ class webhook_handler {
     /** Seconds a "typing" status may take while the AI answers, so a slow Telegram never holds the AI call long. */
     public const TYPING_TIMEOUT = 2;
 
-    /** Tools the Telegram channel can run; any other tool is never offered to the AI here. */
+    /** Tools the Telegram channel can run besides the manager reports (supported_tools()); any other is never offered. */
     private const SUPPORTED_TOOLS = [
         'describe_table', 'search_tables', 'execute_sql', 'get_site_config', 'site_overview', 'ws_search', 'ws_describe',
         'ws_execute', 'admin_search', 'admin_describe', 'admin_execute', 'create_agent', 'list_agents',
@@ -87,6 +87,15 @@ class webhook_handler {
 
     /** Prefix of the callback data of the cancel button of a held action. */
     private const CALLBACK_CANCEL = 'cancel:';
+
+    /**
+     * Tools the Telegram channel can run: SUPPORTED_TOOLS and every manager report.
+     *
+     * @return string[]
+     */
+    public static function supported_tools(): array {
+        return array_merge(self::SUPPORTED_TOOLS, \local_jedomi\agent\tool\manager_report_tool::names());
+    }
 
     /**
      * Pseudonym of a chat for the technical log, which never keeps the Telegram chat id.
@@ -2268,6 +2277,11 @@ class webhook_handler {
         // caller-supplied $role string for authorization decisions.
         $role = self::derive_authoritative_role($userid, $courseid);
 
+        if (in_array($name, \local_jedomi\agent\tool\manager_report_tool::names(), true)) {
+            // Admin and manager only, with the role derived above; read for the linked user, course by course.
+            return \local_jedomi\agent\tool\manager_report_tool::run($name, $args, $role, (int) $userid);
+        }
+
         switch ($name) {
             case 'describe_table':
                 // Only the roles that can query the database see table structures; sensitive tables are never described.
@@ -2941,7 +2955,7 @@ class webhook_handler {
         // Only the tools of the role that Telegram can really run are offered.
         $tools = array_values(array_filter(
             \local_jedomi_get_tool_definitions($role, $userid, 'telegram'),
-            static fn(array $tool): bool => in_array($tool['function']['name'] ?? '', self::SUPPORTED_TOOLS, true)
+            static fn(array $tool): bool => in_array($tool['function']['name'] ?? '', self::supported_tools(), true)
         ));
 
         $payload = [
