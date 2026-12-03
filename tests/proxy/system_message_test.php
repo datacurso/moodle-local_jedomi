@@ -258,6 +258,27 @@ final class system_message_test extends \advanced_testcase {
     }
 
     /**
+     * The chat and the agents answer questions about the current user with the own data tools and never guess the id,
+     * username or email of the current user in SQL or web service calls.
+     *
+     * @return void
+     */
+    public function test_instructions_never_guess_the_current_user(): void {
+        $this->resetAfterTest();
+
+        $rule = system_message::current_user_rule();
+        $this->assertStringContainsString('my_courses', $rule);
+        $this->assertStringContainsString('Never assume or guess the id, username or email of the current user', $rule);
+        $this->assertStringContainsString('say so instead of guessing', $rule);
+        foreach (['chat', 'agent'] as $channel) {
+            foreach (['admin', 'manager', 'teacher', 'student'] as $role) {
+                $content = system_message::build($role, [], ['channel' => $channel])['content'];
+                $this->assertStringContainsString('- ' . $rule . "\n", $content, "{$channel} {$role}");
+            }
+        }
+    }
+
+    /**
      * JEDOMI-SEC-002: the title of the page and any other free text the browser sends never reach the system message;
      * the address keeps only a plain path.
      *

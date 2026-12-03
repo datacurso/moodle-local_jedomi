@@ -698,8 +698,11 @@ final class lib_test extends \advanced_testcase {
         $manager = array_merge($teacher, ['admin_describe', 'admin_execute', 'admin_search', 'create_agent', 'delete_agent',
             'list_agents', 'site_overview', 'inactive_users', 'courses_without_teacher', 'students_at_risk']);
         $admin = array_merge($manager, ['get_site_config']);
-        // Teachers also read their own courses (with their role in each one), not their own grades or assignments.
+        // Teachers, managers and administrators also read their own courses (with their role in each one), not their
+        // own grades or assignments.
         $teacher[] = 'my_courses';
+        $manager[] = 'my_courses';
+        $admin[] = 'my_courses';
         // Students also read their own courses, visible grades and assignments; never other users' data.
         $student = array_merge($common, ['my_assignments', 'my_courses', 'my_grades']);
         return [

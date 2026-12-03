@@ -339,8 +339,10 @@ results.
 ## Own data tools
 
 The own data tools (web chat, Telegram and scheduled agents) always read the user of the channel, never another user.
-Students get `my_courses`, `my_grades` and `my_assignments`; teachers get `my_courses`, whose courses give the roles
-of the user in each one and `is_teacher`.
+Students get `my_courses`, `my_grades` and `my_assignments`; teachers, managers and administrators get `my_courses`,
+whose courses give the roles of the user in each one and `is_teacher`. The instructions of every channel tell the AI to
+use these tools for questions about the current user and never to guess the id, username or email of the current user
+in SQL or web service calls.
 
 ## Course exclusion
 

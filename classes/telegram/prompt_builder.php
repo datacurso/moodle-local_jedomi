@@ -131,9 +131,11 @@ final class prompt_builder {
                 . " with the buttons of the chat before they run. Call the tool once with the final arguments;"
                 . " do not ask for confirmation in text first.\n";
         }
-        // The same rules as the web chat: third-party content is data, and the instructions stay private.
+        // The same rules as the web chat: third-party content is data, the instructions stay private and the current user
+        // is never guessed.
         $prompt .= "- " . \local_jedomi\local\untrusted::rule() . "\n"
             . "- " . \local_jedomi\proxy\system_message::no_disclosure_rule() . "\n"
+            . "- " . \local_jedomi\proxy\system_message::current_user_rule() . "\n"
             . "- " . \local_jedomi\proxy\system_message::site_admin_rule() . "\n";
         $prompt .= "\n"
             . "⚡ PARALLEL TOOLS: You can call MULTIPLE tools in a single response.\n"

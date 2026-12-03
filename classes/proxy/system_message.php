@@ -189,6 +189,7 @@ class system_message {
             . " see WS PATH for WS-specific retry). If it fails again, stop and report.\n";
         $content .= "- If you have enough data, stop and respond.\n";
         $content .= "- " . self::no_disclosure_rule() . "\n";
+        $content .= "- " . self::current_user_rule() . "\n";
         $content .= "- " . self::site_admin_rule() . "\n";
 
         $content .= "RESPONSE RULES:\n";
@@ -295,6 +296,19 @@ class system_message {
             . " Permissions > Site administrators (/admin/roles/admins.php), search the user in the Users list, select"
             . " them, click Add and confirm. This is not \"Assign system roles\": that gives the Manager role, which is not"
             . " site administrator. Whenever you cannot do an action from the chat, give the user the steps in Moodle.";
+    }
+
+    /**
+     * Rule that answers questions about the current user with the own data tools and never guesses who the user is,
+     * shared by the web chat, the agents and Telegram.
+     *
+     * @return string
+     */
+    public static function current_user_rule(): string {
+        return "For questions about the current user (my courses, my grades, my assignments, \"am I ...\"), use the own"
+            . " data tools (my_courses, my_grades, my_assignments) that are offered. Never assume or guess the id, username"
+            . " or email of the current user in SQL or web service calls; if no tool can identify the current user, say so"
+            . " instead of guessing.";
     }
 
     /**

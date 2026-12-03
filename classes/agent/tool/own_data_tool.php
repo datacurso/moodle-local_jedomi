@@ -31,8 +31,9 @@ abstract class own_data_tool implements agent_tool {
 
     /** @var array<string, string[]> Roles each own data tool is offered to, in the order the tools are offered. */
     private const OFFERED_ROLES = [
-        // Teachers get their own courses (with their role in each one) too, not their own grades or assignments.
-        'my_courses' => ['student', 'teacher'],
+        // Teachers, managers and administrators get their own courses (with their role in each one) too, not their own
+        // grades or assignments.
+        'my_courses' => ['student', 'teacher', 'manager', 'admin'],
         'my_grades' => ['student'],
         'my_assignments' => ['student'],
     ];

@@ -21,8 +21,10 @@
 ### Fixed
 
 - Missing names of the `conversation`, `telegram_link_codes` and `schema_cache` cache definitions
-- Teachers can answer the "My courses" quick action: `my_courses` is offered to teachers in the chat, Telegram and the
-  agents (not `my_grades` nor `my_assignments`), and each course gives the roles of the user in it and `is_teacher`
+- Teachers, managers and administrators can ask for their own courses: `my_courses` is offered to them in the chat,
+  Telegram and the agents (not `my_grades` nor `my_assignments`), and each course gives the roles of the user in it and
+  `is_teacher`. The instructions of every channel tell the AI to use the own data tools for questions about the current
+  user and never to guess the id, username or email of the current user in SQL or web service calls
 
 ### Changed
 

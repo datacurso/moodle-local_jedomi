@@ -241,7 +241,8 @@ final class own_data_tools_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-UNIT-094: My courses is offered to students and teachers; the own grades and assignments only to students.
+     * MDL-UNIT-094: My courses is offered to students, teachers, managers and administrators; the own grades and
+     * assignments only to students.
      *
      * @return void
      */
@@ -254,11 +255,66 @@ final class own_data_tools_test extends \advanced_testcase {
 
         $this->assertSame(['my_courses', 'my_grades', 'my_assignments'], $names('student'));
         $this->assertSame(['my_courses'], $names('teacher'));
-        $this->assertSame([], $names('manager'));
-        $this->assertSame([], $names('admin'));
+        $this->assertSame(['my_courses'], $names('manager'));
+        $this->assertSame(['my_courses'], $names('admin'));
         $this->assertSame([], $names('guest'));
         $this->assertTrue(own_data_tool::is_offered('teacher'));
-        $this->assertFalse(own_data_tool::is_offered('manager'));
+        $this->assertTrue(own_data_tool::is_offered('manager', 'my_courses'));
+        $this->assertFalse(own_data_tool::is_offered('manager', 'my_grades'));
+        $this->assertFalse(own_data_tool::is_offered('admin', 'my_assignments'));
+        $this->assertFalse(own_data_tool::is_offered('guest'));
+    }
+
+    /**
+     * MDL-INT-104: a site manager who teaches a course gets from My courses only their own course with their role,
+     * never the courses of another user, in the web chat and in the agents; my_grades and my_assignments are neither
+     * offered to the manager nor run, and a user id argument is refused.
+     *
+     * @return void
+     */
+    public function test_my_courses_of_a_manager_give_only_their_own_courses(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $taught = $generator->create_course(['fullname' => 'Manager Taught Marker']);
+        $foreign = $generator->create_course(['fullname' => 'Other Teacher Marker']);
+        $manager = $generator->create_user();
+        $other = $generator->create_user();
+        role_assign((int) $this->role_id('manager'), (int) $manager->id, \context_system::instance()->id);
+        $generator->enrol_user($manager->id, $taught->id, 'editingteacher');
+        $generator->enrol_user($other->id, $foreign->id, 'editingteacher');
+        $this->setUser($manager);
+        $this->assertSame('manager', \local_jedomi_get_user_role_for_user((int) $manager->id));
+
+        $web = \local_jedomi\proxy\handler::run_tool('my_courses', [], 'manager');
+        $executor = new \local_jedomi\agent\tool_executor(0, (int) $manager->id);
+        $agent = $executor->execute('my_courses', '{}');
+        $forged = $executor->execute('my_courses', json_encode(['userid' => (int) $other->id]));
+
+        foreach (['web' => $web, 'agent' => $agent] as $channel => $result) {
+            $courses = json_decode($result, true);
+            $this->assertSame(['Manager Taught Marker'], array_column($courses, 'fullname'), $channel);
+            $this->assertSame(['editingteacher'], array_column($courses[0]['roles'], 'shortname'), $channel);
+            $this->assertTrue($courses[0]['is_teacher'], $channel);
+            $this->assertStringNotContainsString('Other Teacher Marker', $result, $channel);
+        }
+        $this->assertArrayHasKey('error', json_decode($forged, true));
+        $this->assertStringNotContainsString('Other Teacher Marker', $forged);
+        $this->assertTrue($executor->is_offered('my_courses'));
+        foreach (['my_grades', 'my_assignments'] as $tool) {
+            $this->assertFalse($executor->is_offered($tool), $tool);
+            $this->assertArrayHasKey('error', json_decode($executor->execute($tool, '{}'), true), $tool);
+        }
+    }
+
+    /**
+     * Id of a role by short name.
+     *
+     * @param string $shortname Role short name.
+     * @return int
+     */
+    private function role_id(string $shortname): int {
+        global $DB;
+        return (int) $DB->get_field('role', 'id', ['shortname' => $shortname], MUST_EXIST);
     }
 
     /**
