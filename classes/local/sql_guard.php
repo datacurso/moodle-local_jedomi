@@ -32,7 +32,8 @@ namespace local_jedomi\local;
  *    escape strings, backslashes and nested comments on PostgreSQL).
  * 3. For every user: tables and columns that hold credentials, keys, tokens, site configuration or sessions are
  *    rejected (sql_sensitive_rejected); columns are recognised by name in any table (see is_sensitive_column()).
- * 4. For a user who does not manage every course (a teacher), an allowlist instead of a denylist. The query must be a
+ * 4. For every user who is not a site administrator (teachers, managers and site-level course editors included), an
+ *    allowlist instead of a denylist. The query must be a
  *    single SELECT whose every token fits the small grammar of sql_select_parser (sql_construct_rejected), HAVING
  *    included: no CASE,
  *    OR, NOT, subqueries, UNION, comments, quoted identifiers, variables or functions other than COUNT, SUM, AVG, MIN,
@@ -53,7 +54,9 @@ namespace local_jedomi\local;
  *    their read capabilities (sql_activity_rejected), user rows of assignments whose blind marking hides the identities
  *    (sql_blind_marking_rejected) and hidden categories (sql_category_rejected) are refused.
  *
- * Site administrators and users who manage every course keep reading every table except the sensitive ones.
+ * Only site administrators keep reading every table except the sensitive ones. A permission held at the site level,
+ * such as moodle/course:update or the manager role, never lifts the allowlist: such users read the courses they
+ * manage through the same allowlist, column limits and course checks as a teacher.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -122,7 +125,7 @@ class sql_guard {
     ];
 
     /**
-     * @var string[] Tables without course data that a user who does not manage every course may read, because they hold
+     * @var string[] Tables without course data that a user who is not a site administrator may read, because they hold
      *      no personal data: role (role names and archetypes, shown to every teacher in the participants page), modules
      *      (the installed activity types) and course_categories (the category tree shown in the course listing). Tables
      *      with a course column (such as scale or grade_letters) are course data and follow the course check instead.
@@ -138,7 +141,7 @@ class sql_guard {
     private const ACTIVITY_TABLES = ['course_modules', 'course_modules_completion', 'event'];
 
     /**
-     * @var array<string, string[]> Capabilities a user who does not manage every course needs in the course to read the
+     * @var array<string, string[]> Capabilities a user who is not a site administrator needs in the course to read the
      *      course tables starting with each prefix (JEDOMI-SEC-017): the grade book and the logs.
      */
     private const TABLE_CAPABILITIES = [
@@ -153,7 +156,7 @@ class sql_guard {
     private const MODULE_VIEW_CAPABILITIES = ['forum' => 'mod/forum:viewdiscussion', 'wiki' => 'mod/wiki:viewpage'];
 
     /**
-     * @var string[] Course tables a user who does not manage every course may read, besides course, context and
+     * @var string[] Course tables a user who is not a site administrator may read, besides course, context and
      *      CHILD_TABLES (JEDOMI-SEC-017): the course structure, enrolments, groups, grade book, logs and the tables of the
      *      standard activities. Any other table with a course or context column (such as post with the private notes of
      *      other teachers, search_simpledb_index with the text of hidden content, feedback answers or the tables of other
@@ -186,7 +189,7 @@ class sql_guard {
         'quiz' => ['mod/quiz:viewreports', 'quiz_attempts', 'quiz_grades'],
     ];
 
-    /** @var string[] Columns of the user table that a user who does not manage every course may read: the identity. */
+    /** @var string[] Columns of the user table that a user who is not a site administrator may read: the identity. */
     private const USER_COLUMNS = ['id', 'firstname', 'lastname', 'middlename', 'alternatename', 'firstnamephonetic',
         'lastnamephonetic'];
 
@@ -207,8 +210,8 @@ class sql_guard {
         'current_schema', 'current_schemas', 'current_setting', 'inet_server_addr', 'inet_server_port', 'pg_backend_pid'];
 
     /**
-     * @var string[] Patterns of the row locking clauses rejected for every user, site administrators and users who manage
-     *      every course included (SEC-JD-037): FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE, FOR KEY SHARE, LOCK IN SHARE
+     * @var string[] Patterns of the row locking clauses rejected for every user, site administrators included
+     *      (SEC-JD-037): FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE, FOR KEY SHARE, LOCK IN SHARE
      *      MODE, and the NOWAIT and SKIP LOCKED options. A read-only query never needs to lock rows, and a lock held
      *      until the timeout blocks the writes of the whole site.
      */
@@ -229,7 +232,7 @@ class sql_guard {
     /**
      * Check a query and return why it is rejected, or null when it can run.
      *
-     * For a user who does not manage every course, the query must fit the grammar of sql_select_parser, and every table
+     * For a user who is not a site administrator, the query must fit the grammar of sql_select_parser, and every table
      * it reads must be course data limited to courses the user manages (with plain conditions ANDed in the WHERE clause
      * or in the join of the table), a table of ALLOWED_TABLES, or the user table read through USER_COLUMNS and tied to
      * such a limited course table.
@@ -272,7 +275,7 @@ class sql_guard {
                 return 'sql_sensitive_rejected';
             }
         }
-        if ($userid > 0 && !self::manages_every_course($userid)) {
+        if ($userid > 0 && !is_siteadmin($userid)) {
             return self::course_rejection($sql, $userid, $params);
         }
         return null;
@@ -477,7 +480,7 @@ class sql_guard {
     }
 
     /**
-     * Reason to reject a query of a user who does not manage every course, or null when it fits the grammar and reads
+     * Reason to reject a query of a user who is not a site administrator, or null when it fits the grammar and reads
      * only course data limited to the managed courses, allowed tables and identity columns of the users of those courses.
      *
      * @param string $sql Query.
@@ -586,7 +589,7 @@ class sql_guard {
     }
 
     /**
-     * Tell whether a user who does not manage every course may read a table at all: course data, the user table or one
+     * Tell whether a user who is not a site administrator may read a table at all: course data, the user table or one
      * of ALLOWED_TABLES.
      *
      * @param string $table Table name without prefix.
@@ -759,7 +762,7 @@ class sql_guard {
     }
 
     /**
-     * Reason to reject a query of a user who does not manage every course that reads activity data the user cannot see
+     * Reason to reject a query of a user who is not a site administrator that reads activity data the user cannot see
      * in Moodle (JEDOMI-SEC-017), or null.
      *
      * In every course the query reads, a table of an activity type is refused when an activity of that type is hidden
@@ -890,7 +893,7 @@ class sql_guard {
     }
 
     /**
-     * Reason to reject a query of a user who does not manage every course that could read hidden categories
+     * Reason to reject a query of a user who is not a site administrator that could read hidden categories
      * (JEDOMI-SEC-017), or null: the categories are read only when the user may see every hidden category, or when the
      * query limits them to the visible ones (visible = 1).
      *
@@ -1032,7 +1035,7 @@ class sql_guard {
     }
 
     /**
-     * Reason to reject a query of a user who does not manage every course that reads the user table, or null when it
+     * Reason to reject a query of a user who is not a site administrator that reads the user table, or null when it
      * reads only identity columns of users tied to a course table limited to the managed courses.
      *
      * @param array $query Parsed query.
@@ -1208,16 +1211,6 @@ class sql_guard {
     private static function prefix(): string {
         global $DB;
         return strtolower($DB->get_prefix());
-    }
-
-    /**
-     * Tell whether a user manages every course of the site (site administrator or site-level course editor).
-     *
-     * @param int $userid User id.
-     * @return bool
-     */
-    private static function manages_every_course(int $userid): bool {
-        return is_siteadmin($userid) || has_capability('moodle/course:update', \context_system::instance(), $userid);
     }
 
     /**

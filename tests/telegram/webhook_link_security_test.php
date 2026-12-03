@@ -340,25 +340,23 @@ final class webhook_link_security_test extends \advanced_testcase {
         $this->assertTrue((bool) $DB->get_field('user', 'deleted', ['id' => $victim->id]), 'Runs once confirmed');
         $this->assertSame(0, $DB->count_records('local_jedomi_telegram_pending_actions'));
 
-        // A high write: the card has the confirm button, and the button confirms within the window.
-        $course = $this->getDataGenerator()->create_course();
-        $student = $this->getDataGenerator()->create_user();
-        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'manager']);
+        // A high write (creating a course category: a write that is neither critical nor destructive): the card has the
+        // confirm button, and the button confirms within the window. Role assignments are critical (CRITICAL_FUNCTIONS).
         $this->telegram->sent = [];
-        $this->ai_uses('ws_execute', ['wsname' => 'core_role_assign_roles', 'params' => ['assignments' => [
-            ['roleid' => $roleid, 'userid' => (int) $student->id, 'contextid' => \context_course::instance($course->id)->id]]]]);
-        $this->say('784000015', 'Make them manager of the course');
+        $this->ai_uses('ws_execute', ['wsname' => 'core_course_create_categories', 'params' => ['categories' => [
+            ['name' => 'PIN window category', 'parent' => 0]]]]);
+        $this->say('784000015', 'Create the category PIN window category');
         $buttons = array_merge(...array_map(
             static fn(array $m): array => array_column($m['replymarkup']['inline_keyboard'][0] ?? [], 'callback_data'),
             $this->telegram->sent
         ));
         $confirm = array_values(array_filter($buttons, static fn(string $d): bool => str_starts_with($d, 'confirm:')));
         $this->assertCount(1, $confirm, 'The card has the confirm button');
-        $this->assertFalse($DB->record_exists('role_assignments', ['userid' => $student->id, 'roleid' => $roleid]));
+        $this->assertFalse($DB->record_exists('course_categories', ['name' => 'PIN window category']));
 
         webhook_handler::handle(['callback_query' => ['id' => 'cb-016', 'data' => $confirm[0],
             'message' => ['message_id' => self::MESSAGEID, 'chat' => ['id' => '784000015', 'type' => 'private']]]]);
-        $this->assertTrue($DB->record_exists('role_assignments', ['userid' => $student->id, 'roleid' => $roleid]));
+        $this->assertTrue($DB->record_exists('course_categories', ['name' => 'PIN window category']));
     }
 
     /**

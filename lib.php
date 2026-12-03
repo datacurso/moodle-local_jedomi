@@ -959,6 +959,12 @@ function local_jedomi_get_tool_definitions(string $role, ?int $userid = null, st
         $tools[] = \local_jedomi\agent\tool\site_overview_tool::definition();
     }
 
+    // Manager reports — admin, manager. Inactive users, courses without a teacher and students at risk, read with Moodle
+    // APIs course by course, only in the courses where the user holds the capability of the report.
+    if (\local_jedomi\agent\tool\manager_report_tool::is_offered($role)) {
+        $tools = array_merge($tools, \local_jedomi\agent\tool\manager_report_tool::definitions());
+    }
+
     // Ws_search — every role. Semantic keyword search returning full function docs.
     $tools[] = [
         'type' => 'function',
@@ -1163,10 +1169,9 @@ function local_jedomi_get_tool_definitions(string $role, ?int $userid = null, st
         ];
     }
 
-    // Own data (courses, visible grades, assignments and deadlines) — students; the user is never an argument.
-    if (\local_jedomi\agent\tool\own_data_tool::is_offered($role)) {
-        $tools = array_merge($tools, \local_jedomi\agent\tool\own_data_tool::definitions());
-    }
+    // Own data, never of another user (the user is never an argument): students get their courses, visible grades,
+    // assignments and deadlines; teachers, managers and administrators get their courses with their role in each one.
+    $tools = array_merge($tools, \local_jedomi\agent\tool\own_data_tool::definitions($role));
 
     // Document reader — teacher / editingteacher and above, while file and image processing is on.
     if (\local_jedomi\agent\tool\document_read_tool::is_offered($role)) {

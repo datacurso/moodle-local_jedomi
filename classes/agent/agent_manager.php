@@ -1207,7 +1207,8 @@ class agent_manager {
             'admin_search',
             'admin_describe',
         ];
-        if (in_array($toolname, $readonly, true)) {
+        // The manager reports only read.
+        if (in_array($toolname, $readonly, true) || in_array($toolname, tool\manager_report_tool::names(), true)) {
             return true;
         }
 
