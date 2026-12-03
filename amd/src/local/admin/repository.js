@@ -84,6 +84,17 @@ export const setTelegramEnabled = (enabled) => fetchMany([{
 }])[0];
 
 /**
+ * Turn the WhatsApp channel on or off; it is turned on only when every Cloud API credential is saved.
+ *
+ * @param {boolean} enabled New state.
+ * @returns {Promise<{enabled: boolean, configured: boolean}>}
+ */
+export const setWhatsappEnabled = (enabled) => fetchMany([{
+    methodname: 'local_jedomi_set_whatsapp_enabled',
+    args: {enabled},
+}])[0];
+
+/**
  * Live status of the Telegram webhook (getWebhookInfo).
  *
  * @returns {Promise<Object>}

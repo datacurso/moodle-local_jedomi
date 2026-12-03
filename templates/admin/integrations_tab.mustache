@@ -17,8 +17,10 @@
 {{!
     @template local_jedomi/admin/integrations_tab
 
-    Integrations tab of the Jedomi settings: the Telegram bot card (local_jedomi/admin/card) with its switch in the
-    header, and the webhook status, settings form and setup guide in its body.
+    Integrations tab of the Jedomi settings: two collapsible cards (local_jedomi/admin/accordion_card), collapsed unless
+    just saved or sent with errors. The Telegram bot card has its switch in the header, and the webhook status,
+    settings form and setup guide in its body; the WhatsApp card has the same switch in its header, and its state, the
+    webhook URL to copy into Meta, its settings form, its usage and its setup guide in its body.
 
     Classes required for JS:
     * none
@@ -31,8 +33,15 @@
     * data-action="local_jedomi/admin/integrations/check-webhook" and data-region="local_jedomi/admin/integrations/webhook-live"
     * data-action="local_jedomi/admin/integrations/drop-pending" and data-region="local_jedomi/admin/integrations/drop-pending-result"
     * data-region="local_jedomi/admin/integrations/button-label" and "button-busy" inside the action buttons
+    * data-region="local_jedomi/admin/integrations/whatsapp" on the WhatsApp card
+    * data-action="local_jedomi/admin/integrations/toggle-whatsapp" on the WhatsApp switch, saved at once
+    * data-region="local_jedomi/admin/integrations/whatsapp-enabled" and "whatsapp-disabled" on the WhatsApp state lines
+    * data-region="local_jedomi/admin/integrations/status" and "collapse" from local_jedomi/admin/accordion_card
 
     Context variables required for this template:
+    * collapseid string - Id of the collapsible body of the Telegram card
+    * expanded bool - Whether the Telegram card is expanded
+    * statuson bool - Whether Telegram is on, for the badge of the header
     * enabled bool - Whether the Telegram integration is enabled
     * tokenset bool - Whether a bot token is stored
     * tokenunreadable bool - Whether the stored bot token cannot be decrypted
@@ -54,9 +63,17 @@
     * adminsteps array - Admin setup steps: number string, titlekey string, title string, desc string (trusted HTML from
       the language pack), showwebhookstate bool
     * usersteps array - User setup steps: number string, titlekey string, title string, desc string (trusted HTML)
+    * haswhatsapp bool - Whether to show the WhatsApp card
+    * whatsapp object - WhatsApp card: collapseid string, expanded bool, statuson bool, webhookurl string,
+      notconfigured bool, disabled bool, enabled bool, form string
+      (HTML of the WhatsApp settings form, rendered by moodleform), adminsteps array (institution setup steps: number
+      string, title string, desc string, trusted HTML from the language pack), usersteps array (steps each student
+      follows once: number string, title string, desc string, trusted HTML from the language pack), hasusage bool,
+      usage array (messages of each month: month string, inbound int, outservice int, outtemplate int, media int)
 
     Example context (json):
     {
+        "collapseid": "local_jedomi-integrations-telegram", "expanded": false, "statuson": true,
         "enabled": true, "tokenset": true, "verified": true, "botusername": "jedomibot", "botfirstname": "Jedomi",
         "showbadge": true, "webhookurl": "https://example.com/local/jedomi/telegram_webhook.php",
         "haslasterror": false, "lasterror": "", "lasterrortime": 1700000000, "haslasterrortime": true,
@@ -65,11 +82,18 @@
         "form": "<form></form>",
         "adminsteps": [{"number": "1", "titlekey": "telegram_step1_title", "title": "Create the bot", "desc": "Open @BotFather.",
             "showwebhookstate": false}],
-        "usersteps": [{"number": "U1", "titlekey": "telegram_stepU1_title", "title": "Link your account", "desc": "Open your profile."}]
+        "usersteps": [{"number": "U1", "titlekey": "telegram_stepU1_title", "title": "Link your account", "desc": "Open your profile."}],
+        "haswhatsapp": true,
+        "whatsapp": {"collapseid": "local_jedomi-integrations-whatsapp", "expanded": true, "statuson": true,
+            "webhookurl": "https://example.com/local/jedomi/whatsapp_webhook.php", "notconfigured": false,
+            "disabled": false, "enabled": true, "form": "<form></form>", "hasusage": true,
+            "usage": [{"month": "January 2027", "inbound": 61, "outservice": 52, "outtemplate": 43, "media": 34}],
+            "adminsteps": [{"number": "1", "title": "Create the Meta app", "desc": "Open developers.facebook.com."}],
+            "usersteps": [{"number": "U1", "title": "Open Jedomi on WhatsApp", "desc": "Open your profile."}]}
     }
 }}
 <div class="local_jedomi-admin local_jedomi-admin-integrations_tab">
-    {{< local_jedomi/admin/card }}
+    {{< local_jedomi/admin/accordion_card }}
         {{$cardattributes}} data-region="local_jedomi/admin/integrations/telegram"{{/cardattributes}}
         {{$icon}}{{#pix}} t/sendmessage, core {{/pix}}{{/icon}}
         {{$color}}sky{{/color}}
@@ -218,7 +242,7 @@
                 {{/usersteps}}
             </details>
         {{/body}}
-    {{/ local_jedomi/admin/card }}
+    {{/ local_jedomi/admin/accordion_card }}
 
     {{#needsregistration}}
     <div class="alert alert-warning d-flex align-items-start mt-3" role="alert">
@@ -244,6 +268,125 @@
         </div>
     </div>
     {{/showerroralert}}
+
+    {{#haswhatsapp}}
+    {{#whatsapp}}
+    {{< local_jedomi/admin/accordion_card }}
+        {{$cardattributes}} data-region="local_jedomi/admin/integrations/whatsapp"{{/cardattributes}}
+        {{$icon}}{{#pix}} t/message, core {{/pix}}{{/icon}}
+        {{$color}}green{{/color}}
+        {{$title}}{{#str}} whatsapp_heading, local_jedomi {{/str}}{{/title}}
+        {{$subtitle}}{{#str}} whatsapp_heading_help, local_jedomi {{/str}}{{/subtitle}}
+        {{$actions}}
+            {{< core/toggle }}
+                {{$id}}{{uniqid}}-whatsapp-enabled{{/id}}
+                {{$extraclasses}}mb-0{{/extraclasses}}
+                {{$attributes}}data-action="local_jedomi/admin/integrations/toggle-whatsapp"{{#enabled}} checked{{/enabled}}{{/attributes}}
+                {{$label}}{{#str}} whatsapp_enabled, local_jedomi {{/str}}{{/label}}
+                {{$labelclasses}}sr-only visually-hidden{{/labelclasses}}
+            {{/ core/toggle }}
+        {{/actions}}
+        {{$bodyclasses}} p-0{{/bodyclasses}}
+        {{$body}}
+            <div class="local_jedomi-admin-int-section">
+                {{#notconfigured}}
+                <div class="local_jedomi-admin-status local_jedomi-admin-status-warn mb-3">
+                    {{#pix}} i/warning, core {{/pix}}{{#str}} whatsapp_status_not_configured, local_jedomi {{/str}}
+                </div>
+                {{/notconfigured}}
+                {{^notconfigured}}
+                <div class="local_jedomi-admin-status local_jedomi-admin-status-warn mb-3{{^disabled}} d-none{{/disabled}}" data-region="local_jedomi/admin/integrations/whatsapp-disabled">
+                    {{#pix}} i/excluded, core {{/pix}}{{#str}} whatsapp_status_disabled, local_jedomi {{/str}}
+                </div>
+                <div class="local_jedomi-admin-status local_jedomi-admin-status-ok mb-3{{^enabled}} d-none{{/enabled}}" data-region="local_jedomi/admin/integrations/whatsapp-enabled">
+                    {{#pix}} i/checkedcircle, core {{/pix}}{{#str}} whatsapp_status_enabled, local_jedomi {{/str}}
+                </div>
+                {{/notconfigured}}
+
+                <label class="font-weight-bold fw-bold" for="{{uniqid}}-whatsapp-webhook-url">{{#str}} whatsapp_webhook_url, local_jedomi {{/str}}</label>
+                <div class="input-group local_jedomi-admin-webhook-url">
+                    <input type="text" id="{{uniqid}}-whatsapp-webhook-url" class="form-control" readonly value="{{webhookurl}}">
+                    <div class="input-group-append">
+                        <button type="button" class="btn btn-outline-secondary" data-action="copytoclipboard"
+                                data-clipboard-target="#{{uniqid}}-whatsapp-webhook-url"
+                                title="{{#str}} copytoclipboard, local_jedomi {{/str}}">
+                            {{#pix}} t/copy, core {{/pix}}
+                            <span class="sr-only visually-hidden">{{#str}} copytoclipboard, local_jedomi {{/str}}</span>
+                        </button>
+                    </div>
+                </div>
+                <p class="form-text text-muted small">{{#str}} whatsapp_webhook_url_help, local_jedomi {{/str}}</p>
+            </div>
+
+            <div class="local_jedomi-admin-int-section">
+                {{{form}}}
+            </div>
+
+            <div class="local_jedomi-admin-int-section" data-region="local_jedomi/admin/integrations/whatsapp-usage">
+                <p class="font-weight-bold fw-bold mb-1">{{#str}} whatsapp_usage_heading, local_jedomi {{/str}}</p>
+                <p class="form-text text-muted small">{{#str}} whatsapp_usage_help, local_jedomi {{/str}}</p>
+                {{#hasusage}}
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped generaltable">
+                        <thead>
+                            <tr>
+                                <th scope="col">{{#str}} whatsapp_usage_month, local_jedomi {{/str}}</th>
+                                <th scope="col" class="text-end text-right">{{#str}} whatsapp_usage_inbound, local_jedomi {{/str}}</th>
+                                <th scope="col" class="text-end text-right">{{#str}} whatsapp_usage_outservice, local_jedomi {{/str}}</th>
+                                <th scope="col" class="text-end text-right">{{#str}} whatsapp_usage_outtemplate, local_jedomi {{/str}}</th>
+                                <th scope="col" class="text-end text-right">{{#str}} whatsapp_usage_media, local_jedomi {{/str}}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {{#usage}}
+                            <tr>
+                                <td>{{month}}</td>
+                                <td class="text-end text-right">{{inbound}}</td>
+                                <td class="text-end text-right">{{outservice}}</td>
+                                <td class="text-end text-right">{{outtemplate}}</td>
+                                <td class="text-end text-right">{{media}}</td>
+                            </tr>
+                            {{/usage}}
+                        </tbody>
+                    </table>
+                </div>
+                {{/hasusage}}
+                {{^hasusage}}
+                <p class="small mb-0">{{#str}} whatsapp_usage_none, local_jedomi {{/str}}</p>
+                {{/hasusage}}
+            </div>
+
+            <details class="local_jedomi-admin-int-section local_jedomi-admin-guide">
+                <summary class="font-weight-bold fw-bold">
+                    {{#pix}} e/numbered_list, core {{/pix}}{{#str}} whatsapp_setup_guide, local_jedomi {{/str}}
+                </summary>
+                <p class="small mt-3">{{#str}} whatsapp_setup_guide_intro, local_jedomi {{/str}}</p>
+                <p class="local_jedomi-admin-guide-title">{{#str}} whatsapp_step_admin_title, local_jedomi {{/str}}</p>
+                {{#adminsteps}}
+                <div class="d-flex align-items-start mb-3">
+                    <span class="local_jedomi-admin-step-number">{{number}}</span>
+                    <div>
+                        <strong class="d-block">{{title}}</strong>
+                        <p class="small mb-0">{{{desc}}}</p>
+                    </div>
+                </div>
+                {{/adminsteps}}
+                <hr>
+                <p class="local_jedomi-admin-guide-title">{{#str}} whatsapp_step_user_title, local_jedomi {{/str}}</p>
+                {{#usersteps}}
+                <div class="d-flex align-items-start mb-2">
+                    <span class="local_jedomi-admin-step-number local_jedomi-admin-step-number-user">{{number}}</span>
+                    <div>
+                        <strong class="d-block small">{{title}}</strong>
+                        <p class="small mb-0">{{{desc}}}</p>
+                    </div>
+                </div>
+                {{/usersteps}}
+            </details>
+        {{/body}}
+    {{/ local_jedomi/admin/accordion_card }}
+    {{/whatsapp}}
+    {{/haswhatsapp}}
 </div>
 {{#js}}
 require(['local_jedomi/admin/integrations'], function(Integrations) {

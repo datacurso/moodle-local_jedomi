@@ -60,7 +60,6 @@ final class card_sections_test extends \advanced_testcase {
     public static function forms_provider(): array {
         return [
             'General' => [general_settings_form::class, [], [
-                ['security_heading', 'security_heading_help', 'red'],
                 ['profiler_heading', 'profiler_heading_help', 'amber'],
                 ['sql_heading', 'sql_heading_help', 'blue'],
                 ['chat_limit_heading', 'chat_limit_heading_help', 'green'],
@@ -124,11 +123,11 @@ final class card_sections_test extends \advanced_testcase {
     public function test_general_form_with_cards_still_returns_its_data(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        general_settings_form::mock_submit(['spt_secret' => 's3cret', 'profiler_slow_ms' => 500, 'profiler_retention_days' => 7]);
+        general_settings_form::mock_submit(['profiler_slow_ms' => 500, 'profiler_retention_days' => 7]);
 
         $data = (new general_settings_form())->get_data();
 
-        $this->assertSame('s3cret', $data->spt_secret);
+        $this->assertObjectNotHasProperty('spt_secret', $data);
         $this->assertSame(500, (int) $data->profiler_slow_ms);
         $this->assertSame(7, (int) $data->profiler_retention_days);
     }

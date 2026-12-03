@@ -65,6 +65,28 @@ final class telegram_pin_service_test extends \advanced_testcase {
     }
 
     /**
+     * The roles that can need a PIN are administrators and managers, whatever the setting: the rule each channel builds
+     * on with its own setting.
+     *
+     * @return void
+     */
+    public function test_pin_roles_are_administrators_and_managers_whatever_the_setting(): void {
+        $this->resetAfterTest();
+        $manager = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->role_assign('manager', $manager->id, \context_system::instance()->id);
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+
+        $this->assertTrue(telegram_pin_service::has_pin_role((int) get_admin()->id));
+        $this->assertTrue(telegram_pin_service::has_pin_role((int) $manager->id));
+        $this->assertFalse(telegram_pin_service::has_pin_role((int) $teacher->id));
+        $this->assertFalse(telegram_pin_service::has_pin_role((int) $student->id));
+        $this->assertFalse(telegram_pin_service::has_pin_role(0));
+        $this->assertFalse(telegram_pin_service::is_enabled(), 'The roles do not depend on the setting');
+    }
+
+    /**
      * The PIN has 6 to 8 digits and is stored only as a password hash.
      *
      * @return void

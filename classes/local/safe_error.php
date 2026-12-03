@@ -61,6 +61,19 @@ final class safe_error {
     }
 
     /**
+     * Where an exception was raised, for the technical log: its file, relative to the Moodle root, and its line.
+     *
+     * @param \Throwable $e Exception.
+     * @return string Such as "local/jedomi/classes/messaging/tool_runner.php:120".
+     */
+    public static function where(\Throwable $e): string {
+        global $CFG;
+        $root = rtrim($CFG->dirroot, '/') . '/';
+        $file = $e->getFile();
+        return (str_starts_with($file, $root) ? substr($file, strlen($root)) : basename($file)) . ':' . $e->getLine();
+    }
+
+    /**
      * Message of an exception that can be shown to the user.
      *
      * A Moodle exception gives its language string (with its parameters, never its debug information); a database

@@ -14,7 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Integrations tab of the Jedomi settings: Telegram switch, webhook check, pending updates and secret regeneration.
+ * Integrations tab of the Jedomi settings: Telegram and WhatsApp switches, webhook check, pending updates and the
+ * confirmation of the destructive action buttons.
  *
  * @module     local_jedomi/admin/integrations
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -25,7 +26,7 @@ import 'core/copy_to_clipboard';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
-import {getString, getStrings} from 'core/str';
+import {getString} from 'core/str';
 import Selectors from 'local_jedomi/local/admin/selectors';
 import * as Repository from 'local_jedomi/local/admin/repository';
 
@@ -54,6 +55,34 @@ const setBusy = (button, busy) => {
     button.disabled = busy;
     button.querySelector(Selectors.integrations.buttonLabel)?.classList.toggle('d-none', busy);
     button.querySelector(Selectors.integrations.buttonBusy)?.classList.toggle('d-none', !busy);
+};
+
+/**
+ * Show the on/off state in the badge of the card header.
+ *
+ * @param {HTMLElement} card Integration card.
+ * @param {boolean} enabled Whether the integration is enabled.
+ */
+const setStatusBadge = async(card, enabled) => {
+    const badge = card.querySelector(Selectors.integrations.status);
+    if (!badge) {
+        return;
+    }
+    badge.textContent = await getString(enabled ? 'integration_status_on' : 'integration_status_off', 'local_jedomi');
+    badge.classList.toggle('badge-success', enabled);
+    badge.classList.toggle('badge-secondary', !enabled);
+};
+
+/**
+ * Expand a collapsed card, so the settings shown by turning the integration on are visible.
+ *
+ * @param {HTMLElement} card Integration card.
+ */
+const expandCard = (card) => {
+    const toggler = card.querySelector(Selectors.integrations.collapseToggler);
+    if (toggler && toggler.getAttribute('aria-expanded') !== 'true') {
+        toggler.click();
+    }
 };
 
 /**
@@ -89,6 +118,45 @@ const toggleTelegram = async(input) => {
         Notification.addNotification({message, type: 'error'});
     }
     setEnabledState(card, input.checked);
+    await setStatusBadge(card, input.checked);
+    if (input.checked) {
+        expandCard(card);
+    }
+    input.disabled = false;
+    pending.resolve();
+};
+
+/**
+ * Save the WhatsApp switch at once, as the Telegram one; the channel is turned on only with every Cloud API
+ * credential saved, otherwise the switch goes back off with a warning. The body stays visible, since the credentials
+ * are typed there.
+ *
+ * @param {HTMLInputElement} input Switch checkbox.
+ */
+const toggleWhatsapp = async(input) => {
+    const card = input.closest(Selectors.integrations.whatsappCard);
+    const enabled = input.checked;
+    const pending = new Pending('local_jedomi/admin/integrations:toggle-whatsapp');
+    input.disabled = true;
+    try {
+        const result = await Repository.setWhatsappEnabled(enabled);
+        input.checked = !!result.enabled;
+        if (enabled && !result.enabled) {
+            const message = await getString('whatsapp_enable_not_configured', 'local_jedomi');
+            Notification.addNotification({message, type: 'warning'});
+            expandCard(card);
+        }
+    } catch (error) {
+        input.checked = !enabled;
+        let message = await getString('whatsapp_enabled_save_failed', 'local_jedomi');
+        if (error && error.message) {
+            message += ' (' + escapeText(error.message) + ')';
+        }
+        Notification.addNotification({message, type: 'error'});
+    }
+    card.querySelector(Selectors.integrations.whatsappEnabled)?.classList.toggle('d-none', !input.checked);
+    card.querySelector(Selectors.integrations.whatsappDisabled)?.classList.toggle('d-none', input.checked);
+    await setStatusBadge(card, input.checked);
     input.disabled = false;
     pending.resolve();
 };
@@ -166,17 +234,16 @@ const dropPending = async(button) => {
 };
 
 /**
- * Ask for confirmation before the secret regeneration submits the form.
+ * Ask for confirmation before an action button submits the form: regenerate the secret, remove the bot token or delete
+ * the saved Cloud API data. The title and the question come in the data-confirm-title and data-confirm-question
+ * attributes of the button.
  *
- * @param {HTMLInputElement} button Regenerate submit button.
+ * @param {HTMLInputElement} button Action submit button.
  */
-const confirmRegenerate = async(button) => {
-    const [title, question] = await getStrings([
-        {key: 'regenerate', component: 'local_jedomi'},
-        {key: 'telegram_regenerate_confirm', component: 'local_jedomi'},
-    ]);
+const confirmAction = async(button) => {
+    const title = button.dataset.confirmTitle;
     try {
-        await Notification.saveCancelPromise(title, question, title);
+        await Notification.saveCancelPromise(title, button.dataset.confirmQuestion, title);
     } catch (error) {
         return;
     }
@@ -192,6 +259,11 @@ const registerEventListeners = () => {
         const toggle = e.target.closest(Selectors.integrations.toggle);
         if (toggle) {
             toggleTelegram(toggle);
+            return;
+        }
+        const whatsapp = e.target.closest(Selectors.integrations.whatsappToggle);
+        if (whatsapp) {
+            toggleWhatsapp(whatsapp);
         }
     });
 
@@ -206,10 +278,10 @@ const registerEventListeners = () => {
             dropPending(drop);
             return;
         }
-        const regenerate = e.target.closest(Selectors.integrations.regenerateSecret);
-        if (regenerate && !regenerate.dataset.confirmed) {
+        const confirm = e.target.closest(Selectors.integrations.confirmAction);
+        if (confirm && !confirm.dataset.confirmed) {
             e.preventDefault();
-            confirmRegenerate(regenerate);
+            confirmAction(confirm);
         }
     });
 };
