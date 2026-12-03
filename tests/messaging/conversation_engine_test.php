@@ -712,4 +712,58 @@ final class conversation_engine_test extends \advanced_testcase {
         $this->assertStringNotContainsString('ada@example.com', $log);
         $this->assertCount(2, $this->ai->calls);
     }
+
+    /**
+     * Every tool call is logged in the technical log with its name, how it ended and the function it targets when that
+     * is a valid identifier, never with its arguments, its result or the text of its error.
+     */
+    public function test_each_tool_call_is_logged_with_its_name_and_result_only(): void {
+        global $CFG;
+        $logfile = $CFG->dataroot . '/local/jedomi/jedomi.log';
+        @unlink($logfile);
+        $channel = new class extends neutral_channel {
+            #[\Override]
+            public function tool_runner(): tool_runner {
+                return new class (self::NAME, $this->label(), ['ws_describe']) extends tool_runner {
+                    #[\Override]
+                    public function execute(
+                        string $name,
+                        array $args,
+                        int $userid = 0,
+                        string $role = '',
+                        array $courseidsowned = [],
+                        ?\local_jedomi\local\anonymizer $anonymizer = null,
+                        int $courseid = 0
+                    ): string {
+                        if ($args['wsname'] === 'core_course_get_courses') {
+                            return json_encode(['name' => 'RESULT-MARKER-OK']);
+                        }
+                        return json_encode(['error' => 'ERROR-MARKER bob@example.com not found']);
+                    }
+                };
+            }
+        };
+        $userid = (int) $this->getDataGenerator()->create_user()->id;
+        $channel->links['nc310'] = $userid;
+        $this->seed_loop('nc310', $userid, [], $channel);
+        $this->ai->enqueue_tool_calls([
+            ['id' => 'call_1', 'type' => 'function', 'function' => ['name' => 'ws_describe',
+                'arguments' => json_encode(['wsname' => 'core_course_get_courses', 'extra' => 'ARG-MARKER-ONE'])]],
+            ['id' => 'call_2', 'type' => 'function', 'function' => ['name' => 'ws_describe',
+                'arguments' => json_encode(['wsname' => 'ARG-MARKER-TWO Name'])]],
+        ]);
+        $this->ai->enqueue_text('Done.');
+
+        $this->with_time_limit(fn() => (new conversation_engine($channel))->resume('nc310', 0));
+
+        $log = (string) @file_get_contents($logfile);
+        $this->assertMatchesRegularExpression(
+            '#\[GATELOOP\] tool chat=\S+ iter=1 name=ws_describe result=ok target=core_course_get_courses\R#',
+            $log
+        );
+        $this->assertMatchesRegularExpression('#\[GATELOOP\] tool chat=\S+ iter=1 name=ws_describe result=error\R#', $log);
+        foreach (['ARG-MARKER-ONE', 'ARG-MARKER-TWO', 'RESULT-MARKER-OK', 'ERROR-MARKER', 'bob@example.com'] as $marker) {
+            $this->assertStringNotContainsString($marker, $log);
+        }
+    }
 }

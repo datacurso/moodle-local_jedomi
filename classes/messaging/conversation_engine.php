@@ -689,6 +689,9 @@ class conversation_engine {
                     return;
                 }
 
+                // The target is read before the placeholders are restored, so it never holds a real value.
+                $target = self::tool_target($name, $args);
+
                 // The AI only knows the placeholders of the anonymised data; the tools need the real values.
                 $unrestored = null;
                 try {
@@ -715,6 +718,7 @@ class conversation_engine {
                                 $anonymizer
                             );
                     }
+                    $outcome = self::tool_outcome($toolresult);
                     if (mb_strlen($toolresult) > self::TOOL_RESULT_MAX_CHARS) {
                         $toolresult = mb_substr($toolresult, 0, self::TOOL_RESULT_MAX_CHARS) . "\n... (truncated)";
                     }
@@ -729,7 +733,17 @@ class conversation_engine {
                         \local_jedomi\local\safe_error::where($e)
                     ));
                     $toolresult = 'Error executing ' . $name . ': ' . \local_jedomi\local\safe_error::for_model($e);
+                    $outcome = 'result=error code=exception';
                 }
+                // Which tool ran and how it ended; never its arguments, its result nor the text of its error.
+                \local_jedomi_log(sprintf(
+                    '[GATELOOP] tool chat=%s iter=%d name=%s %s%s',
+                    self::chatref($chatkey),
+                    $iteration,
+                    self::log_identifier(tool_runner::canonical_tool_name($name)) ?? 'invalid',
+                    $outcome,
+                    $target === null ? '' : ' target=' . $target
+                ));
                 $messages[] = [
                     'role'         => 'tool',
                     'tool_call_id' => $tcid,
@@ -900,6 +914,58 @@ class conversation_engine {
      */
     private static function now(): int {
         return \core\di::get(\core\clock::class)->time();
+    }
+
+    /**
+     * How a tool call ended, for the technical log: ok, error, held or refused, with its machine code when it has one.
+     *
+     * @param string $result Result of the tool as given to the AI.
+     * @return string The result field, with a code field when the result holds a valid machine code.
+     */
+    private static function tool_outcome(string $result): string {
+        $decoded = json_decode($result, true);
+        if (!is_array($decoded)) {
+            return 'result=ok';
+        }
+        if (!empty($decoded['error'])) {
+            $kind = 'error';
+            $code = $decoded['error'];
+        } else if (($decoded['status'] ?? null) === 'refused') {
+            $kind = 'refused';
+            $code = $decoded['reason'] ?? null;
+        } else if (($decoded['status'] ?? null) === 'awaiting_confirmation') {
+            return 'result=held';
+        } else {
+            return 'result=ok';
+        }
+        $code = is_string($code) ? self::log_identifier($code) : null;
+        return 'result=' . $kind . ($code === null ? '' : ' code=' . $code);
+    }
+
+    /**
+     * Web service function or admin setting a tool call targets, for the technical log.
+     *
+     * @param string $name Tool name.
+     * @param array $args Tool arguments as written by the AI.
+     * @return string|null The target when it is a valid identifier, or null.
+     */
+    private static function tool_target(string $name, array $args): ?string {
+        $target = match (tool_runner::canonical_tool_name($name)) {
+            'ws_describe', 'ws_execute' => $args['wsname'] ?? $args['ws_name'] ?? null,
+            'admin_describe', 'admin_execute' => $args['name'] ?? null,
+            default => null,
+        };
+        return is_string($target) ? self::log_identifier($target) : null;
+    }
+
+    /**
+     * The value when it is a code identifier, which holds no personal data and can be logged.
+     *
+     * @param string $value Value to check.
+     * @return string|null The value when it is lower case letters, digits and underscores (at most 100), or null.
+     */
+    private static function log_identifier(string $value): ?string {
+        return preg_match('/^[a-z0-9_]{1,100}$/', $value) ? $value : null;
     }
 
     /**
