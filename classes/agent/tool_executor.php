@@ -161,6 +161,20 @@ class tool_executor {
             'my_courses' => new tool\my_courses_tool($userid),
             'my_grades' => new tool\my_grades_tool($userid),
             'my_assignments' => new tool\my_assignments_tool($userid),
-        ];
+        ] + self::report_tools($userid);
+    }
+
+    /**
+     * Manager report tools, read course by course with the capabilities of the user the tools run for, keyed by name.
+     *
+     * @param int $userid User the tools run for.
+     * @return tool\agent_tool[]
+     */
+    private static function report_tools(int $userid): array {
+        $tools = [];
+        foreach (tool\manager_report_tool::names() as $name) {
+            $tools[$name] = tool\manager_report_tool::create($name, $userid);
+        }
+        return $tools;
     }
 }

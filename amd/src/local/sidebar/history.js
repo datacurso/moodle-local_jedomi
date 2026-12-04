@@ -21,47 +21,37 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {call as fetchMany} from 'core/ajax';
 import {ensureFreshPermissions, pageCourseId, signedPermissions} from './permissions';
-import {cfg, state} from './state';
+import {state} from './state';
 
-// Address of the conversation history endpoint.
-const conversationUrl = () => `${cfg.wwwroot}/local/jedomi/conversation.php`;
+// Signed permissions of the panel and course of the page, sent with every call of the history web services.
+const panelArgs = () => ({spt: signedPermissions(), courseid: pageCourseId()});
 
-// Load the conversation of the session. Resolves to the actions still waiting for confirmation.
+// Load the conversation of the session (local_jedomi_get_conversation). Resolves to the actions still waiting for
+// confirmation.
 export const loadConversationFromServer = async() => {
     try {
         await ensureFreshPermissions();
-        const r = await fetch(conversationUrl(), {
-            method: 'POST',
-            credentials: 'same-origin',
-            body: new URLSearchParams({action: 'get', sesskey: M?.cfg?.sesskey || '', spt: signedPermissions(),
-                courseid: String(pageCourseId())}),
-        });
-        const d = await r.json();
-        if (d.ok && Array.isArray(d.messages) && d.messages.length > 0) {
+        const d = await fetchMany([{methodname: 'local_jedomi_get_conversation', args: panelArgs()}])[0];
+        if (Array.isArray(d.messages) && d.messages.length > 0) {
             state.conversation = d.messages;
         }
-        return d.ok && Array.isArray(d.pendingactions) ? d.pendingactions : [];
+        return Array.isArray(d.pendingactions) ? d.pendingactions : [];
     } catch (e) {
         // First visit or empty cache: nothing to restore.
         return [];
     }
 };
 
-// Send a change of the conversation history to the server. The changes go one after the other, so a removal never
-// reaches the server before the message it removes. The permissions are renewed first when they are about to
-// expire; the body is built with the renewed ones.
+// Send a change of the conversation history to the server (local_jedomi_update_conversation). The changes go one
+// after the other, so a removal never reaches the server before the message it removes. The permissions are renewed
+// first when they are about to expire; the arguments are built with the renewed ones.
 export const historyRequest = (fields) => {
-    state.historyQueue = state.historyQueue.then(() => ensureFreshPermissions()).then(() => fetch(conversationUrl(), {
-        method: 'POST',
-        credentials: 'same-origin',
-        body: new URLSearchParams({
-            ...fields,
-            sesskey: M?.cfg?.sesskey || '',
-            spt:     signedPermissions(),
-            courseid: String(pageCourseId()),
-        }),
-    })).catch(() => null); // Silent.
+    state.historyQueue = state.historyQueue.then(() => ensureFreshPermissions()).then(() => fetchMany([{
+        methodname: 'local_jedomi_update_conversation',
+        args: {...fields, ...panelArgs()},
+    }])[0]).catch(() => null); // Silent.
     return state.historyQueue;
 };
 
@@ -76,7 +66,7 @@ export const saveConversation = () => {
         fields.display = last.display;
     }
     if (last.images) {
-        fields.images = String(last.images);
+        fields.images = Number(last.images);
     }
     if (last.id) {
         fields.messageid = last.id;

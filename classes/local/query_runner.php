@@ -119,7 +119,7 @@ class query_runner {
      *
      * @param string $sql Query (SELECT only).
      * @param array $params Bound parameters.
-     * @param int $userid User the query runs for: courses they do not manage are refused unless they manage every one.
+     * @param int $userid User the query runs for: courses they do not manage are refused unless they are a site administrator.
      * @param int $maxrows Maximum rows returned.
      * @param string $channel web, telegram, whatsapp or companion: the query that reaches the database is recorded in the
      *     query profiler with its channel; empty for none.

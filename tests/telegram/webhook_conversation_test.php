@@ -587,6 +587,33 @@ final class webhook_conversation_test extends \advanced_testcase {
     }
 
     /**
+     * MDL-INT-067: a teacher is offered my_courses in Telegram (not my_grades nor my_assignments) and it lists only the
+     * courses of the teacher, with the teacher role in each one.
+     */
+    public function test_teacher_is_offered_and_runs_my_courses(): void {
+        $taught = $this->getDataGenerator()->create_course(['fullname' => 'Taught Course Marker']);
+        $other = $this->getDataGenerator()->create_course(['fullname' => 'Not Enrolled Marker']);
+        $teacher = $this->fresh_user();
+        $colleague = $this->fresh_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $taught->id, 'editingteacher');
+        $this->getDataGenerator()->enrol_user($colleague->id, $other->id, 'editingteacher');
+        $this->link((int) $teacher->id, '779000008');
+        $this->ai_uses('my_courses', [], 'Done.');
+
+        $this->say('779000008', 'In which courses am I currently a teacher?');
+
+        $offered = $this->tool_names($this->ai->calls[0]);
+        $this->assertContains('my_courses', $offered);
+        $this->assertNotContains('my_grades', $offered);
+        $this->assertNotContains('my_assignments', $offered);
+        $this->assertMatchesRegularExpression('/^- my_courses\(/m', $this->system_of($this->ai->calls[0]));
+        $result = implode("\n", $this->tool_results($this->ai->calls[1]));
+        $this->assertStringContainsString('Taught Course Marker', $result);
+        $this->assertStringContainsString('editingteacher', $result);
+        $this->assertStringNotContainsString('Not Enrolled Marker', $result);
+    }
+
+    /**
      * MDL-INT-068: a message sent while another is processed is not lost without notice, a linked chat can move to
      * another account with a valid code and the New conversation button equals the command.
      */

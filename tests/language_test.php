@@ -154,4 +154,25 @@ final class language_test extends \basic_testcase {
         }
         $this->assertStringContainsString('also need', get_string('custom_docservice_url_help', 'local_jedomi'));
     }
+
+    /**
+     * Every cache definition declared in db/caches.php has its cachedef_ string in English and in Spanish, so the cache
+     * administration page never shows a missing string.
+     *
+     * @return void
+     */
+    public function test_every_cache_definition_has_a_name(): void {
+        $definitions = [];
+        include(dirname(__DIR__) . '/db/caches.php');
+        $this->assertNotEmpty($definitions);
+
+        $en = get_string_manager()->load_component_strings('local_jedomi', 'en', true);
+        $es = self::plugin_spanish_strings();
+        foreach (array_keys($definitions) as $name) {
+            $this->assertArrayHasKey("cachedef_{$name}", $en, "en/cachedef_{$name} is missing");
+            $this->assertNotSame('', trim($en["cachedef_{$name}"]), "en/cachedef_{$name} is empty");
+            $this->assertArrayHasKey("cachedef_{$name}", $es, "es/cachedef_{$name} is missing");
+            $this->assertNotSame('', trim($es["cachedef_{$name}"]), "es/cachedef_{$name} is empty");
+        }
+    }
 }

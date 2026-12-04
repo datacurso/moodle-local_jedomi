@@ -69,6 +69,9 @@ class fake_telegram_api_client extends api_client {
     /** @var callable|null Called with the chat id and the text before each send_message(); it may throw. */
     public $onsend = null;
 
+    /** @var bool Whether send_message() fails as the Bot API does when Telegram is down: it sends nothing and returns false. */
+    public bool $sendfails = false;
+
     /**
      * Use a dummy token so no real bot configuration is needed.
      */
@@ -80,6 +83,9 @@ class fake_telegram_api_client extends api_client {
     public function send_message(int|string $chatid, string $text, ?array $replymarkup = null, bool $truncate = false): bool {
         if ($this->onsend !== null) {
             ($this->onsend)($chatid, $text);
+        }
+        if ($this->sendfails) {
+            return false;
         }
         $this->sent[] = ['chatid' => $chatid, 'text' => $text, 'replymarkup' => $replymarkup];
         return true;

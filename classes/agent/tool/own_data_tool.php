@@ -29,30 +29,45 @@ namespace local_jedomi\agent\tool;
 abstract class own_data_tool implements agent_tool {
     use acts_for_user;
 
-    /** @var string[] Roles the own data tools are offered to. */
-    private const OFFERED_ROLES = ['student'];
+    /** @var array<string, string[]> Roles each own data tool is offered to, in the order the tools are offered. */
+    private const OFFERED_ROLES = [
+        // Teachers, managers and administrators get their own courses (with their role in each one) too, not their own
+        // grades or assignments.
+        'my_courses' => ['student', 'teacher', 'manager', 'admin'],
+        'my_grades' => ['student'],
+        'my_assignments' => ['student'],
+    ];
 
     /**
-     * Whether the own data tools are offered to a role.
+     * Whether an own data tool, or any of them when no name is given, is offered to a role.
      *
      * @param string $role Jedomi role.
+     * @param string|null $name Tool name; null for any own data tool.
      * @return bool
      */
-    public static function is_offered(string $role): bool {
-        return in_array($role, self::OFFERED_ROLES, true);
+    public static function is_offered(string $role, ?string $name = null): bool {
+        foreach (self::OFFERED_ROLES as $tool => $roles) {
+            if (($name === null || $name === $tool) && in_array($role, $roles, true)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
-     * Definitions of every own data tool, in the order they are offered.
+     * Definitions of the own data tools offered to a role, in the order they are offered.
      *
+     * @param string $role Jedomi role.
      * @return array
      */
-    public static function definitions(): array {
-        return [
-            (new my_courses_tool())->get_definition(),
-            (new my_grades_tool())->get_definition(),
-            (new my_assignments_tool())->get_definition(),
-        ];
+    public static function definitions(string $role): array {
+        $definitions = [];
+        foreach (array_keys(self::OFFERED_ROLES) as $name) {
+            if (self::is_offered($role, $name)) {
+                $definitions[] = self::create($name)->get_definition();
+            }
+        }
+        return $definitions;
     }
 
     /**
@@ -73,16 +88,27 @@ abstract class own_data_tool implements agent_tool {
      * @return string|null JSON result, or null when the name is not an own data tool.
      */
     public static function run(string $name, array $args, ?int $userid = null): ?string {
-        $tool = match ($name) {
+        $tool = self::create($name, $userid);
+        if ($tool === null) {
+            return null;
+        }
+        return $tool->execute((object) $args);
+    }
+
+    /**
+     * Create an own data tool by name.
+     *
+     * @param string $name Tool name.
+     * @param int|null $userid User the data is read for; null for the session user.
+     * @return own_data_tool|null The tool, or null when the name is not an own data tool.
+     */
+    private static function create(string $name, ?int $userid = null): ?own_data_tool {
+        return match ($name) {
             'my_courses' => new my_courses_tool($userid),
             'my_grades' => new my_grades_tool($userid),
             'my_assignments' => new my_assignments_tool($userid),
             default => null,
         };
-        if ($tool === null) {
-            return null;
-        }
-        return $tool->execute((object) $args);
     }
 
     /**

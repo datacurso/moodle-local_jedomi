@@ -1,6 +1,6 @@
 # Changes
 
-## 1.1.0 (2026-12-02)
+## 1.1.0 (2026-12-04)
 
 **Compatibility note:** This version is compatible only with **Moodle 4.5**.
 
@@ -63,6 +63,13 @@
   allowed, consent accepted, link not expired), and a template not sent is logged with its reason
 - A WhatsApp message whose processing fails with an error other than an unsent reply is marked failed at once instead
   of being retried, so the AI or a confirmed write never runs twice
+- The manager reports of 1.0.1 (`inactive_users`, `courses_without_teacher`, `students_at_risk`) are WhatsApp staff
+  read tools, offered to administrators and managers while the staff tools are on, and `my_courses` is offered to
+  teachers, managers and administrators on WhatsApp too; the WhatsApp instructions tell the AI never to guess the
+  current user, as on the other channels
+- The `submission_graded` observer only queues the grade notifications: Telegram is sent from `send_grade_notification`
+  and WhatsApp from `send_whatsapp_grade_notification`, and each channel remembers the grades it notified
+- The upgrade step that creates the WhatsApp tables is numbered after 1.0.1, so a site upgraded to 1.0.1 creates them
 
 ### Fixed
 
@@ -78,6 +85,41 @@
 - A right Telegram PIN with more than one action waiting runs none, as the confirmation word already did
 - WhatsApp messages received before the channel was turned off wait pending until it is on again, not lost
 - PHPDoc parameter types accepted by moodlecheck (native types or `T[]`, every parameter documented)
+
+## 1.0.1 (2026-12-03)
+
+### Security
+
+- SQL guard: only site administrators run queries without the table allowlist. Users with `moodle/course:update` or the
+  manager role at the site level now go through the table allowlist, the column limits and the course checks of a
+  teacher, in the chat, Telegram, the agents and the companion web service
+
+### Added
+
+- Read-only manager report tools for administrators and managers in the chat, Telegram and the agents:
+  `inactive_users`, `courses_without_teacher` and `students_at_risk`. They read course by course with Moodle APIs
+  (enrolment, role and grade APIs), only in the courses where the user holds the capability of the report, never in
+  excluded courses, and return at most 100 rows and 200 courses. They follow separate groups and hidden course totals,
+  count teachers inherited from a category, do not flag new enrolments as inactive, and return partial results
+  (`courses_failed`, `stopped_early`) when a course fails or the 20-second budget runs out. The manager quick actions
+  "Inactive users", "No teacher" and "Global risk" use them instead of SQL
+
+### Fixed
+
+- Missing names of the `conversation`, `telegram_link_codes` and `schema_cache` cache definitions
+- Teachers, managers and administrators can ask for their own courses: `my_courses` is offered to them in the chat,
+  Telegram and the agents (not `my_grades` nor `my_assignments`), and each course gives the roles of the user in it and
+  `is_teacher`. The instructions of every channel tell the AI to use the own data tools for questions about the current
+  user and never to guess the id, username or email of the current user in SQL or web service calls
+
+### Changed
+
+- The web service table of the APIs tab and the conversation history of the panel use external functions
+  (`local_jedomi_get_ws_table`, `local_jedomi_get_conversation`, `local_jedomi_update_conversation`) through
+  `core/ajax`; `ajax/ws_table.php` and `conversation.php` were removed
+- The Telegram grade notification is sent from an ad hoc task (`send_grade_notification`) queued by the
+  `submission_graded` observer, so grading never waits for Telegram. A failed send is retried by the task, and a
+  missing or ungraded grade is not notified
 
 ## 1.0.0 (2026-11-23)
 

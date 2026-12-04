@@ -480,13 +480,60 @@ is set in the General tab too ("Maximum rows per query (web chat)", `sql_row_lim
 fixed limits.
 
 Row locking clauses (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`, `NOWAIT`, `SKIP LOCKED`) are rejected for every
-user, site administrators included. A user who does not manage every course writes a single `SELECT` with `FROM`,
+user, site administrators included. A user who is not a site administrator (managers and site-level course editors
+included) writes a single `SELECT` with `FROM`,
 `[LEFT] JOIN ... ON`, `WHERE` conditions joined by `AND`, `GROUP BY`, `HAVING`, `ORDER BY` and `LIMIT`, and only the
 functions `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`, `ROUND` and `COALESCE`; the course filter must be in `WHERE` or in a join,
 never only in `HAVING`.
 
 A course backup asked to the AI by an administrator can only be copied to an existing folder inside dataroot (given
 relative to dataroot or absolute); any other folder, `..` or a symbolic link leading out of dataroot is refused.
+
+## Manager reports
+
+Administrators and managers get three read-only report tools in the web chat, Telegram and the scheduled agents. They
+answer the manager quick actions "Inactive users", "No teacher" and "Global risk" with Moodle APIs instead of SQL, so
+they work for managers who are not site administrators (whose SQL goes through the teacher rules). Teachers and
+students are not offered them.
+
+| Tool | Arguments | Capability checked in each course | Returns |
+| --- | --- | --- | --- |
+| `inactive_users` | `days` (1-365, default 30), `courseid`, `limit` | `moodle/course:viewparticipants` | Users with an active enrolment whose last access to the site is older than `days` (never logged in included; suspended users left out): user id, full name, course, last access |
+| `courses_without_teacher` | `courseid`, `limit` | `moodle/course:viewparticipants` | Courses without a teacher (see below): id, short name, name, visible |
+| `students_at_risk` | `threshold` (0-100, default 50), `days` (1-365, default 30), `courseid`, `limit` | `moodle/grade:viewall` | Students whose course total is below `threshold` percent or who have not accessed the course in `days`: user id, full name, course, course total percentage, last course access, reasons; and the count per course |
+
+Each tool reads at most 200 courses (`truncated` says when there were more) and returns at most `limit` rows (1-100,
+default 20) with the `total` of matches. The site course, hidden courses the user cannot see and excluded courses are
+never read. Only the user id and full name of people are returned, and the full name is anonymised like the other tool
+results.
+
+- **Groups**: in a course whose group mode is separate groups, a user without `moodle/site:accessallgroups` in the
+  course only gets the members of the groups they belong to (all of them when they are in several, nobody when they
+  are in none), as on the participants page and in the grader report. Applies to `inactive_users` and
+  `students_at_risk`.
+- **Hidden grades**: `students_at_risk` reads the course total as the gradebook last computed it (courses waiting for a
+  regrade are listed in `courses_pending_regrade`; the report never regrades). A course total hidden from the user
+  (the course total item, or the grade of one student) is only used with `moodle/grade:viewhidden` in the course;
+  without it that student gets no percentage and no `low_grade` reason, and can only be at risk for inactivity.
+- **New enrolments**: in `students_at_risk`, a student whose earliest active enrolment in the course started within
+  the last `days` days (its start date, or its creation date when it has none) is not `inactive`. A course total
+  strictly below `threshold` is `low_grade`; a course total without a usable range gives no percentage.
+- **Inherited teachers**: `courses_without_teacher` counts a teacher when an active user (neither suspended nor
+  deleted) holds a role of the teacher or editing teacher archetype in a parent category of the course (with or
+  without an enrolment), or in the course itself with an active enrolment in it. A course teacher whose enrolment is
+  suspended, ended or missing does not count; assignments in the system context are not counted.
+- **Partial results**: each course is read apart from the others. A course that fails is skipped, its id is listed in
+  `courses_failed` and the technical log keeps the course id with the class of the error (never its message). A call
+  stops between two courses after 20 seconds (`manager_report_tool::TIME_BUDGET`): `stopped_early` and `truncated` are
+  then true and the result holds the courses read so far (`courses_read`).
+
+## Own data tools
+
+The own data tools (web chat, Telegram and scheduled agents) always read the user of the channel, never another user.
+Students get `my_courses`, `my_grades` and `my_assignments`; teachers, managers and administrators get `my_courses`,
+whose courses give the roles of the user in each one and `is_teacher`. The instructions of every channel tell the AI to
+use these tools for questions about the current user and never to guess the id, username or email of the current user
+in SQL or web service calls.
 
 ## Course exclusion
 
@@ -498,10 +545,12 @@ An excluded course is outside Jedomi, not only without the panel:
 - **Role outside a course** (site home, dashboard, Telegram, scheduled agents, companion web service): computed
   ignoring excluded courses. A teacher whose taught courses are all excluded is a student there.
 - **Web chat**: the panel is not shown in an excluded course, and the server refuses any request whose signed course is
-  excluded (`course_unavailable`) in `chatproxy.php`, `conversation.php`, `extract_file.php` and `read_file.php`, not
+  excluded (`course_unavailable`) in `chatproxy.php`, the conversation history web services
+  (`local_jedomi_get_conversation`, `local_jedomi_update_conversation`), `extract_file.php` and `read_file.php`, not
   only in the page.
 - **Teacher tools**: the course lists signed for the chat and Telegram, the courses named to the AI in Telegram, the
-  own data tools (`my_courses`, `my_grades`, `my_assignments`) and `document_read` leave excluded courses out.
+  own data tools (`my_courses`, `my_grades`, `my_assignments`) and `document_read` leave excluded courses out, and so
+  do the manager reports (`inactive_users`, `courses_without_teacher`, `students_at_risk`).
 - **Web service calls** (every channel, only while some course is outside Jedomi): the AI can only call a reduced set
   of about 40 functions (`ws_runner::RESTRICTED_ALLOWLIST`: course contents and lists, enrolled users, groups, grades,
   completion, assignments, forums, quizzes, calendar events, notes, users and messages); any other function is refused
@@ -520,14 +569,15 @@ An excluded course is outside Jedomi, not only without the panel:
   not exist names no course and is left to the function. Results drop the courses of the course-listing functions,
   any listed record whose `courseid` or `course` is excluded, and the excluded courses of nested course lists
   (`courses`, `enrolledcourses` of users).
-- **Teacher SQL**: a user who does not manage every course can only read courses they manage that are in Jedomi; a query
+- **Teacher SQL**: a user who is not a site administrator can only read courses they manage that are in Jedomi; a query
   that names an excluded course is rejected (`sql_course_rejected`).
 - **Agents**: an agent cannot be saved, nor previewed, in a context of an excluded course. An existing agent whose
   context is in an excluded course does not run: it stays enabled, its last error says why and it runs again at its
   next hour once the course is back in Jedomi. An agent of a user whose role drops runs with the lower role.
 - **Site administrators and users who manage every course**: excluded courses are also left out of their course-level
-  tools (web service calls naming a course, `document_read`, agents). Their SQL is site-wide, with no course allowlist,
-  and is not limited by the course exclusion.
+  tools (web service calls naming a course, `document_read`, agents). Only the SQL of site administrators is site-wide,
+  with no course allowlist, and is not limited by the course exclusion; managers and site-level course editors go
+  through the teacher SQL rules.
 
 ## Web chat usage limits
 

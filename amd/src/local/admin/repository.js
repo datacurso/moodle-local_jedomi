@@ -14,7 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Server calls of the Jedomi settings tabs: the set_telegram_enabled web service and the plugin AJAX scripts.
+ * Server calls of the Jedomi settings tabs: the set_telegram_enabled and get_ws_table web services and the plugin AJAX
+ * scripts.
  *
  * @module     local_jedomi/local/admin/repository
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -109,12 +110,22 @@ export const getWebhookStatus = () => getJson('telegram_webhook_status.php');
 export const dropPendingUpdates = () => getJson('telegram_drop_pending.php');
 
 /**
- * One page of the web service table of the APIs tab.
+ * One page of the web service table of the APIs tab (local_jedomi_get_ws_table).
  *
  * @param {Object} state Table state: role, page, search, component, type and perpage.
  * @returns {Promise<Object>}
  */
-export const getWsTable = (state) => getJson('ws_table.php', state);
+export const getWsTable = (state) => fetchMany([{
+    methodname: 'local_jedomi_get_ws_table',
+    args: {
+        role: state.role || 'admin',
+        search: state.search || '',
+        component: state.component || '',
+        type: state.type || 'all',
+        page: parseInt(state.page, 10) || 1,
+        perpage: parseInt(state.perpage, 10) || 25,
+    },
+}])[0];
 
 /**
  * Data of the charts of the Agents tab, for the agents that match the filters of the agents report.

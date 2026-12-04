@@ -49,53 +49,77 @@ class observers {
     private const MAX_REMEMBERED_GRADES = 20;
 
     /**
-     * Notify a student on Telegram and WhatsApp when their assignment is graded.
+     * Queue the grade notifications of a graded assignment for the student, on Telegram and WhatsApp.
      *
-     * Only a student who may get notifications on a channel gets it there (see
-     * notification_dispatcher::grade_recipients()), only when the student can see the grade and only when the grade
-     * differs from the one last notified on that channel for that assignment. Telegram is sent in this request;
-     * WhatsApp sends the grade_posted template from an ad hoc task (send_whatsapp_grade_notification), so the grading
-     * request never waits for Meta.
+     * Only ad hoc tasks are queued, with the student, the course module and the assign_grades record: the checks and
+     * the messages run in \local_jedomi\task\send_grade_notification (Telegram) and
+     * \local_jedomi\task\send_whatsapp_grade_notification (WhatsApp), so grading never waits for Telegram or Meta.
      *
      * @param \mod_assign\event\submission_graded $event
      */
     public static function submission_graded(\mod_assign\event\submission_graded $event): void {
-        global $CFG;
-        require_once($CFG->dirroot . '/local/jedomi/lib.php');
-
         // Submission_graded: userid = teacher who graded, relateduserid = student.
         $studentid = (int) $event->relateduserid;
         if (!$studentid) {
             return;
         }
+        $cmid = (int) $event->contextinstanceid;
+        $gradeid = (int) $event->objectid;
 
-        $recipients = notification_dispatcher::grade_recipients($studentid);
-        if (!$recipients) {
+        $task = new \local_jedomi\task\send_grade_notification();
+        $task->set_custom_data([
+            'userid' => $studentid,
+            'cmid' => $cmid,
+            'gradeid' => $gradeid,
+        ]);
+        \core\task\manager::queue_adhoc_task($task);
+
+        if (get_config('local_jedomi', 'whatsapp_enabled')) {
+            // A task already queued for this grade record is not queued twice: it sends the grade when it runs.
+            \core\task\manager::queue_adhoc_task(
+                send_whatsapp_grade_notification::for_grade($studentid, (int) $event->courseid, $cmid, $gradeid),
+                true
+            );
+        }
+    }
+
+    /**
+     * Send the Telegram notification of a graded assignment, from send_grade_notification.
+     *
+     * Everything is checked when the task runs: only a linked student who may use the bot gets it (active account,
+     * role allowed for Telegram), only when the student can see the grade, only when there is a grade, only when it
+     * differs from the one last notified on Telegram for that assignment and only outside the minimum interval of the
+     * chat. The grade sent is the one stored now.
+     *
+     * @param int $userid Student.
+     * @param int $cmid Course module of the assignment.
+     * @param int $gradeid Id of the assign_grades record.
+     * @return void
+     * @throws \moodle_exception When Telegram does not accept the message, so the task is retried.
+     */
+    public static function send_telegram_grade(int $userid, int $cmid, int $gradeid): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/local/jedomi/lib.php');
+
+        if (!$userid || !$cmid) {
             return;
         }
-
-        // Retrieve names via standard DB API (get_assign/get_course are not event methods).
-        $cmid = (int) $event->contextinstanceid;
+        $link = \local_jedomi_telegram_recipient($userid);
+        if (!$link) {
+            return;
+        }
         $cm = get_coursemodule_from_id('assign', $cmid, 0, false, IGNORE_MISSING);
-        if (!$cm || !student_data_service::assign_grade_is_visible((int) $cm->instance, (int) $cm->course, $studentid)) {
+        if (!$cm || !student_data_service::assign_grade_is_visible((int) $cm->instance, (int) $cm->course, $userid)) {
             // The student cannot see the grade yet: it is hidden, not released or anonymous.
             return;
         }
-
-        $gradeid = (int) $event->objectid;
-        if (isset($recipients[notification_dispatcher::TELEGRAM])) {
-            $link = $recipients[notification_dispatcher::TELEGRAM];
-            self::notify_grade(notification_dispatcher::TELEGRAM, $link, $studentid, $cm, $gradeid);
+        // A grade deleted or reset to ungraded before the task runs is not notified.
+        if (self::grade_value($gradeid) === '') {
+            return;
         }
-        if (
-            isset($recipients[notification_dispatcher::WHATSAPP])
-                && !self::grade_already_notified(notification_dispatcher::WHATSAPP, $studentid, $cmid, $gradeid)
-        ) {
-            // A task already queued for this grade record is not queued twice: it sends the grade when it runs.
-            \core\task\manager::queue_adhoc_task(
-                send_whatsapp_grade_notification::for_grade($studentid, (int) $cm->course, $cmid, $gradeid),
-                true
-            );
+        if (!self::notify_grade(notification_dispatcher::TELEGRAM, $link, $userid, $cm, $gradeid)) {
+            // Nothing is recorded, so the ad hoc task retry sends it later.
+            throw new \moodle_exception('error_telegram_send_failed', 'local_jedomi');
         }
     }
 
@@ -138,15 +162,20 @@ class observers {
      * @param int $userid Student.
      * @param \stdClass $cm Course module of the assignment.
      * @param int $gradeid Id of the assign_grades record.
+     * @return bool False only when the notification was due and the channel did not accept it; true when it was sent
+     *     or when it was not due (grade already notified, minimum interval).
      */
-    private static function notify_grade(string $channel, \stdClass $link, int $userid, \stdClass $cm, int $gradeid): void {
+    private static function notify_grade(string $channel, \stdClass $link, int $userid, \stdClass $cm, int $gradeid): bool {
         global $DB;
         $cmid = (int) $cm->id;
         if (self::grade_already_notified($channel, $userid, $cmid, $gradeid)) {
-            return;
+            return true;
         }
         $grade = self::grade_value($gradeid);
         $notified = self::grade_notifications($userid, $channel);
+        if (!notification_dispatcher::grade_interval_allows($link, $cmid, $notified)) {
+            return true;
+        }
         $sent = notification_dispatcher::grade_posted([$channel => $link], $cmid, $notified, [
             'courseid' => (int) $cm->course,
             'course' => (string) ($DB->get_field('course', 'fullname', ['id' => $cm->course]) ?: ''),
@@ -157,6 +186,7 @@ class observers {
         if ($sent) {
             self::record_grade_notification($userid, $channel, $cmid, $grade);
         }
+        return $sent;
     }
 
     /**

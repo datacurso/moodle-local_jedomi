@@ -506,6 +506,16 @@ class webhook_handler {
     }
 
     /**
+     * Tools the Telegram channel can run, manager reports included. Kept for tests; production uses
+     * manager::supported_tools() through the tool runner.
+     *
+     * @return string[]
+     */
+    public static function supported_tools(): array {
+        return manager::supported_tools();
+    }
+
+    /**
      * Execute a tool by name with given arguments.
      * Respects role-based access — only safe read operations.
      *
