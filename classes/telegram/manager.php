@@ -52,7 +52,7 @@ class manager {
     /** Constant of the key derivation of 1.6.x, kept only to read a token saved then. */
     private const PEPPER = 'jedomi_telegram_pepper_v1';
 
-    /** Tools the Telegram channel can run; any other tool is never offered to the AI here. */
+    /** Tools the Telegram channel can run besides the manager reports (supported_tools()); any other is never offered. */
     private const SUPPORTED_TOOLS = [
         'describe_table', 'search_tables', 'execute_sql', 'get_site_config', 'site_overview', 'ws_search', 'ws_describe',
         'ws_execute', 'admin_search', 'admin_describe', 'admin_execute', 'create_agent', 'list_agents',
@@ -506,7 +506,16 @@ class manager {
      * @return tool_runner
      */
     public static function tool_runner(): tool_runner {
-        return new tool_runner('telegram', 'Telegram', self::SUPPORTED_TOOLS);
+        return new tool_runner('telegram', 'Telegram', self::supported_tools());
+    }
+
+    /**
+     * Tools the Telegram channel can run: SUPPORTED_TOOLS and every manager report.
+     *
+     * @return string[]
+     */
+    public static function supported_tools(): array {
+        return array_merge(self::SUPPORTED_TOOLS, \local_jedomi\agent\tool\manager_report_tool::names());
     }
 
     /**

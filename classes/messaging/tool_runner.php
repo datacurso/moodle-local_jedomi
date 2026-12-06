@@ -52,7 +52,10 @@ use local_jedomi\schema\ws_indexer;
  * the translations do not change.
  */
 class tool_runner {
-    /** @var string[] Tools execute() can run, by their canonical name (see canonical_tool_name()). */
+    /**
+     * @var string[] Tools execute() can run besides the manager reports (see runnable_tools()), by their canonical name
+     *      (see canonical_tool_name()).
+     */
     private const RUNNABLE_TOOLS = [
         'describe_table', 'search_tables', 'execute_sql', 'get_site_config', 'site_overview', 'ws_search', 'ws_describe',
         'ws_execute', 'admin_search', 'admin_describe', 'admin_execute', 'create_agent', 'list_agents', 'delete_agent',
@@ -264,13 +267,18 @@ class tool_runner {
         // A tool this runner can run but the channel does not offer is refused, even when the caller skipped the list
         // of the channel: a held action confirmed after the channel stopped offering its tool never runs.
         $canonical = self::canonical_tool_name($name);
-        if (in_array($canonical, self::RUNNABLE_TOOLS, true) && !in_array($canonical, $this->supportedtools, true)) {
+        if (in_array($canonical, self::runnable_tools(), true) && !in_array($canonical, $this->supportedtools, true)) {
             return json_encode(['error' => 'permission_denied']);
         }
 
         // Re-derive the authoritative role from $userid — never trust the
         // caller-supplied $role string for authorization decisions.
         $role = self::authoritative_role($userid, $courseid);
+
+        if (in_array($name, \local_jedomi\agent\tool\manager_report_tool::names(), true)) {
+            // Admin and manager only, with the role derived above; read for the linked user, course by course.
+            return \local_jedomi\agent\tool\manager_report_tool::run($name, $args, $role, (int) $userid);
+        }
 
         switch ($name) {
             case 'describe_table':
@@ -690,6 +698,15 @@ class tool_runner {
             default:
                 return "❌ Tool '" . s($name) . "' is not supported via " . $this->label . ". Try the web interface.";
         }
+    }
+
+    /**
+     * Tools execute() can run: RUNNABLE_TOOLS and every manager report.
+     *
+     * @return string[]
+     */
+    public static function runnable_tools(): array {
+        return array_merge(self::RUNNABLE_TOOLS, \local_jedomi\agent\tool\manager_report_tool::names());
     }
 
     /**

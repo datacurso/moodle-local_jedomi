@@ -150,6 +150,10 @@ class observers {
         ) {
             return;
         }
+        // A grade deleted or reset to ungraded before the task runs is not notified.
+        if (self::grade_value($gradeid) === '') {
+            return;
+        }
         self::notify_grade(notification_dispatcher::WHATSAPP, $link, $userid, $cm, $gradeid);
     }
 

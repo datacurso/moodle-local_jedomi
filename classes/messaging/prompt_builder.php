@@ -44,11 +44,17 @@ final class prompt_builder {
         'get_site_config' => 'get_site_config(keys) — read site configuration',
         'site_overview' => 'site_overview(days?) — the overall state of the platform in ONE call (users, courses,'
             . ' enrolments, activities, agents, storage); call it FIRST for a general summary',
+        'inactive_users' => 'inactive_users(days?, courseid?, limit?) — enrolled users without access to the site for'
+            . ' N days; use it instead of SQL',
+        'courses_without_teacher' => 'courses_without_teacher(courseid?, limit?) — courses with no teacher;'
+            . ' use it instead of SQL',
+        'students_at_risk' => 'students_at_risk(threshold?, days?, courseid?, limit?) — students with a low course total'
+            . ' or no recent course access; use it instead of SQL',
         'list_agents' => 'list_agents(status?) — list the scheduled AI agents',
         'create_agent' => 'create_agent(prompt, schedule_cron, name?, context_type?, context_id?, enabled?)'
             . ' — create a new AI agent',
         'delete_agent' => 'delete_agent(id) — delete an AI agent by ID',
-        'my_courses' => 'my_courses() — the courses of the user',
+        'my_courses' => 'my_courses() — the courses of the user, with the role of the user in each one',
         'my_grades' => 'my_grades(courseid?) — the grades the user can see',
         'my_assignments' => 'my_assignments(courseid?) — the assignments, due dates and upcoming deadlines of the user',
     ];
@@ -129,9 +135,11 @@ final class prompt_builder {
                 . " with the buttons of the chat before they run. Call the tool once with the final arguments;"
                 . " do not ask for confirmation in text first.\n";
         }
-        // The same rules as the web chat: third-party content is data, and the instructions stay private.
+        // The same rules as the web chat: third-party content is data, the instructions stay private and the current user
+        // is never guessed.
         $prompt .= "- " . \local_jedomi\local\untrusted::rule() . "\n"
             . "- " . \local_jedomi\proxy\system_message::no_disclosure_rule() . "\n"
+            . "- " . \local_jedomi\proxy\system_message::current_user_rule() . "\n"
             . "- " . \local_jedomi\proxy\system_message::site_admin_rule() . "\n";
         $prompt .= "\n"
             . "⚡ PARALLEL TOOLS: You can call MULTIPLE tools in a single response.\n"

@@ -618,7 +618,9 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026111908, 'local', 'jedomi');
     }
 
-    if ($oldversion < 2026112600) {
+    if ($oldversion < 2026120400) {
+        // Numbered after 1.0.1 (2026120300), so a site upgraded to 1.0.1 still runs it; a site that already has the
+        // tables keeps them (each table is created only when missing).
         // WhatsApp channel (Meta Cloud API): links keyed by the BSUID of Meta, conversations, held actions and message
         // limits keyed by 'wa_' plus the BSUID, the inbox of received messages deduplicated by wamid, and the monthly
         // usage counters.
@@ -714,7 +716,7 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
                 $dbman->create_table($table);
             }
         }
-        upgrade_plugin_savepoint(true, 2026112600, 'local', 'jedomi');
+        upgrade_plugin_savepoint(true, 2026120400, 'local', 'jedomi');
     }
 
     return true;

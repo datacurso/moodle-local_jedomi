@@ -205,7 +205,7 @@ final class observers_test extends \advanced_testcase {
             (int) $DB->get_field('local_jedomi_telegram_links', 'lastproactivesent', ['chatid' => self::CHATID])
         );
         $notified = json_decode((string) get_user_preferences('local_jedomi_grade_notifications', '', $student->id), true);
-        $this->assertSame(format_float(64.0, 5, false), $notified[$cmid][1]);
+        $this->assertSame(format_float(64.0, 5, false), $notified['telegram'][$cmid][1]);
     }
 
     /**
@@ -623,7 +623,7 @@ final class observers_test extends \advanced_testcase {
         $lastsent = (int) $DB->get_field('local_jedomi_telegram_links', 'lastproactivesent', ['chatid' => self::CHATID]);
         $this->assertGreaterThan(0, $lastsent);
         $notified = json_decode((string) get_user_preferences('local_jedomi_grade_notifications', '', $student->id), true);
-        $this->assertSame(format_float(64.0, 5, false), $notified[(int) $assign->get_course_module()->id][1]);
+        $this->assertSame(format_float(64.0, 5, false), $notified['telegram'][(int) $assign->get_course_module()->id][1]);
     }
 
     /**

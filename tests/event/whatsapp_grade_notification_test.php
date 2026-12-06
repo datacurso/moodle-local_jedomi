@@ -20,6 +20,7 @@ use local_jedomi\local\service\whatsapp_link_service;
 use local_jedomi\messaging\fake_plugin_state;
 use local_jedomi\messaging\plugin_state;
 use local_jedomi\telegram\api_client;
+use local_jedomi\task\send_grade_notification;
 use local_jedomi\task\send_whatsapp_grade_notification;
 use local_jedomi\telegram\fake_telegram_api_client;
 use local_jedomi\whatsapp\cloud_api_client;
@@ -47,6 +48,7 @@ require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_telegram_api_cli
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \local_jedomi\event\observers
  * @covers     \local_jedomi\local\service\notification_dispatcher
+ * @covers     \local_jedomi\task\send_grade_notification
  * @covers     \local_jedomi\task\send_whatsapp_grade_notification
  * @covers     \local_jedomi\whatsapp\template_sender
  * @covers     ::local_jedomi_whatsapp_recipient
@@ -151,9 +153,10 @@ final class whatsapp_grade_notification_test extends \advanced_testcase {
     }
 
     /**
-     * Run the queued WhatsApp grade notifications.
+     * Run the queued grade notifications of both channels, as cron does.
      */
     private function run_queued(): void {
+        $this->runAdhocTasks(send_grade_notification::class);
         $this->runAdhocTasks(send_whatsapp_grade_notification::class);
     }
 
@@ -300,6 +303,39 @@ final class whatsapp_grade_notification_test extends \advanced_testcase {
     }
 
     /**
+     * Grades that are not a grade when the task runs.
+     *
+     * @return array<string, array{0: ?float}>
+     */
+    public static function ungraded_provider(): array {
+        return [
+            'reset to ungraded after queueing' => [-1.0],
+            'feedback only (no grade)' => [null],
+        ];
+    }
+
+    /**
+     * A grade reset to ungraded before the WhatsApp task runs, or a feedback-only grade, sends no template and records
+     * nothing as notified on WhatsApp.
+     *
+     * @dataProvider ungraded_provider
+     * @param float|null $value Grade stored when the task runs.
+     */
+    public function test_an_ungraded_grade_is_not_notified(?float $value): void {
+        global $DB;
+        [$student, $assign] = $this->linked_student_with_assignment();
+        $grade = $this->fire($assign, $student);
+        $this->assertCount(1, $this->queued());
+
+        $DB->set_field('assign_grades', 'grade', $value, ['id' => $grade->id]);
+        $this->run_queued();
+
+        $this->assertSame([], $this->client->calls_to('send_template'));
+        $stored = json_decode((string) get_user_preferences('local_jedomi_grade_notifications', '', $student->id), true);
+        $this->assertEmpty($stored['whatsapp'] ?? []);
+    }
+
+    /**
      * A regrade with the same grade is not notified again.
      */
     public function test_the_same_grade_is_not_notified_twice(): void {
@@ -324,8 +360,8 @@ final class whatsapp_grade_notification_test extends \advanced_testcase {
             'lastproactivesent' => 0]);
 
         $this->fire($assign, $student);
-        $this->assertCount(1, $this->telegram->sent, 'Telegram is sent in the grading request, as before');
-        $this->assertSame([], $this->client->calls, 'WhatsApp waits for the queued task');
+        $this->assertSame([], $this->telegram->sent, 'Telegram waits for its queued task');
+        $this->assertSame([], $this->client->calls, 'WhatsApp waits for its queued task');
         $this->run_queued();
 
         $this->assertCount(1, $this->client->calls_to('send_template'));

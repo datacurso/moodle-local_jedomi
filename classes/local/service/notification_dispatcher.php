@@ -112,8 +112,7 @@ final class notification_dispatcher {
             'assignment' => s($data['activity']),
             'course' => s($data['course']),
         ], $data['lang']);
-        api_client::instance()->send_message((string) $link->chatid, $text);
-        return true;
+        return api_client::instance()->send_message((string) $link->chatid, $text);
     }
 
     /**
@@ -163,7 +162,7 @@ final class notification_dispatcher {
      * @param array $notified Notified assignments, keyed by course module id, each with its time.
      * @return bool
      */
-    private static function grade_interval_allows(\stdClass $link, int $cmid, array $notified): bool {
+    public static function grade_interval_allows(\stdClass $link, int $cmid, array $notified): bool {
         if (self::interval_passed($link)) {
             return true;
         }

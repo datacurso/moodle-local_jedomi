@@ -491,10 +491,11 @@ relative to dataroot or absolute); any other folder, `..` or a symbolic link lea
 
 ## Manager reports
 
-Administrators and managers get three read-only report tools in the web chat, Telegram and the scheduled agents. They
-answer the manager quick actions "Inactive users", "No teacher" and "Global risk" with Moodle APIs instead of SQL, so
-they work for managers who are not site administrators (whose SQL goes through the teacher rules). Teachers and
-students are not offered them.
+Administrators and managers get three read-only report tools in the web chat, Telegram, WhatsApp (only while
+**Staff tools on WhatsApp** is on, as the other staff read tools) and the scheduled agents. They answer the manager
+quick actions "Inactive users", "No teacher" and "Global risk" with Moodle APIs instead of SQL, so they work for
+managers who are not site administrators (whose SQL goes through the teacher rules). Teachers and students are not
+offered them.
 
 | Tool | Arguments | Capability checked in each course | Returns |
 | --- | --- | --- | --- |
@@ -529,7 +530,8 @@ results.
 
 ## Own data tools
 
-The own data tools (web chat, Telegram and scheduled agents) always read the user of the channel, never another user.
+The own data tools (web chat, Telegram, WhatsApp and scheduled agents) always read the user of the channel, never
+another user.
 Students get `my_courses`, `my_grades` and `my_assignments`; teachers, managers and administrators get `my_courses`,
 whose courses give the roles of the user in each one and `is_teacher`. The instructions of every channel tell the AI to
 use these tools for questions about the current user and never to guess the id, username or email of the current user

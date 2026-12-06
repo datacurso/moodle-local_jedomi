@@ -33,6 +33,8 @@ require_once($CFG->dirroot . '/local/jedomi/lib.php');
  * @covers     \local_jedomi\proxy\handler
  * @covers     \local_jedomi\telegram\webhook_handler
  * @covers     \local_jedomi\telegram\prompt_builder
+ * @covers     \local_jedomi\messaging\tool_runner
+ * @covers     \local_jedomi\whatsapp\whatsapp_limits
  * @covers     \local_jedomi\agent\tool_executor
  */
 final class manager_report_tool_test extends \advanced_testcase {
@@ -125,6 +127,52 @@ final class manager_report_tool_test extends \advanced_testcase {
         foreach (self::NAMES as $name) {
             $this->assertStringContainsString("- {$name}(", $prompt);
         }
+    }
+
+    /**
+     * WhatsApp, with the staff tools on, offers and runs the tools for a manager and denies them to a teacher, whatever
+     * role the caller claims; with the staff tools off they are not offered. The WhatsApp prompt describes them and
+     * carries the rule of the current user, as on Telegram.
+     */
+    public function test_whatsapp_dispatch_follows_the_role_of_the_user(): void {
+        $this->resetAfterTest();
+        $gen = $this->getDataGenerator();
+        $manager = $gen->create_user();
+        $gen->role_assign('manager', $manager->id);
+        $teacher = $gen->create_user();
+        $gen->enrol_user($teacher->id, $gen->create_course()->id, 'editingteacher');
+        $names = static fn(array $tools): array => array_column(array_column($tools, 'function'), 'name');
+
+        $runner = (new \local_jedomi\whatsapp\whatsapp_channel())->tool_runner();
+        foreach (self::NAMES as $name) {
+            $this->assertNotContains($name, \local_jedomi\whatsapp\whatsapp_limits::supported_tools(), "{$name} without staff");
+            $this->assertNotContains($name, $names($runner->tool_definitions('manager', (int) $manager->id)));
+        }
+
+        set_config('whatsapp_staff_tools', 1, 'local_jedomi');
+        $runner = (new \local_jedomi\whatsapp\whatsapp_channel())->tool_runner();
+        $managertools = $names($runner->tool_definitions('manager', (int) $manager->id));
+        $teachertools = $names($runner->tool_definitions('teacher', (int) $teacher->id));
+        foreach (self::NAMES as $name) {
+            $this->assertContains($name, $managertools, "WhatsApp offers {$name} to a manager");
+            $this->assertNotContains($name, $teachertools, "WhatsApp does not offer {$name} to a teacher");
+            $result = json_decode($runner->execute($name, [], (int) $manager->id), true);
+            $denied = json_decode($runner->execute($name, [], (int) $teacher->id, 'admin'), true);
+            $this->assertArrayHasKey('total', $result, $name);
+            $this->assertSame('permission_denied', $denied['error'] ?? null, $name);
+        }
+
+        $prompt = \local_jedomi\messaging\prompt_builder::build(
+            'manager',
+            'en',
+            self::NAMES,
+            [],
+            new \local_jedomi\whatsapp\whatsapp_limits()
+        );
+        foreach (self::NAMES as $name) {
+            $this->assertStringContainsString("- {$name}(", $prompt);
+        }
+        $this->assertStringContainsString('- ' . \local_jedomi\proxy\system_message::current_user_rule() . "\n", $prompt);
     }
 
     /**

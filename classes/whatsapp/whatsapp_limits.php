@@ -64,11 +64,12 @@ final class whatsapp_limits implements channel_limits {
     /**
      * @var string[] Read tools of the staff (teachers, managers and administrators), offered when the administrator turns
      *      the staff tools on: data of other users then leaves the site to Meta. Each tool still follows the role and
-     *      capability rules of the web chat and Telegram.
+     *      capability rules of the web chat and Telegram: the manager reports (inactive_users, courses_without_teacher,
+     *      students_at_risk) are offered to administrators and managers only, as on Telegram.
      */
     public const STAFF_READ_TOOLS = [
         'describe_table', 'search_tables', 'execute_sql', 'get_site_config', 'site_overview', 'ws_search', 'ws_describe',
-        'admin_search', 'admin_describe', 'list_agents',
+        'admin_search', 'admin_describe', 'list_agents', 'inactive_users', 'courses_without_teacher', 'students_at_risk',
     ];
 
     /**

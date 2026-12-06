@@ -324,6 +324,24 @@ final class whatsapp_channel_test extends \advanced_testcase {
     }
 
     /**
+     * Teachers, managers and administrators are offered my_courses on WhatsApp, with the staff tools off and on, as on
+     * Telegram: their own courses only, never my_grades nor my_assignments, which stay for the students.
+     */
+    public function test_the_staff_are_offered_my_courses(): void {
+        $teacherid = (int) $this->getDataGenerator()->create_user()->id;
+        foreach ([0, 1] as $stafftools) {
+            set_config('whatsapp_staff_tools', $stafftools, 'local_jedomi');
+            $runner = (new whatsapp_channel())->tool_runner();
+            foreach (['teacher' => $teacherid, 'manager' => $teacherid, 'admin' => (int) get_admin()->id] as $role => $userid) {
+                $tools = self::names($runner->tool_definitions($role, $userid));
+                $this->assertContains('my_courses', $tools, "{$role}, staff tools {$stafftools}");
+                $this->assertNotContains('my_grades', $tools, "{$role}, staff tools {$stafftools}");
+                $this->assertNotContains('my_assignments', $tools, "{$role}, staff tools {$stafftools}");
+            }
+        }
+    }
+
+    /**
      * With the staff tools on and no writes (the default of the writes setting) the staff read tools are offered,
      * never a write: no web service execution, admin setting or agent change.
      */
@@ -384,7 +402,7 @@ final class whatsapp_channel_test extends \advanced_testcase {
      * the bulk messages are never among them; an unknown writes value opens no write.
      */
     public function test_the_tools_are_always_some_of_the_telegram_tools(): void {
-        $telegram = (new \ReflectionClassConstant(\local_jedomi\telegram\manager::class, 'SUPPORTED_TOOLS'))->getValue();
+        $telegram = \local_jedomi\telegram\manager::supported_tools();
         foreach (['0', '1'] as $staff) {
             foreach (['', 'none', 'noncritical', 'all', 'other'] as $writes) {
                 set_config('whatsapp_staff_tools', $staff, 'local_jedomi');

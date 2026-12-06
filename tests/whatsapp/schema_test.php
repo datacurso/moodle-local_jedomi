@@ -40,8 +40,8 @@ final class schema_test extends \advanced_testcase {
         'local_jedomi_whatsapp_usage',
     ];
 
-    /** @var int Version whose upgrade step creates the WhatsApp tables. */
-    private const UPGRADE_VERSION = 2026112600;
+    /** @var int Version whose upgrade step creates the WhatsApp tables: after 1.0.1 (2026120300), so 1.0.1 sites run it. */
+    private const UPGRADE_VERSION = 2026120400;
 
     /**
      * Longest BSUID Meta documents: two country letters, a dot and 128 alphanumeric characters (131 characters).
