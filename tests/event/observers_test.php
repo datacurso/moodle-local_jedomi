@@ -650,6 +650,25 @@ final class observers_test extends \advanced_testcase {
     }
 
     /**
+     * A grade in a course excluded from Jedomi is not notified on Telegram: the queued task completes without an
+     * exception (so it is not retried), sends nothing and records nothing.
+     *
+     * @return void
+     */
+    public function test_grade_in_an_excluded_course_is_not_notified(): void {
+        [$student, $assign, $course] = $this->linked_student_with_assignment();
+        set_config('course_mode', 'exclude', 'local_jedomi');
+        set_config('course_list', (string) $course->id, 'local_jedomi');
+
+        $grade = $this->fire_graded_event($assign, $student, 64.0);
+        $this->notification_task($student, $assign, (int) $grade->id)->execute();
+        $this->runAdhocTasks(send_grade_notification::class);
+
+        $this->assert_nothing_sent_nor_recorded($student);
+        $this->assertSame([], \core\task\manager::get_adhoc_tasks(send_grade_notification::class), 'Not retried');
+    }
+
+    /**
      * RES-004 / REL-001: a course module deleted before the task runs is not notified and the task completes.
      *
      * @return void

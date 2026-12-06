@@ -336,6 +336,22 @@ final class whatsapp_grade_notification_test extends \advanced_testcase {
     }
 
     /**
+     * A grade in a course excluded from Jedomi sends no template and records nothing as notified on WhatsApp.
+     */
+    public function test_a_grade_in_an_excluded_course_is_not_notified(): void {
+        [$student, $assign, $course] = $this->linked_student_with_assignment();
+        set_config('course_mode', 'exclude', 'local_jedomi');
+        set_config('course_list', (string) $course->id, 'local_jedomi');
+
+        $this->grade($assign, $student);
+
+        $this->assertSame([], $this->client->calls_to('send_template'));
+        $stored = json_decode((string) get_user_preferences('local_jedomi_grade_notifications', '', $student->id), true);
+        $this->assertEmpty($stored['whatsapp'] ?? []);
+        $this->assertSame([], $this->queued(), 'A skipped notification is not retried');
+    }
+
+    /**
      * A regrade with the same grade is not notified again.
      */
     public function test_the_same_grade_is_not_notified_twice(): void {

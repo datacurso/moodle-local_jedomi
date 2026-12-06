@@ -23,7 +23,7 @@
     * none
 
     Data attributes required for JS:
-    * none
+    * data-modal="confirmation" (with its data-modal-* strings) on the unlink button: core/utility asks for confirmation
 
     Context variables required for this template:
     * notconfigured bool - The channel is not configured (only administrators reach this state)
@@ -87,7 +87,11 @@
             <form method="post" action="{{actionurl}}">
                 <input type="hidden" name="sesskey" value="{{sesskey}}">
                 <input type="hidden" name="action" value="unlink">
-                <button type="submit" class="btn btn-outline-danger btn-sm">
+                <button type="submit" class="btn btn-outline-danger btn-sm"
+                    data-modal="confirmation" data-modal-type="delete"
+                    data-modal-title-str='["unlink", "local_jedomi"]'
+                    data-modal-content-str='["whatsapp_unlink_confirm", "local_jedomi"]'
+                    data-modal-yes-button-str='["unlink", "local_jedomi"]'>
                     {{#pix}} e/remove_link, core {{/pix}}{{#str}} unlink, local_jedomi {{/str}}
                 </button>
             </form>

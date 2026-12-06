@@ -286,8 +286,10 @@ settings. The card just saved, or with errors in its form, opens expanded.
 - **Limits and costs**: messages per minute, block time, conversation turns, AI response timeout, monthly message limit
   per student and opt-out error codes.
 - **Staff**: tools for teachers, managers and administrators, off by default. **Staff tools on WhatsApp** offers the
-  read tools of Telegram (database queries, site overview, web service and admin setting search, agent list) with
-  their usual role and permission checks. **Staff changes on WhatsApp**: none (default, read only), non-critical (web
+  read tools of Telegram (database queries, site overview, web service and admin setting search, agent list, and the
+  manager reports `inactive_users`, `courses_without_teacher` and `students_at_risk` for administrators and managers)
+  with their usual role and permission checks. `my_courses` (the courses of the user, with their role in each one) is
+  offered to teachers, managers and administrators whether the staff tools are on or off. **Staff changes on WhatsApp**: none (default, read only), non-critical (web
   service functions allowed for the role, admin settings and agents) or all (critical changes too, with the
   confirmation word). **Days a staff link can go unused**: 1 to 30, default 7 (students: 30). Turning the staff tools
   on sends data of other users (names, grades, query results) to Meta in the answers and confirmation cards.

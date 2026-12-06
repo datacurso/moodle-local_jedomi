@@ -113,6 +113,10 @@ class observers {
             // The student cannot see the grade yet: it is hidden, not released or anonymous.
             return;
         }
+        if (!\local_jedomi\course_access::is_course_in_jedomi((int) $cm->course)) {
+            // A course excluded from Jedomi gets no notification; returning (not throwing) means no retry.
+            return;
+        }
         // A grade deleted or reset to ungraded before the task runs is not notified.
         if (self::grade_value($gradeid) === '') {
             return;
@@ -148,6 +152,10 @@ class observers {
             !$cm || !$DB->record_exists('assign_grades', ['id' => $gradeid, 'assignment' => $cm->instance, 'userid' => $userid])
                 || !student_data_service::assign_grade_is_visible((int) $cm->instance, (int) $cm->course, $userid)
         ) {
+            return;
+        }
+        if (!\local_jedomi\course_access::is_course_in_jedomi((int) $cm->course)) {
+            // A course excluded from Jedomi gets no notification.
             return;
         }
         // A grade deleted or reset to ungraded before the task runs is not notified.

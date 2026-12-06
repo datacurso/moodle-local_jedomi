@@ -1444,6 +1444,7 @@ $string['whatsapp_template_language_help'] = 'Código de idioma de las plantilla
 $string['whatsapp_template_reply_ready'] = 'Plantilla de respuesta lista';
 $string['whatsapp_template_reply_ready_help'] = 'Nombre de la plantilla utility aprobada por Meta que avisa a un estudiante de que tiene una respuesta pendiente mientras la ventana de 24 horas está cerrada. No tiene variables. Déjelo en blanco para usar reply_ready.';
 $string['whatsapp_templates_heading'] = 'Plantillas de mensajes de WhatsApp';
+$string['whatsapp_unlink_confirm'] = 'Esto elimina la vinculación de WhatsApp de su cuenta, su conversación con Jedomi en WhatsApp y las acciones pendientes de su confirmación. ¿Está seguro?';
 $string['whatsapp_unlinked_notice'] = 'WhatsApp se desvinculó y sus datos se eliminaron.';
 $string['whatsapp_usage_heading'] = 'Uso por mes';
 $string['whatsapp_usage_help'] = 'Mensajes de WhatsApp de todos los usuarios en cada uno de los últimos 12 meses. Meta factura las plantillas y las conversaciones: consulte el costo en la facturación de la cuenta de WhatsApp Business.';

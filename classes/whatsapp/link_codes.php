@@ -91,6 +91,29 @@ final class link_codes {
     }
 
     /**
+     * Replace the pending code of a user with a new one that carries the same consent; the pending code is removed.
+     *
+     * The consent is kept only with a pending code, so without one (never given, used or expired) nothing is renewed
+     * and the user must accept the consent again.
+     *
+     * @param int $userid User id.
+     * @return string|null The new code, or null when the user has no pending code.
+     */
+    public static function renew(int $userid): ?string {
+        $stored = self::cache()->get(self::user_key($userid));
+        $data = is_string($stored) ? json_decode($stored, true) : null;
+        if (!is_array($data) || !is_string($data['code'] ?? null) || !is_string($data['consent'] ?? null)) {
+            return null;
+        }
+        $consent = consent::from_json($data['consent']);
+        if ($consent === null) {
+            return null;
+        }
+        self::invalidate($userid, $data['code']);
+        return self::generate($userid, $consent);
+    }
+
+    /**
      * Remove a used code.
      *
      * @param int $userid User id.

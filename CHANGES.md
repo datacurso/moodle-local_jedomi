@@ -85,6 +85,10 @@
 - A right Telegram PIN with more than one action waiting runs none, as the confirmation word already did
 - WhatsApp messages received before the channel was turned off wait pending until it is on again, not lost
 - PHPDoc parameter types accepted by moodlecheck (native types or `T[]`, every parameter documented)
+- Grade notifications are not sent on Telegram or WhatsApp for an assignment in a course excluded from Jedomi
+- "Generate a new code" on the WhatsApp profile page issues a new link code with the consent already given, and the
+  previous code stops working
+- Unlinking WhatsApp from the profile asks for confirmation first, as Telegram does
 
 ## 1.0.1 (2026-12-03)
 

@@ -1444,6 +1444,7 @@ $string['whatsapp_template_language_help'] = 'Language code of the approved temp
 $string['whatsapp_template_reply_ready'] = 'Answer ready template';
 $string['whatsapp_template_reply_ready_help'] = 'Name of the utility template approved by Meta that tells a student an answer is waiting while the 24-hour window is closed. It has no variables. Leave blank to use reply_ready.';
 $string['whatsapp_templates_heading'] = 'WhatsApp message templates';
+$string['whatsapp_unlink_confirm'] = 'This removes the WhatsApp link of your account, your conversation with Jedomi on WhatsApp and the actions waiting for your confirmation. Are you sure?';
 $string['whatsapp_unlinked_notice'] = 'WhatsApp was unlinked and its data was removed.';
 $string['whatsapp_usage_heading'] = 'Usage per month';
 $string['whatsapp_usage_help'] = 'WhatsApp messages of all users in each of the last 12 months. Meta bills the templates and the conversations: check the cost in the billing of the WhatsApp Business Account.';

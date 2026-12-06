@@ -17,6 +17,7 @@
 namespace local_jedomi;
 
 use local_jedomi\local\service\whatsapp_link_service;
+use local_jedomi\whatsapp\consent;
 use local_jedomi\whatsapp\link_codes;
 use local_jedomi\whatsapp\manager;
 
@@ -130,6 +131,80 @@ final class whatsapp_profile_page_test extends \advanced_testcase {
             'chat' => 1, 'grades' => 1]);
 
         $this->assertStringNotContainsString('https://wa.me/', $output);
+    }
+
+    /**
+     * "Generate a new code" gives a code different from the pending one, with its consent; the old one is invalid.
+     */
+    public function test_new_code_replaces_the_pending_code(): void {
+        $this->require_provider();
+        $this->resetAfterTest();
+        $this->configure_channel();
+        $user = $this->getDataGenerator()->create_user(['username' => 'wastudent']);
+        $old = link_codes::generate((int) $user->id, new consent(consent::VERSION, [consent::GRADES], time()));
+
+        $output = $this->request_page('wastudent', ['userid' => $user->id, 'action' => 'newcode']);
+
+        $this->assertMatchesRegularExpression(
+            '~https://wa\.me/' . self::NUMBER . '\?text=JEDOMI%20([A-Z2-9]{6})~',
+            $output,
+            $output
+        );
+        preg_match('~text=JEDOMI%20([A-Z2-9]{6})~', $output, $matches);
+        $this->assertNotSame($old, $matches[1]);
+        $this->assertNull(link_codes::resolve($old), 'The previous code is no longer valid');
+        $grant = link_codes::resolve($matches[1]);
+        $this->assertSame((int) $user->id, $grant['userid']);
+        $this->assertSame('grades', $grant['consent']->categories_field());
+    }
+
+    /**
+     * Without a pending code (no consent given, or the code expired) a new code asks for the consent again.
+     */
+    public function test_new_code_without_a_pending_code_shows_the_consent_form(): void {
+        $this->require_provider();
+        $this->resetAfterTest();
+        $this->configure_channel();
+        $user = $this->getDataGenerator()->create_user(['username' => 'wastudent']);
+
+        $output = $this->request_page('wastudent', ['userid' => $user->id, 'action' => 'newcode']);
+
+        $this->assertStringContainsString('name="consent"', $output, $output);
+        $this->assertStringNotContainsString('https://wa.me/', $output);
+    }
+
+    /**
+     * A new code needs the session key: without it nothing is issued and the pending code stays valid.
+     */
+    public function test_new_code_without_sesskey_is_refused(): void {
+        $this->require_provider();
+        $this->resetAfterTest();
+        $this->configure_channel();
+        $user = $this->getDataGenerator()->create_user(['username' => 'wastudent']);
+        $old = link_codes::generate((int) $user->id, new consent(consent::VERSION, [consent::CHAT], time()));
+
+        $output = $this->request_page('wastudent', ['userid' => $user->id, 'action' => 'newcode', 'sesskey' => 'wrong']);
+
+        $this->assertStringNotContainsString('https://wa.me/', $output, $output);
+        $this->assertStringNotContainsString('name="consent"', $output);
+        $this->assertSame((int) $user->id, link_codes::resolve($old)['userid']);
+    }
+
+    /**
+     * Nobody can renew the code of another account: the pending code of that account stays as it was.
+     */
+    public function test_new_code_for_another_account_is_refused(): void {
+        $this->require_provider();
+        $this->resetAfterTest();
+        $this->configure_channel();
+        $this->getDataGenerator()->create_user(['username' => 'wastudent']);
+        $adminid = (int) get_admin()->id;
+        $old = link_codes::generate($adminid, new consent(consent::VERSION, [consent::CHAT], time()));
+
+        $output = $this->request_page('wastudent', ['userid' => $adminid, 'action' => 'newcode']);
+
+        $this->assertStringNotContainsString('https://wa.me/', $output, $output);
+        $this->assertSame($adminid, link_codes::resolve($old)['userid']);
     }
 
     /**

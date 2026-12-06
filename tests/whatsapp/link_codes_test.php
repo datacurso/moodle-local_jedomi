@@ -117,6 +117,38 @@ final class link_codes_test extends \advanced_testcase {
     }
 
     /**
+     * Renewing gives a different code with the consent of the pending one, and the pending code resolves no more.
+     */
+    public function test_renew_replaces_the_pending_code_and_keeps_its_consent(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $old = link_codes::generate((int) $user->id, new consent(consent::VERSION, [consent::GRADES], self::NOW));
+
+        $new = link_codes::renew((int) $user->id);
+
+        $this->assertNotNull($new);
+        $this->assertNotSame($old, $new);
+        $this->assertNull(link_codes::resolve($old));
+        $grant = link_codes::resolve($new);
+        $this->assertSame((int) $user->id, $grant['userid']);
+        $this->assertSame('grades', $grant['consent']->categories_field());
+        $this->assertSame(self::NOW, $grant['consent']->acceptedat);
+    }
+
+    /**
+     * Without a pending code there is no consent to reuse, so nothing is renewed.
+     */
+    public function test_renew_without_a_pending_code_gives_nothing(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $code = link_codes::generate((int) $user->id, self::consent());
+        link_codes::invalidate((int) $user->id, $code);
+
+        $this->assertNull(link_codes::renew((int) $user->id));
+        $this->assertNull(link_codes::renew((int) $this->getDataGenerator()->create_user()->id));
+    }
+
+    /**
      * A used code is removed and resolves no more.
      */
     public function test_invalidated_code_does_not_resolve(): void {

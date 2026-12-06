@@ -63,7 +63,8 @@ if (!$available && !is_siteadmin() && $link === null) {
 }
 $roleok = local_jedomi_channel_role_allowed_for('whatsapp', $userid);
 
-if (optional_param('action', '', PARAM_ALPHA) === 'unlink') {
+$action = optional_param('action', '', PARAM_ALPHA);
+if ($action === 'unlink') {
     // Any user can unlink, even when their role can no longer use the channel.
     require_sesskey();
     if ($link !== null) {
@@ -82,15 +83,22 @@ $codeexpiry = 0;
 $consentformhtml = '';
 if ($link === null && $available && $roleok) {
     // Without the consent, with at least one category, no code is generated.
-    $form = new whatsapp_consent_form($pageurl);
     $now = \core\di::get(\core\clock::class)->time();
-    $consent = $form->get_consent($now);
-    if ($consent !== null) {
-        $code = link_codes::generate($userid, $consent);
-        $codeexpiry = $now + link_codes::TTL;
-    } else {
-        $consentformhtml = $form->render();
+    if ($action === 'newcode') {
+        // A new code reuses the consent of the pending one; without a pending code the consent is asked again.
+        require_sesskey();
+        $code = link_codes::renew($userid) ?? '';
     }
+    if ($code === '') {
+        $form = new whatsapp_consent_form($pageurl);
+        $consent = $form->get_consent($now);
+        if ($consent !== null) {
+            $code = link_codes::generate($userid, $consent);
+        } else {
+            $consentformhtml = $form->render();
+        }
+    }
+    $codeexpiry = $code !== '' ? $now + link_codes::TTL : 0;
 }
 
 if ($link !== null) {
