@@ -66,7 +66,7 @@ final class language_test extends \basic_testcase {
         // (agent_runner), profiler origins (query_log report entity), spoken placeholders (speech_service), Telegram guide steps
         // (integrations_tab), tool progress labels (webhook_handler, by the name of the tool the AI calls) and the
         // corners, sides, distances and length errors of personalization_settings_form, and the verification results of
-        // the custom AI service (custom_verify_<reason>, verify_custom_service and settings_extension).
+        // the custom AI service (custom_verify_<reason>, verify_custom_service and ai_settings_service).
         $dynamic = [
             '/^privacy:metadata/', '/^jedomi:/', '/^cachedef_/', '/^messageprovider:/', '/^pluginname$/',
             '/_help$/',

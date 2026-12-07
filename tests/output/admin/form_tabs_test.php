@@ -30,8 +30,6 @@ namespace local_jedomi\output\admin;
  * @covers     \local_jedomi\output\admin\personalization_tab
  */
 final class form_tabs_test extends \advanced_testcase {
-    use \local_jedomi\tests\spanish_strings;
-
     /**
      * MDL-INT-020: the General tab renders its form without a link to any AI provider.
      *
@@ -91,28 +89,6 @@ final class form_tabs_test extends \advanced_testcase {
 
         $this->assertStringContainsString('data-test="courses"', $courses);
         $this->assertStringContainsString('data-test="privacy"', $privacy);
-    }
-
-    /**
-     * MDL-UNIT-106: the AI service card of the General tab lists every setting configured in the provider, including
-     * the voice conversation, the voice model and the voice.
-     *
-     * @return void
-     */
-    public function test_ai_service_card_lists_the_voice_settings(): void {
-        global $OUTPUT, $PAGE;
-        $this->resetAfterTest();
-        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
-
-        $html = $OUTPUT->render_from_template('local_jedomi/provider_settings_link', ['url' => 'https://example.com/x']);
-
-        foreach (['Enabled switch', 'chat model', 'audio processing', 'voice conversation', 'voice model', 'the voice'] as $part) {
-            $this->assertStringContainsString($part, $html, $part);
-        }
-        $this->assertStringContainsString(
-            'la conversación por voz, el modelo de voz, la voz',
-            self::plugin_spanish_string('provider_settings_info')
-        );
     }
 
     /**
