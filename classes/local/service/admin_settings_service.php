@@ -172,7 +172,12 @@ class admin_settings_service {
      */
     private static function save_logged(string $name, string $value): void {
         $previous = get_config('local_jedomi', $name);
-        set_config($name, $value, 'local_jedomi', $previous === false || (string) $previous !== $value);
+        if ($previous !== false && (string) $previous === $value) {
+            return;
+        }
+        // Moodle 4.4 set_config() has no logging argument, so the row is written explicitly.
+        set_config($name, $value, 'local_jedomi');
+        add_to_config_log($name, $previous === false ? null : (string) $previous, $value, 'local_jedomi');
     }
 
     /**

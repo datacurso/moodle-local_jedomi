@@ -1,0 +1,279 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace local_jedomi\local\service;
+
+use local_jedomi\ai\ai_service;
+
+/**
+ * Tests for the AI service settings of the "AI service" tab.
+ *
+ * @package    local_jedomi
+ * @category   test
+ * @copyright  2026 Datacurso <developer@datacurso.com>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @covers     \local_jedomi\local\service\ai_settings_service
+ */
+final class ai_settings_service_test extends \advanced_testcase {
+    /**
+     * Valid submitted values of the tab, with every feature switch off.
+     *
+     * @param array $overrides Values replacing the defaults.
+     * @return array
+     */
+    private function valid_data(array $overrides = []): array {
+        return array_merge([
+            'enabled' => 1,
+            'custom_gateway_url' => 'https://api.example.com/v1',
+            'custom_api_key' => 'sk-new-key',
+            'custom_allow_http' => 0,
+            'custom_verified' => 1,
+            'custom_model' => 'meta-llama/Llama-3.3-70B-Instruct',
+            'custom_files_enabled' => 0,
+            'custom_vision_model' => '',
+            'custom_documents_enabled' => 0,
+            'custom_docservice_url' => '',
+            'custom_audio_enabled' => 0,
+            'custom_audio_model' => '',
+            'custom_voice_enabled' => 0,
+            'custom_speech_model' => '',
+            'custom_speech_voice' => '',
+            'custom_max_tokens' => '',
+            'custom_context_window' => '',
+            'ai_timeout' => '60',
+        ], $overrides);
+    }
+
+    /**
+     * Allow any public address without resolving it, and remember the address and key of valid_data() as verified.
+     *
+     * @return void
+     */
+    private function verify_pair(): void {
+        set_config('curlsecurityblockedhosts', '');
+        set_config('curlsecurityallowedport', '');
+        ai_service::remember_verified('https://api.example.com', 'sk-new-key');
+    }
+
+    /**
+     * Valid values pass validation.
+     *
+     * @return void
+     */
+    public function test_validation_accepts_valid_values(): void {
+        $this->resetAfterTest();
+        $this->verify_pair();
+
+        $this->assertSame([], ai_settings_service::validate($this->valid_data()));
+    }
+
+    /**
+     * The address and key must be the verified pair; a changed address must be verified again.
+     *
+     * @return void
+     */
+    public function test_connection_must_be_verified(): void {
+        $this->resetAfterTest();
+        $this->verify_pair();
+
+        $this->assertSame(
+            ['custom_gateway_url' => get_string('error_custom_not_verified', 'local_jedomi')],
+            ai_settings_service::validate($this->valid_data(['custom_gateway_url' => 'https://other.example.com']))
+        );
+        $this->assertSame(
+            ['custom_gateway_url' => get_string('error_custom_not_verified', 'local_jedomi')],
+            ai_settings_service::validate($this->valid_data(['custom_api_key' => 'sk-other']))
+        );
+        $this->assertSame(
+            ['custom_gateway_url' => get_string('custom_verify_invalid_url', 'local_jedomi')],
+            ai_settings_service::validate($this->valid_data(['custom_gateway_url' => 'not a url']))
+        );
+        $this->assertSame(
+            ['custom_gateway_url' => get_string('custom_verify_http_not_allowed', 'local_jedomi')],
+            ai_settings_service::validate($this->valid_data(['custom_gateway_url' => 'http://api.example.com']))
+        );
+    }
+
+    /**
+     * An empty key keeps the saved key, but only for the saved address.
+     *
+     * @return void
+     */
+    public function test_empty_key_is_accepted_only_for_the_saved_address(): void {
+        $this->resetAfterTest();
+        $this->verify_pair();
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('custom_api_key', 'sk-new-key', 'local_jedomi');
+
+        $this->assertSame([], ai_settings_service::validate($this->valid_data(['custom_api_key' => ''])));
+        $this->assertSame(
+            ['custom_api_key' => get_string('custom_verify_key_required', 'local_jedomi')],
+            ai_settings_service::validate($this->valid_data([
+                'custom_api_key' => '',
+                'custom_gateway_url' => 'https://b.example.com',
+            ]))
+        );
+    }
+
+    /**
+     * Model ids, switches, tokens and window: invalid values and their errors.
+     *
+     * @dataProvider bad_values_provider
+     * @param array $overrides Submitted values.
+     * @param array $expected Expected errors as [field => string key].
+     * @return void
+     */
+    public function test_invalid_values_are_rejected(array $overrides, array $expected): void {
+        $this->resetAfterTest();
+        $this->verify_pair();
+
+        $errors = ai_settings_service::validate($this->valid_data($overrides));
+
+        $this->assertSame(array_map(static fn(string $key): string => get_string($key, 'local_jedomi'), $expected), $errors);
+    }
+
+    /**
+     * Invalid values and their errors.
+     *
+     * @return array
+     */
+    public static function bad_values_provider(): array {
+        return [
+            'no chat model' => [['custom_model' => ''], ['custom_model' => 'error_custom_model_required']],
+            'spaces in a model' => [['custom_model' => 'my model'], ['custom_model' => 'error_custom_model_invalid']],
+            'markup in a model' => [['custom_files_enabled' => 1, 'custom_vision_model' => '<b>x</b>'],
+                ['custom_vision_model' => 'error_custom_model_invalid']],
+            'images on without a model' => [['custom_files_enabled' => 1],
+                ['custom_vision_model' => 'error_custom_model_required_switch']],
+            'audio on without a model' => [['custom_audio_enabled' => 1],
+                ['custom_audio_model' => 'error_custom_model_required_switch']],
+            'voice without audio' => [['custom_voice_enabled' => 1, 'custom_speech_model' => 'tts', 'custom_speech_voice' => 'af'],
+                ['custom_voice_enabled' => 'error_voice_requires_audio']],
+            'voice without a model' => [['custom_audio_enabled' => 1, 'custom_audio_model' => 'whisper',
+                'custom_voice_enabled' => 1, 'custom_speech_voice' => 'af'],
+                ['custom_speech_model' => 'error_custom_model_required_switch']],
+            'voice without a voice' => [['custom_audio_enabled' => 1, 'custom_audio_model' => 'whisper',
+                'custom_voice_enabled' => 1, 'custom_speech_model' => 'tts'],
+                ['custom_speech_voice' => 'error_custom_voice_required']],
+            'documents without images' => [['custom_documents_enabled' => 1,
+                'custom_docservice_url' => 'https://docs.example.com'],
+                ['custom_documents_enabled' => 'error_documents_require_vision']],
+            'documents without an address' => [['custom_files_enabled' => 1, 'custom_vision_model' => 'vl',
+                'custom_documents_enabled' => 1], ['custom_docservice_url' => 'error_docservice_url_required']],
+            'documents over public http' => [['custom_files_enabled' => 1, 'custom_vision_model' => 'vl',
+                'custom_documents_enabled' => 1, 'custom_docservice_url' => 'http://docs.example.com'],
+                ['custom_docservice_url' => 'custom_verify_http_not_allowed']],
+            'documents address with a query' => [['custom_files_enabled' => 1, 'custom_vision_model' => 'vl',
+                'custom_documents_enabled' => 1, 'custom_docservice_url' => 'https://docs.example.com/?key=1'],
+                ['custom_docservice_url' => 'custom_verify_invalid_url']],
+            'bad max tokens' => [['custom_max_tokens' => '12.5'], ['custom_max_tokens' => 'error_invalid_max_tokens']],
+            'bad context window' => [['custom_context_window' => 'big'],
+                ['custom_context_window' => 'error_invalid_context_window']],
+            'context window too small' => [['custom_context_window' => '512'],
+                ['custom_context_window' => 'error_invalid_context_window']],
+            'context window too large' => [['custom_context_window' => '20000000'],
+                ['custom_context_window' => 'error_invalid_context_window']],
+            'zero timeout' => [['ai_timeout' => '0'], ['ai_timeout' => 'error_invalid_ai_timeout']],
+            'negative timeout' => [['ai_timeout' => '-5'], ['ai_timeout' => 'error_invalid_ai_timeout']],
+            'text timeout' => [['ai_timeout' => 'soon'], ['ai_timeout' => 'error_invalid_ai_timeout']],
+        ];
+    }
+
+    /**
+     * The timeout is optional in a submission (an older caller keeps the saved value).
+     *
+     * @return void
+     */
+    public function test_a_submission_without_timeout_is_valid(): void {
+        $this->resetAfterTest();
+        $this->verify_pair();
+        $data = $this->valid_data();
+        unset($data['ai_timeout']);
+
+        $this->assertSame([], ai_settings_service::validate($data));
+    }
+
+    /**
+     * The answer must fit in the window: the typed one, or the one detected for the chat model.
+     *
+     * @return void
+     */
+    public function test_max_tokens_must_fit_in_the_context_window(): void {
+        $this->resetAfterTest();
+        $this->verify_pair();
+
+        $errors = ai_settings_service::validate($this->valid_data([
+            'custom_context_window' => '2048',
+            'custom_max_tokens' => '4000',
+        ]));
+
+        $this->assertSame(
+            ['custom_max_tokens' => get_string('error_max_tokens_exceed_context', 'local_jedomi', 2048)],
+            $errors
+        );
+        $this->assertSame([], ai_settings_service::validate($this->valid_data([
+            'custom_context_window' => '2048',
+            'custom_max_tokens' => '1000',
+        ])));
+    }
+
+    /**
+     * The window limits are the ones of the service constants.
+     *
+     * @return void
+     */
+    public function test_context_window_bounds(): void {
+        $this->resetAfterTest();
+        $this->verify_pair();
+
+        foreach ([ai_settings_service::MIN_CONTEXT_WINDOW, ai_settings_service::MAX_CONTEXT_WINDOW] as $window) {
+            $this->assertArrayNotHasKey(
+                'custom_context_window',
+                ai_settings_service::validate($this->valid_data(['custom_context_window' => (string) $window]))
+            );
+        }
+        foreach ([ai_settings_service::MIN_CONTEXT_WINDOW - 1, ai_settings_service::MAX_CONTEXT_WINDOW + 1] as $window) {
+            $this->assertArrayHasKey(
+                'custom_context_window',
+                ai_settings_service::validate($this->valid_data(['custom_context_window' => (string) $window]))
+            );
+        }
+    }
+
+    /**
+     * The id pattern accepts plausible ids only.
+     *
+     * @return void
+     */
+    public function test_custom_id_pattern(): void {
+        $this->assertSame(1, preg_match(ai_settings_service::CUSTOM_ID_PATTERN, 'meta-llama/Llama-3.3:70B@x+1'));
+        $this->assertSame(0, preg_match(ai_settings_service::CUSTOM_ID_PATTERN, 'two words'));
+        $this->assertSame(0, preg_match(ai_settings_service::CUSTOM_ID_PATTERN, str_repeat('a', 201)));
+    }
+
+    /**
+     * The saved max tokens default to the value that fits the window, and are clamped.
+     *
+     * @return void
+     */
+    public function test_custom_max_tokens_default_and_clamp(): void {
+        $this->assertSame(ai_service::default_custom_max_tokens(4096), ai_settings_service::custom_max_tokens('', 4096));
+        $this->assertSame(
+            \local_jedomi\ai\model_settings::MAX_MAX_TOKENS,
+            ai_settings_service::custom_max_tokens('999999', 0)
+        );
+    }
+}
