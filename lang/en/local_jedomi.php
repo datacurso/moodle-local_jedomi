@@ -582,6 +582,8 @@ $string['personalization_side_right'] = 'Right side';
 $string['personalization_welcome_message'] = 'Welcome message';
 $string['personalization_welcome_message_help'] = 'Text shown at the start of a new conversation in the panel. You can use {assistantname}, {firstname}, {username} (full name of the user) and {coursename} (empty outside a course). Up to 1000 characters; empty uses the default message in the language of each user.';
 $string['personalization_welcome_message_toolong'] = 'The welcome message can have at most {$a} characters.';
+$string['plugindisabled'] = '{$a} is not enabled on this site. Please contact your site administrator.';
+$string['plugindisabled_admin'] = '{$a->name} is disabled. You can enable it in the <a href="{$a->url}">AI service settings</a>.';
 $string['pluginname'] = 'Jedomi AI Sidebar';
 $string['preview_detail_confirmation'] = 'The preview does not run actions that change data; they need the confirmation of the user.';
 $string['preview_detail_loop'] = 'The same tool was called {$a} times with the same arguments.';

@@ -618,5 +618,12 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026111908, 'local', 'jedomi');
     }
 
+    if ($oldversion < 2026120400) {
+        // Jedomi keeps its own Enabled flag: copy the one of the Datacurso AI provider when it exists.
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_enabled_flag();
+        upgrade_plugin_savepoint(true, 2026120400, 'local', 'jedomi');
+    }
+
     return true;
 }

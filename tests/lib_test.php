@@ -791,27 +791,41 @@ final class lib_test extends \advanced_testcase {
      */
     public function test_profile_link_needs_every_condition(string $missing): void {
         global $DB;
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state is not available.');
-        }
         $this->resetAfterTest();
         $user = $this->getDataGenerator()->create_user();
         $managerroleid = (int) $DB->get_field('role', 'id', ['shortname' => 'manager']);
         role_assign($managerroleid, $user->id, \context_system::instance());
         $this->setUser($user);
-        \aiprovider_datacurso\local\plugin_settings::set_enabled('local_jedomi', true);
+        \local_jedomi\plugin_state::set_enabled(true);
         set_config('telegram_enabled', 1, 'local_jedomi');
         set_config('telegram_bot_verified', 1, 'local_jedomi');
         $this->assertTrue($this->profile_offers_telegram(), 'With every condition met the link is shown');
 
         match ($missing) {
-            'jedomi' => \aiprovider_datacurso\local\plugin_settings::set_enabled('local_jedomi', false),
+            'jedomi' => \local_jedomi\plugin_state::set_enabled(false),
             'integration' => set_config('telegram_enabled', 0, 'local_jedomi'),
             'verified' => set_config('telegram_bot_verified', 0, 'local_jedomi'),
             'role' => set_config('telegram_hidden_roles', (string) $managerroleid, 'local_jedomi'),
         };
 
         $this->assertFalse($this->profile_offers_telegram());
+    }
+
+    /**
+     * PES-S6, PES-S8: the shared disabled error comes from the local_jedomi strings and is null while enabled.
+     */
+    public function test_plugin_disabled_error_follows_the_plugin_state(): void {
+        $this->resetAfterTest();
+        \local_jedomi\plugin_state::set_enabled(true);
+        $this->assertNull(local_jedomi_plugin_disabled_error());
+
+        \local_jedomi\plugin_state::set_enabled(false);
+        $error = local_jedomi_plugin_disabled_error();
+        $this->assertSame('plugindisabled', $error['code']);
+        $this->assertSame(
+            get_string('plugindisabled', 'local_jedomi', get_string('pluginname', 'local_jedomi')),
+            $error['message']
+        );
     }
 
     /**

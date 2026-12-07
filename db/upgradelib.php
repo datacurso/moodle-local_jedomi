@@ -77,6 +77,25 @@ function local_jedomi_upgrade_ai_service(): void {
 }
 
 /**
+ * Copy the Enabled flag that the retired Datacurso AI provider kept for Jedomi to the local_jedomi/enabled setting.
+ *
+ * Only when local_jedomi/enabled is not set yet and the provider flag exists; an unset provider flag leaves the
+ * plugin enabled (unset means enabled). The provider setting is left untouched and a second run changes nothing.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_enabled_flag(): void {
+    if (get_config('local_jedomi', 'enabled') !== false) {
+        return;
+    }
+    $providerflag = get_config('aiprovider_datacurso', 'plugin_enabled_local_jedomi');
+    if ($providerflag === false) {
+        return;
+    }
+    \local_jedomi\plugin_state::set_enabled(!empty($providerflag));
+}
+
+/**
  * Keep one rating for repeated clicks on the same answer, from before ratings had a message id.
  *
  * Ratings of the same user, chat session and answer excerpt are the same answer rated several times: only the newest

@@ -582,6 +582,8 @@ $string['personalization_side_right'] = 'El lado derecho';
 $string['personalization_welcome_message'] = 'Mensaje de bienvenida';
 $string['personalization_welcome_message_help'] = 'Texto que se muestra al comenzar una conversación nueva en el panel. Puede usar {assistantname}, {firstname}, {username} (nombre completo del usuario) y {coursename} (vacío fuera de un curso). Hasta 1000 caracteres; vacío usa el mensaje predeterminado en el idioma de cada usuario.';
 $string['personalization_welcome_message_toolong'] = 'El mensaje de bienvenida puede tener como máximo {$a} caracteres.';
+$string['plugindisabled'] = '{$a} no está habilitado en este sitio. Póngase en contacto con el administrador del sitio.';
+$string['plugindisabled_admin'] = '{$a->name} está deshabilitado. Puede habilitarlo en la <a href="{$a->url}">configuración del servicio de IA</a>.';
 $string['pluginname'] = 'Panel lateral de IA Jedomi';
 $string['preview_detail_confirmation'] = 'La vista previa no ejecuta acciones que modifican datos; necesitan la confirmación del usuario.';
 $string['preview_detail_loop'] = 'Se llamó {$a} veces a la misma herramienta con los mismos argumentos.';

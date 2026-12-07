@@ -106,7 +106,8 @@ final class plugin_state_test extends \advanced_testcase {
 
         $this->assertTrue(xmldb_local_jedomi_upgrade(2026102901));
 
-        $this->assertFalse(get_config('local_jedomi', 'enabled'));
+        // Step 2026102902 deletes the old switch; step 2026120400 then copies the provider flag ('0') back.
+        $this->assertSame('0', get_config('local_jedomi', 'enabled'));
         $this->assertSame('jedomi/zai-org/GLM-5.3-Flash', get_config('local_jedomi', 'model'));
         $this->assertSame('4096', get_config('local_jedomi', 'max_tokens'));
         $this->assertSame('0', get_config('aiprovider_datacurso', 'plugin_enabled_local_jedomi'));

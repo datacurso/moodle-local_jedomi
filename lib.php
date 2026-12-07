@@ -29,9 +29,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-use aiprovider_datacurso\local\plugin_settings;
-use aiprovider_datacurso\local\suite_plugins;
-
 /**
  * Legacy before_footer callback — now handled by the hook system.
  *
@@ -444,7 +441,7 @@ function local_jedomi_myprofile_navigation(\core_user\output\myprofile\tree $tre
         return;
     }
 
-    if (!plugin_settings::is_enabled('local_jedomi')) {
+    if (!\local_jedomi\plugin_state::is_enabled()) {
         return;
     }
 
@@ -607,20 +604,16 @@ function local_jedomi_page_location(string $path, string $pagetype, bool $incour
 }
 
 /**
- * Error to answer when Jedomi is disabled in the Datacurso AI provider.
+ * Error to answer when Jedomi is disabled.
  *
  * Shared by the endpoints that answer JSON or SSE ({"error": {"code", "message"}}) and by the Telegram
- * bot. The message is the provider's plain-text "not enabled" string (plugindisabled), without the
- * administrator link that plugin_settings::require_enabled() adds for HTML pages.
+ * bot. The message is the plain-text "not enabled" string (plugindisabled) of local_jedomi, without the
+ * administrator link that plugin_state::require_enabled() adds for HTML pages.
  *
  * @return array|null ['code' => 'plugindisabled', 'message' => ...], or null when Jedomi is enabled.
  */
 function local_jedomi_plugin_disabled_error(): ?array {
-    if (plugin_settings::is_enabled('local_jedomi')) {
-        return null;
-    }
-    $name = suite_plugins::get_display_name('local_jedomi');
-    return ['code' => 'plugindisabled', 'message' => get_string('plugindisabled', 'aiprovider_datacurso', $name)];
+    return \local_jedomi\plugin_state::disabled_error();
 }
 
 /**

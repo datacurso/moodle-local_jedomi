@@ -31,6 +31,7 @@ namespace local_jedomi;
  * @covers     ::local_jedomi_upgrade_custom_feature_switches
  * @covers     ::local_jedomi_upgrade_agentwrites_email_default
  * @covers     ::local_jedomi_upgrade_encrypt_secrets
+ * @covers     ::local_jedomi_upgrade_enabled_flag
  */
 final class upgradelib_test extends \advanced_testcase {
     #[\Override]
@@ -685,5 +686,59 @@ final class upgradelib_test extends \advanced_testcase {
         $stored = (string) get_config('local_jedomi', 'hmac_secret');
         $this->assertTrue(\local_jedomi\local\secret_store::is_encrypted($stored));
         $this->assertSame('plain-hmac-before-upgrade', \local_jedomi\local\secret_store::get('hmac_secret'));
+    }
+
+    /**
+     * M44-S4, M44-S5, M44-S6: the provider flag is copied to local_jedomi/enabled only when that is unset.
+     *
+     * @dataProvider enabled_flag_provider
+     * @param string|null $provider Provider flag before the step (null = unset).
+     * @param string|null $local Local flag before the step (null = unset).
+     * @param string|false $expected Local flag after the step (false = unset).
+     */
+    public function test_enabled_flag_is_copied_from_the_provider(?string $provider, ?string $local, $expected): void {
+        unset_config('enabled', 'local_jedomi');
+        unset_config('plugin_enabled_local_jedomi', 'aiprovider_datacurso');
+        if ($provider !== null) {
+            set_config('plugin_enabled_local_jedomi', $provider, 'aiprovider_datacurso');
+        }
+        if ($local !== null) {
+            set_config('enabled', $local, 'local_jedomi');
+        }
+
+        local_jedomi_upgrade_enabled_flag();
+
+        $this->assertSame($expected, get_config('local_jedomi', 'enabled'));
+        $this->assertSame($provider ?? false, get_config('aiprovider_datacurso', 'plugin_enabled_local_jedomi'));
+    }
+
+    /**
+     * Provider flag, local flag and the local flag expected after the step.
+     *
+     * @return array
+     */
+    public static function enabled_flag_provider(): array {
+        return [
+            'provider off, local unset' => ['0', null, '0'],
+            'provider on, local unset' => ['1', null, '1'],
+            'local already set is kept' => ['0', '1', '1'],
+            'provider unset, local unset' => [null, null, false],
+        ];
+    }
+
+    /**
+     * M44-S7: running the step again leaves the same state and writes no extra config_log rows.
+     */
+    public function test_enabled_flag_step_is_idempotent(): void {
+        global $DB;
+        unset_config('enabled', 'local_jedomi');
+        set_config('plugin_enabled_local_jedomi', '0', 'aiprovider_datacurso');
+
+        local_jedomi_upgrade_enabled_flag();
+        $rows = $DB->count_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'enabled']);
+        local_jedomi_upgrade_enabled_flag();
+
+        $this->assertSame('0', get_config('local_jedomi', 'enabled'));
+        $this->assertSame($rows, $DB->count_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'enabled']));
     }
 }

@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_jedomi';
-$plugin->version   = 2026120301;
+$plugin->version   = 2026120400;
 $plugin->requires = 2024042200; // Moodle 4.4.
 $plugin->supported = [404, 404];
 $plugin->maturity  = MATURITY_STABLE;
