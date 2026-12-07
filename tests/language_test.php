@@ -97,6 +97,36 @@ final class language_test extends \basic_testcase {
     }
 
     /**
+     * M44-S12: the strings of the retired Datacurso provider (credit, licence and quota errors, the model catalogue and
+     * the service select) are gone in both languages, and the help texts do not describe the provider.
+     *
+     * @return void
+     */
+    public function test_provider_strings_are_pruned(): void {
+        $root = dirname(__DIR__);
+        $pruned = [
+            'ai_error_license', 'ai_error_nocredit', 'ai_error_quota', 'ai_error_ratelimit',
+            'ai_service', 'ai_service_help',
+            'audio_model', 'audio_model_help', 'speech_model', 'speech_model_help',
+            'speech_voice', 'speech_voice_help', 'vision_model', 'vision_model_help',
+            'files_enabled', 'files_enabled_help', 'audio_enabled', 'audio_enabled_help',
+            'voice_enabled', 'voice_enabled_help',
+        ];
+        foreach (['en', 'es'] as $lang) {
+            $string = [];
+            include($root . "/lang/{$lang}/local_jedomi.php");
+            $this->assertSame([], array_values(array_intersect($pruned, array_keys($string))), "Pruned strings left in {$lang}");
+            foreach ($string as $key => $value) {
+                if (str_starts_with($key, 'privacy:metadata:jedomi_custom')) {
+                    continue;
+                }
+                $this->assertDoesNotMatchRegularExpression('/AI provider|licen[cs]e of the Datacurso|credits? of the Datacurso|'
+                    . 'proveedor de IA|créditos de Datacurso/iu', (string) $value, "{$lang}/{$key} describes the retired provider");
+            }
+        }
+    }
+
+    /**
      * MDL-UNIT-059: Spanish strings use usted consistently, without voseo, tuteo or unnecessary English terms. Quoted
      * examples, code, placeholders, commands and technical identifiers are not checked.
      *
@@ -135,18 +165,12 @@ final class language_test extends \basic_testcase {
     }
 
     /**
-     * U7: the help of the service select and of the document fields describe the documents of the custom service of
+     * U7: the help of the document fields describes the documents of the custom service of
      * 1.6.3: PDF and text files need the documents switch and the document service; Word and PowerPoint are refused.
      *
      * @return void
      */
     public function test_custom_documents_help_is_current(): void {
-        $en = get_string('ai_service_help', 'local_jedomi');
-        $this->assertStringNotContainsString('Documents cannot be read', $en);
-        $this->assertStringContainsString('document service', $en);
-        $es = self::plugin_spanish_string('ai_service_help');
-        $this->assertStringNotContainsString('Los documentos no se pueden leer', $es);
-        $this->assertStringContainsString('servicio de documentos', $es);
         foreach (['custom_docservice_url_help', 'custom_documents_enabled_help'] as $key) {
             $this->assertStringContainsString('.txt', get_string($key, 'local_jedomi'), $key);
             $this->assertStringContainsString('.txt', self::plugin_spanish_string($key), $key);

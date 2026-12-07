@@ -158,45 +158,31 @@ final class provider_test extends provider_testcase {
     }
 
     /**
-     * MDL-INT-079: the declaration includes the pending actions and the conversation sent to the AI service, where the
-     * user is identified with a pseudonymous identifier.
+     * MDL-INT-079: the declaration includes the pending actions of the user.
      */
-    public function test_metadata_declares_pending_actions_and_the_ai_service(): void {
+    public function test_metadata_declares_pending_actions(): void {
         $this->assertNotNull($this->declared_fields('local_jedomi_pending_actions'));
         $this->assertContains('userid', $this->declared_fields('local_jedomi_pending_actions'));
-        $aiservice = $this->declared_fields('jedomi_ai_service');
-        $this->assertNotNull($aiservice, 'The data sent to the AI service must be declared');
-        $this->assertContains('userid', $aiservice);
-        $this->assertContains('messages', $aiservice);
-        foreach (['lang', 'site_id', 'site_url'] as $field) {
-            $this->assertContains($field, $aiservice, "The {$field} the Datacurso provider adds to every request must be declared");
-        }
-        $this->assertStringContainsStringIgnoringCase(
-            'pseudonym',
-            get_string('privacy:metadata:jedomi_ai_service:userid', 'local_jedomi')
-        );
     }
 
     /**
-     * MDL-INT-080: the text read aloud sent to the speech service is declared.
-     * The text of the spoken answers sent to the AI service for the voice conversation is declared.
+     * M44-S3: the build is standalone, so the locations of the retired Datacurso provider (conversations, speech and
+     * files sent through it) are no longer declared and their strings are gone in both languages.
      */
-    public function test_metadata_declares_the_speech_service(): void {
-        $speech = $this->declared_fields('jedomi_speech_service');
-        $this->assertNotNull($speech, 'The text sent for speech must be declared');
-        $this->assertContains('userid', $speech);
-        $this->assertContains('text', $speech);
-        foreach (['lang', 'site_id', 'site_url'] as $field) {
-            $this->assertContains($field, $speech, "The {$field} sent with every speech request must be declared");
+    public function test_metadata_does_not_declare_the_retired_provider_locations(): void {
+        global $CFG;
+        foreach (['jedomi_ai_service', 'jedomi_speech_service', 'jedomi_file_service'] as $name) {
+            $this->assertNull($this->declared_fields($name), "{$name} belongs to the retired provider");
         }
-        $this->assertStringContainsStringIgnoringCase(
-            'Privacy tab',
-            get_string('privacy:metadata:jedomi_speech_service:text', 'local_jedomi')
-        );
-        $this->assertStringContainsStringIgnoringCase(
-            'pseudonym',
-            get_string('privacy:metadata:jedomi_speech_service:userid', 'local_jedomi')
-        );
+        foreach (['en', 'es'] as $lang) {
+            $string = [];
+            require($CFG->dirroot . "/local/jedomi/lang/{$lang}/local_jedomi.php");
+            $leftover = array_filter(
+                array_keys($string),
+                static fn(string $key): bool => preg_match('/^privacy:metadata:jedomi_(ai|speech|file)_service/', $key) === 1
+            );
+            $this->assertSame([], array_values($leftover), "Provider privacy strings left in {$lang}");
+        }
     }
 
     /**
@@ -213,35 +199,7 @@ final class provider_test extends provider_testcase {
             'replaced by placeholders',
             get_string('privacy:metadata:jedomi_custom_ai_service:question', 'local_jedomi')
         );
-    }
-
-    /**
-     * JEDOMI-SEC-007, SEC-JD-096: the files, images and audio sent through the Datacurso AI provider to be read or
-     * transcribed are declared with the fields of the upload and those the provider adds to every request.
-     */
-    public function test_metadata_declares_the_files_sent_to_the_datacurso_service(): void {
-        $fileservice = $this->declared_fields('jedomi_file_service');
-        $this->assertNotNull($fileservice, 'The files sent to the Datacurso AI service must be declared');
-        $this->assertSame(
-            ['file', 'filename', 'mimetype', 'question', 'language', 'userid', 'lang', 'site_id', 'site_url'],
-            array_values($fileservice)
-        );
-        $summary = get_string('privacy:metadata:jedomi_file_service', 'local_jedomi');
-        foreach (['image', 'audio', 'PDF', 'Telegram'] as $word) {
-            $this->assertStringContainsString($word, $summary);
-        }
-        $this->assertStringContainsString(
-            'not anonymised',
-            get_string('privacy:metadata:jedomi_file_service:file', 'local_jedomi')
-        );
-        $this->assertStringContainsString(
-            'replaced by placeholders',
-            get_string('privacy:metadata:jedomi_file_service:question', 'local_jedomi')
-        );
-        $this->assertStringContainsStringIgnoringCase(
-            'pseudonym',
-            get_string('privacy:metadata:jedomi_file_service:userid', 'local_jedomi')
-        );
+        $this->assertStringNotContainsString('Datacurso', get_string('privacy:metadata:jedomi_custom_ai_service', 'local_jedomi'));
     }
 
     /**
