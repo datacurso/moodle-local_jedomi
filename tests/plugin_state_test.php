@@ -19,13 +19,14 @@ namespace local_jedomi;
 use core\hook\output\before_footer_html_generation;
 
 /**
- * Tests for the Jedomi state kept by the Datacurso AI provider (S6) and the removal of the old setting (S7).
+ * Tests for the Jedomi state kept in local_jedomi/enabled and the sidebar that follows it.
  *
  * @package    local_jedomi
  * @category   test
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \local_jedomi\hook_callbacks
+ * @covers     \local_jedomi\plugin_state
  */
 final class plugin_state_test extends \advanced_testcase {
     /**
@@ -35,10 +36,6 @@ final class plugin_state_test extends \advanced_testcase {
      */
     private function sidebar_injected(): bool {
         global $PAGE;
-        // The hook reads the plugin state from aiprovider_datacurso.
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state is not available.');
-        }
         $this->setAdminUser();
         $PAGE->set_url(new \moodle_url('/my/'));
         $PAGE->set_context(\context_system::instance());
@@ -49,47 +46,57 @@ final class plugin_state_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-002: enabled again, the side panel is injected.
-     * MDL-UNIT-004: with no state saved in the provider, Jedomi is enabled and the sidebar is injected.
+     * PES-S7d: with no state saved, Jedomi is enabled and the sidebar is injected.
      *
      * @return void
      */
-    public function test_sidebar_is_injected_when_enabled_in_provider(): void {
+    public function test_sidebar_is_injected_when_the_state_is_unset(): void {
         $this->resetAfterTest();
-        unset_config('plugin_enabled_local_jedomi', 'aiprovider_datacurso');
+        unset_config('enabled', 'local_jedomi');
 
         $this->assertTrue($this->sidebar_injected());
     }
 
     /**
-     * MDL-INT-002: with Jedomi disabled the side panel is not injected.
-     * S6: disabled in the provider, the sidebar is not injected (as when the old setting was off).
+     * PES-S7d: enabled, the sidebar is injected.
      *
      * @return void
      */
-    public function test_sidebar_is_not_injected_when_disabled_in_provider(): void {
+    public function test_sidebar_is_injected_when_enabled(): void {
         $this->resetAfterTest();
-        set_config('plugin_enabled_local_jedomi', '0', 'aiprovider_datacurso');
+        plugin_state::set_enabled(true);
+
+        $this->assertTrue($this->sidebar_injected());
+    }
+
+    /**
+     * PES-S7d: disabled, the sidebar is not injected.
+     *
+     * @return void
+     */
+    public function test_sidebar_is_not_injected_when_disabled(): void {
+        $this->resetAfterTest();
+        plugin_state::set_enabled(false);
 
         $this->assertFalse($this->sidebar_injected());
     }
 
     /**
-     * S6: the old local_jedomi/enabled setting is ignored; only the provider state counts.
+     * PES-S7d: the state of the provider plugin, if any, has no effect on the sidebar.
      *
      * @return void
      */
-    public function test_old_enabled_setting_is_ignored(): void {
+    public function test_state_of_other_plugins_is_ignored(): void {
         $this->resetAfterTest();
-        set_config('enabled', '0', 'local_jedomi');
-        set_config('plugin_enabled_local_jedomi', '1', 'aiprovider_datacurso');
+        plugin_state::set_enabled(true);
+        set_config('plugin_enabled_local_jedomi', '0', 'some_other_plugin');
 
         $this->assertTrue($this->sidebar_injected());
     }
 
     /**
-     * S7: the 2026102902 upgrade step deletes the old setting and keeps the AI service settings.
-     * MDL-INT-086: the update removes the plugin's own enabled switch.
+     * M44-S6: the 2026102902 step deletes the old setting and, with no provider flag to copy, 2026120400 leaves it unset
+     * (enabled); the AI service settings are kept.
      *
      * @return void
      */
@@ -101,53 +108,26 @@ final class plugin_state_test extends \advanced_testcase {
         set_config('enabled', '1', 'local_jedomi');
         set_config('model', 'jedomi/zai-org/GLM-5.3-Flash', 'local_jedomi');
         set_config('max_tokens', 4096, 'local_jedomi');
-        set_config('plugin_enabled_local_jedomi', '0', 'aiprovider_datacurso');
         set_config('version', 2026102901, 'local_jedomi');
 
         $this->assertTrue(xmldb_local_jedomi_upgrade(2026102901));
 
-        // Step 2026102902 deletes the old switch; step 2026120400 then copies the provider flag ('0') back.
-        $this->assertSame('0', get_config('local_jedomi', 'enabled'));
+        $this->assertFalse(get_config('local_jedomi', 'enabled'));
+        $this->assertTrue(plugin_state::is_enabled());
         $this->assertSame('jedomi/zai-org/GLM-5.3-Flash', get_config('local_jedomi', 'model'));
         $this->assertSame('4096', get_config('local_jedomi', 'max_tokens'));
-        $this->assertSame('0', get_config('aiprovider_datacurso', 'plugin_enabled_local_jedomi'));
         $this->assertGreaterThanOrEqual(2026102902, (int) get_config('local_jedomi', 'version'));
     }
 
     /**
-     * MDL-INT-020: the AI service card links to the Jedomi settings page of the provider.
-     * S7: the General tab links to the Jedomi settings page in the provider instead of the removed fields.
+     * M44-R1: the plugin declares Moodle 4.4 and no dependency on the provider.
      *
      * @return void
      */
-    public function test_provider_settings_link_template_points_to_provider_page(): void {
-        global $OUTPUT, $PAGE;
-        $this->resetAfterTest();
-        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
-        $url = (new \moodle_url('/ai/provider/datacurso/admin/plugin_settings.php', ['component' => 'local_jedomi']))->out(false);
-
-        $html = $OUTPUT->render_from_template('local_jedomi/provider_settings_link', ['url' => $url]);
-
-        $this->assertStringContainsString('href="' . s($url) . '"', $html);
-        $this->assertStringContainsString(get_string('provider_settings_link', 'local_jedomi'), $html);
-        $this->assertStringContainsString(get_string('provider_settings_info', 'local_jedomi'), $html);
-    }
-
-    /**
-     * MDL-INT-001: the installation requires Moodle 4.5 and the Datacurso AI provider, and the provider version present meets
-     * the required one.
-     */
-    public function test_installation_requires_moodle_and_the_provider(): void {
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the dependency cannot be checked.');
-        }
+    public function test_installation_requires_moodle_44_and_no_provider(): void {
         $info = \core_plugin_manager::instance()->get_plugin_info('local_jedomi');
 
-        $this->assertGreaterThanOrEqual(2024100700, (int) $info->versionrequires);
-        $this->assertArrayHasKey('aiprovider_datacurso', $info->dependencies);
-        $provider = \core_plugin_manager::instance()->get_plugin_info('aiprovider_datacurso');
-        $this->assertNotNull($provider, 'The Datacurso AI provider must be installed');
-        $this->assertGreaterThanOrEqual((int) $info->dependencies['aiprovider_datacurso'], (int) $provider->versiondisk);
+        $this->assertSame([], (array) $info->dependencies);
         $this->assertTrue($info->is_core_dependency_satisfied((int) $GLOBALS['CFG']->version));
     }
 

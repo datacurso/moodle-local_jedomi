@@ -28,14 +28,6 @@ use core\hook\output\before_footer_html_generation;
  * @covers     \local_jedomi\hook_callbacks
  */
 final class hook_callbacks_test extends \advanced_testcase {
-    #[\Override]
-    protected function setUp(): void {
-        parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state is not available.');
-        }
-    }
-
     /**
      * Create a course with a quiz and a student enrolled in it, logged in.
      *
@@ -175,12 +167,11 @@ final class hook_callbacks_test extends \advanced_testcase {
 
     /**
      * MDL-INT-038: the panel is injected for a logged-in user who is not a guest, with Jedomi enabled, the course available
-     * and a visible role, and the old activation setting of the plugin is ignored.
+     * and a visible role, and the activation setting of the plugin on.
      */
     public function test_panel_is_injected_when_every_condition_is_met(): void {
         [$course] = $this->student_in_course_with_quiz();
-        set_config('enabled', '0', 'local_jedomi');
-        set_config('plugin_enabled_local_jedomi', '1', 'aiprovider_datacurso');
+        set_config('enabled', '1', 'local_jedomi');
         $url = new \moodle_url('/course/view.php', ['id' => $course->id]);
 
         $this->assertTrue($this->panel_injected($url, 'course-view-topics', 'course', $course));
@@ -193,9 +184,9 @@ final class hook_callbacks_test extends \advanced_testcase {
         [$course] = $this->student_in_course_with_quiz();
         $url = new \moodle_url('/course/view.php', ['id' => $course->id]);
 
-        set_config('plugin_enabled_local_jedomi', '0', 'aiprovider_datacurso');
+        set_config('enabled', '0', 'local_jedomi');
         $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'Jedomi disabled');
-        set_config('plugin_enabled_local_jedomi', '1', 'aiprovider_datacurso');
+        set_config('enabled', '1', 'local_jedomi');
 
         set_config('course_mode', 'exclude', 'local_jedomi');
         set_config('course_list', (string) $course->id, 'local_jedomi');

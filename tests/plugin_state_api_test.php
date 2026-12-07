@@ -117,4 +117,43 @@ final class plugin_state_api_test extends \advanced_testcase {
         plugin_state::require_enabled();
         $this->assertTrue(plugin_state::is_enabled());
     }
+
+    /**
+     * PES-S3: a non-admin gets the plain message with no link.
+     */
+    public function test_require_enabled_refuses_non_admins_without_a_link(): void {
+        $this->resetAfterTest();
+        $this->setUser($this->getDataGenerator()->create_user());
+        plugin_state::set_enabled(false);
+
+        try {
+            plugin_state::require_enabled();
+            $this->fail('Expected a moodle_exception.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('plugindisabled', $e->errorcode);
+            $this->assertStringContainsString(get_string('pluginname', 'local_jedomi'), $e->getMessage());
+            $this->assertEmpty((string) $e->link);
+            $this->assertStringNotContainsString('admin_settings.php', $e->getMessage());
+        }
+    }
+
+    /**
+     * PES-S4: an admin gets a message that links to the AI service tab of the settings page.
+     */
+    public function test_require_enabled_points_admins_to_the_ai_service_tab(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        plugin_state::set_enabled(false);
+        $url = (new \moodle_url('/local/jedomi/admin_settings.php', ['tab' => 'aiservice']))->out(false);
+
+        try {
+            plugin_state::require_enabled();
+            $this->fail('Expected a moodle_exception.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('plugindisabled_admin', $e->errorcode);
+            $this->assertSame($url, (string) $e->link);
+            $this->assertStringContainsString('admin_settings.php', $e->getMessage());
+            $this->assertStringContainsString('tab=aiservice', $e->getMessage());
+        }
+    }
 }

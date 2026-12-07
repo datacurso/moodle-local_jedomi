@@ -64,7 +64,7 @@ class hook_callbacks {
             return;
         }
 
-        if (!\aiprovider_datacurso\local\plugin_settings::is_enabled('local_jedomi')) {
+        if (!plugin_state::is_enabled()) {
             return;
         }
 

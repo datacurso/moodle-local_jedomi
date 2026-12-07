@@ -28,7 +28,7 @@
 require_once(__DIR__ . '/../../../config.php');
 require_once(__DIR__ . '/../lib.php');
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -41,7 +41,7 @@ if (!isloggedin() || isguestuser()) {
 
 try {
     require_login(null, false);
-    plugin_settings::require_enabled('local_jedomi');
+    plugin_state::require_enabled();
 
     // Set page URL to prevent a Moodle debugging notice; the page context comes from the parameters below.
     $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');

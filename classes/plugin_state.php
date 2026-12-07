@@ -42,6 +42,8 @@ final class plugin_state {
     /**
      * Stop the request with an exception when the plugin is disabled.
      *
+     * Site administrators get a message that links to the AI service tab so they can enable it again.
+     *
      * @return void
      * @throws \moodle_exception When the plugin is disabled.
      */
@@ -49,7 +51,17 @@ final class plugin_state {
         if (self::is_enabled()) {
             return;
         }
-        throw new \moodle_exception('plugindisabled', 'local_jedomi', '', get_string('pluginname', 'local_jedomi'));
+        $name = get_string('pluginname', 'local_jedomi');
+        if (has_capability('moodle/site:config', \context_system::instance())) {
+            $url = new \moodle_url('/local/jedomi/admin_settings.php', ['tab' => 'aiservice']);
+            throw new \moodle_exception(
+                'plugindisabled_admin',
+                'local_jedomi',
+                $url,
+                (object) ['name' => $name, 'url' => $url->out(false)]
+            );
+        }
+        throw new \moodle_exception('plugindisabled', 'local_jedomi', '', $name);
     }
 
     /**

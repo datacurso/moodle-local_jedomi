@@ -31,7 +31,7 @@
 
 namespace local_jedomi\external;
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 defined('MOODLE_INTERNAL') || die();
 
 require_once(__DIR__ . '/../../lib.php');
@@ -147,7 +147,7 @@ class get_site_config extends external_api {
             ]
         );
 
-        plugin_settings::require_enabled('local_jedomi');
+        plugin_state::require_enabled();
 
         $keys           = $validated['keys'];
         $hmacsignature = $validated['hmac_signature'];

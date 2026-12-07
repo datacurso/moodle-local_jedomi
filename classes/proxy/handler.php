@@ -73,13 +73,10 @@ class handler {
     }
 
     /**
-     * Refuse the database and web service tools when Jedomi is disabled in the Datacurso AI provider (when installed:
-     * without it the chat cannot reach the AI at all).
+     * Refuse the database and web service tools when Jedomi is disabled.
      */
     private static function require_enabled(): void {
-        if (class_exists(\aiprovider_datacurso\local\plugin_settings::class)) {
-            \aiprovider_datacurso\local\plugin_settings::require_enabled('local_jedomi');
-        }
+        \local_jedomi\plugin_state::require_enabled();
     }
 
     /**

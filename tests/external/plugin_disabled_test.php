@@ -16,10 +16,10 @@
 
 namespace local_jedomi\external;
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 
 /**
- * Tests for the web services of Jedomi when the plugin is disabled in the Datacurso AI provider.
+ * Tests for the web services of Jedomi when the plugin is disabled in local_jedomi.
  *
  * @package    local_jedomi
  * @category   test
@@ -57,14 +57,6 @@ final class plugin_disabled_test extends \advanced_testcase {
         ];
     }
 
-    #[\Override]
-    protected function setUp(): void {
-        parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state is not available.');
-        }
-    }
-
     /**
      * Run a call and return the error code of the moodle_exception it throws.
      *
@@ -81,9 +73,9 @@ final class plugin_disabled_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-002: disabled, the companion services answer the provider message.
+     * MDL-INT-002: disabled, the companion services answer the plugin disabled message.
      * MDL-INT-076: with Jedomi disabled every service of the companion API is refused.
-     * Disabled, a companion web service stops with the provider message before anything else.
+     * Disabled, a companion web service stops with the plugin disabled message before anything else.
      *
      * @dataProvider companion_call_provider
      * @param callable $call The web service call.
@@ -91,9 +83,37 @@ final class plugin_disabled_test extends \advanced_testcase {
     public function test_companion_service_is_refused_when_disabled(callable $call): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        plugin_settings::set_enabled('local_jedomi', false);
+        plugin_state::set_enabled(false);
 
         $this->assertSame('plugindisabled_admin', $this->error_code_of($call));
+    }
+
+    /**
+     * Companion services guarded by the companion capability alone (no site configuration capability).
+     *
+     * @return array
+     */
+    public static function companion_capability_call_provider(): array {
+        $all = self::companion_call_provider();
+        return array_intersect_key($all, array_flip(['execute_sql', 'extract_schema', 'validate_password', 'ws_execute']));
+    }
+
+    /**
+     * Disabled, a user with only the companion capability gets the plain message with no link.
+     *
+     * @dataProvider companion_capability_call_provider
+     * @param callable $call The web service call.
+     */
+    public function test_companion_service_is_refused_for_non_admins_when_disabled(callable $call): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $roleid = $this->getDataGenerator()->create_role();
+        assign_capability('local/jedomi:companion_api', CAP_ALLOW, $roleid, \context_system::instance()->id);
+        role_assign($roleid, $user->id, \context_system::instance()->id);
+        $this->setUser($user);
+        plugin_state::set_enabled(false);
+
+        $this->assertSame('plugindisabled', $this->error_code_of($call));
     }
 
     /**
@@ -105,20 +125,20 @@ final class plugin_disabled_test extends \advanced_testcase {
     public function test_companion_service_passes_the_guard_when_enabled(callable $call): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        plugin_settings::set_enabled('local_jedomi', true);
+        plugin_state::set_enabled(true);
 
         $this->assertNotContains($this->error_code_of($call), ['plugindisabled', 'plugindisabled_admin']);
     }
 
     /**
-     * MDL-INT-002: disabled, the rating service answers the provider message.
-     * Disabled, no feedback is stored and the user gets the provider message.
+     * MDL-INT-002: disabled, the rating service answers the plugin disabled message.
+     * Disabled, no feedback is stored and the user gets the plugin disabled message.
      */
     public function test_save_feedback_is_refused_when_disabled(): void {
         global $DB;
         $this->resetAfterTest();
         $this->setUser($this->getDataGenerator()->create_user());
-        plugin_settings::set_enabled('local_jedomi', false);
+        plugin_state::set_enabled(false);
 
         $code = $this->error_code_of(fn() => save_feedback::execute('good', 'sess_1', 'x'));
 
@@ -136,7 +156,7 @@ final class plugin_disabled_test extends \advanced_testcase {
         $user = $this->getDataGenerator()->create_user();
         $this->setUser($user);
         $pending = \local_jedomi\local\service\pending_action_service::hold((int) $user->id, 'delete_agent', ['id' => 1]);
-        plugin_settings::set_enabled('local_jedomi', false);
+        plugin_state::set_enabled(false);
 
         $code = $this->error_code_of(fn() => resolve_action::execute($pending['id'], false));
 
@@ -156,7 +176,7 @@ final class plugin_disabled_test extends \advanced_testcase {
         $user = $this->getDataGenerator()->create_user();
         $this->setUser($user);
         $pending = \local_jedomi\local\service\pending_action_service::hold((int) $user->id, 'delete_agent', ['id' => 1]);
-        plugin_settings::set_enabled('local_jedomi', true);
+        plugin_state::set_enabled(true);
 
         $result = resolve_action::execute($pending['id'], false);
 
