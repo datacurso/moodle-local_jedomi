@@ -24,17 +24,17 @@ use core_external\external_value;
 use local_jedomi\ai\ai_service;
 use local_jedomi\ai\custom_api;
 use local_jedomi\ai\custom_endpoint;
-use local_jedomi\aiprovider\settings_extension;
+use local_jedomi\local\service\ai_settings_service;
 
 /**
  * Verifies a custom OpenAI-compatible AI service (local_jedomi_verify_custom_service).
  *
- * Called by the "Verify connection" button of the Jedomi page in the Datacurso AI provider. It calls
+ * Called by the "Verify connection" button of the AI service tab of the Jedomi settings. It calls
  * GET {root}/models, where {root} is the root of the API ({@see custom_endpoint::normalise()}), with the key as a
  * Bearer token and accepts an OpenAI model list ({"object": "list", "data": [{"id": ...}]}). On success the address
  * and key are remembered as verified (a keyed fingerprint, never the values), which saving the custom service
  * requires. The ids of the listed models come back as suggestions for the model fields: only ids the form accepts
- * (settings_extension::CUSTOM_ID_PATTERN), without repetitions, sorted and at most MAX_MODELS, with their total.
+ * (ai_settings_service::CUSTOM_ID_PATTERN), without repetitions, sorted and at most MAX_MODELS, with their total.
  * When the service tells the context length of its models (max_model_len of vLLM, context_length, context_window),
  * those of the returned ids come back too and are kept (custom_context_lengths), so the context window of the chosen
  * chat model is known without typing it.
@@ -133,7 +133,7 @@ class verify_custom_service extends external_api {
         ai_service::remember_verified($url, $key);
         $valid = array_values(array_unique(array_filter(
             $list['ids'],
-            static fn(string $id): bool => (bool) preg_match(settings_extension::CUSTOM_ID_PATTERN, $id)
+            static fn(string $id): bool => (bool) preg_match(ai_settings_service::CUSTOM_ID_PATTERN, $id)
         )));
         sort($valid, SORT_STRING);
         $ids = array_slice($valid, 0, self::MAX_MODELS);
@@ -145,7 +145,7 @@ class verify_custom_service extends external_api {
             $contextlengths[] = ['id' => (string) $id, 'tokens' => $tokens];
         }
         $model = $params['model'];
-        $probe = $model !== '' && preg_match(settings_extension::CUSTOM_ID_PATTERN, $model)
+        $probe = $model !== '' && preg_match(ai_settings_service::CUSTOM_ID_PATTERN, $model)
             ? self::probe($api, $url, $model, $params['contextwindow'] > 0 || isset($list['context'][$model]))
             : ['tokenparam' => '', 'warnings' => []];
         return ['models' => $ids, 'modeltotal' => count($valid), 'contextlengths' => $contextlengths] + $probe

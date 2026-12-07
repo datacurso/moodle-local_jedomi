@@ -17,7 +17,7 @@
 /**
  * Jedomi settings page: one tab per settings area, each rendered from a renderable and a template.
  *
- * Tabs: general, courses, privacy, integrations, apis, agents, profiler and personalization.
+ * Tabs: general, aiservice, courses, privacy, integrations, apis, agents, profiler and personalization.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -29,13 +29,16 @@ require_once($CFG->libdir . '/adminlib.php');
 
 use core\output\notification;
 use core_reportbuilder\system_report_factory;
+use local_jedomi\form\ai_service_settings_form;
 use local_jedomi\form\course_settings_form;
 use local_jedomi\form\general_settings_form;
 use local_jedomi\form\personalization_settings_form;
 use local_jedomi\form\privacy_settings_form;
 use local_jedomi\form\telegram_settings_form;
 use local_jedomi\local\service\admin_settings_service;
+use local_jedomi\local\service\ai_settings_service;
 use local_jedomi\output\admin\agents_tab;
+use local_jedomi\output\admin\ai_service_tab;
 use local_jedomi\output\admin\apis_tab;
 use local_jedomi\output\admin\courses_tab;
 use local_jedomi\output\admin\general_tab;
@@ -51,6 +54,7 @@ use local_jedomi\reportbuilder\local\systemreports\query_log_aggregate as query_
 // Tab key => lang string of its label.
 $tabs = [
     'general' => 'tab_general',
+    'aiservice' => 'tab_aiservice',
     'courses' => 'course_availability_heading',
     'privacy' => 'tab_privacy',
     'integrations' => 'tab_integrations',
@@ -85,7 +89,19 @@ $PAGE->set_heading(get_string('pluginname', 'local_jedomi'));
 $pageurl = new moodle_url('/local/jedomi/admin_settings.php', ['tab' => $tab]);
 $saved = get_string('changessaved');
 
+// The AI service tab is never gated by the Enabled switch, so an administrator can switch the plugin back on.
 switch ($tab) {
+    case 'aiservice':
+        $form = new ai_service_settings_form($pageurl);
+        if ($data = $form->get_data()) {
+            require_sesskey();
+            ai_settings_service::save($data);
+            redirect($pageurl, $saved, null, notification::NOTIFY_SUCCESS);
+        }
+        $form->set_data(ai_settings_service::get_data());
+        $content = new ai_service_tab($form->render());
+        break;
+
     case 'courses':
         $form = new course_settings_form($pageurl);
         if ($data = $form->get_data()) {
@@ -257,8 +273,7 @@ switch ($tab) {
             redirect($pageurl, $saved, null, notification::NOTIFY_SUCCESS);
         }
         $form->set_data(admin_settings_service::get_general_settings());
-        $providerurl = new moodle_url('/ai/provider/datacurso/admin/plugin_settings.php', ['component' => 'local_jedomi']);
-        $content = new general_tab($providerurl->out(false), $form->render());
+        $content = new general_tab($form->render());
         break;
 }
 

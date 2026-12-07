@@ -14,7 +14,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Custom AI service of the Jedomi page in the Datacurso AI provider.
+ * Custom AI service of the AI service tab of the Jedomi settings.
  *
  * Verifies the custom service with local_jedomi_verify_custom_service. A verified connection sets the hidden
  * custom_verified field, which shows the model fields of the custom service (hideIf of the form); changing the

@@ -24,6 +24,7 @@ namespace local_jedomi\output\admin;
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \local_jedomi\output\admin\general_tab
+ * @covers     \local_jedomi\output\admin\ai_service_tab
  * @covers     \local_jedomi\output\admin\courses_tab
  * @covers     \local_jedomi\output\admin\privacy_tab
  * @covers     \local_jedomi\output\admin\personalization_tab
@@ -32,8 +33,7 @@ final class form_tabs_test extends \advanced_testcase {
     use \local_jedomi\tests\spanish_strings;
 
     /**
-     * MDL-INT-020: the General tab shows the AI service card with the link to the Jedomi settings in the provider.
-     * The General tab exports the provider settings link and the form, and renders both.
+     * MDL-INT-020: the General tab renders its form without a link to any AI provider.
      *
      * @return void
      */
@@ -41,17 +41,38 @@ final class form_tabs_test extends \advanced_testcase {
         global $PAGE;
         $this->resetAfterTest();
         $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
-        $tab = new general_tab('https://example.com/provider', '<form data-test="general"></form>');
+        $tab = new general_tab('<form data-test="general"></form>');
         $renderer = $PAGE->get_renderer('local_jedomi');
 
         $data = $tab->export_for_template($renderer);
         $html = $renderer->render($tab);
 
-        $this->assertSame('https://example.com/provider', $data['provider']['url']);
+        $this->assertSame(['form' => '<form data-test="general"></form>'], $data);
         $this->assertSame('local_jedomi/admin/general_tab', $tab->get_template_name($renderer));
-        $this->assertStringContainsString('href="https://example.com/provider"', $html);
         $this->assertStringContainsString('data-test="general"', $html);
+        $this->assertStringNotContainsString('/ai/provider/', $html);
+    }
+
+    /**
+     * The AI service tab shows the AI service card with its form and no provider link.
+     *
+     * @return void
+     */
+    public function test_ai_service_tab(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php', ['tab' => 'aiservice']));
+        $tab = new ai_service_tab('<form data-test="aiservice"></form>');
+        $renderer = $PAGE->get_renderer('local_jedomi');
+
+        $html = $renderer->render($tab);
+
+        $this->assertSame('local_jedomi/admin/ai_service_tab', $tab->get_template_name($renderer));
+        $this->assertStringContainsString('local_jedomi-admin-ai_service_tab', $html);
+        $this->assertStringContainsString('data-test="aiservice"', $html);
         $this->assertStringContainsString(get_string('ai_heading', 'local_jedomi'), $html);
+        $this->assertStringNotContainsString('/ai/provider/', $html);
+        $this->assertStringNotContainsString('Datacurso AI provider', $html);
     }
 
     /**
