@@ -1,5 +1,46 @@
 # Changes
 
+## Unreleased (Moodle 4.4 standalone build)
+
+**Compatibility note:** This version is compatible only with **Moodle 4.4**.
+
+### Added
+
+- The "AI service" tab of the Jedomi settings (`admin_settings.php?tab=aiservice`) holds the endpoint, the API key,
+  the models, the feature switches, the AI request timeout and the "Enabled" switch of Jedomi
+- `local_jedomi\plugin_state` owns the enabled flag of Jedomi; changes are written to the Moodle config log
+- Upgrade step `2026120400` copies the previous enabled flag into the plugin settings
+- Guard tests that fail if a plugin file names the retired Datacurso provider plugin outside the upgrade code
+
+### Changed
+
+- Jedomi is standalone: it requires Moodle 4.4 only and no longer depends on a Moodle AI provider plugin
+- Every AI request goes to the custom (OpenAI-compatible) service; PDF files are read through the document service
+- The slowest queries report of the Query profiler groups the runs with a derived table, because system reports of
+  Moodle 4.4 do not group rows
+- The Agents link of managers who cannot configure the site is in the plugins category of the administration menu,
+  because Moodle 4.4 has no AI category
+- Privacy provider: the locations of the retired provider (conversations, speech and files) are no longer declared; the
+  custom AI service and its document service remain declared
+- The README describes the standalone build
+
+### Removed
+
+- The Datacurso service, its licence, credit and quota errors, the model catalogue and the settings extension of the
+  provider
+- Unused language strings of the retired provider in English and Spanish
+
+### Fixed
+
+- The permission tests of the Agents and Query profiler reports use the exception class of Moodle 4.4
+- The Telegram handler frees the chat when Jedomi is disabled while a tool loop is running
+
+### Upgrade notes
+
+- Upgrade step `2026120401` forces the AI service to the custom service. Sites that used the Datacurso service, or never
+  chose a service, have no AI until the custom service is configured in `admin_settings.php?tab=aiservice`
+- The settings kept by the Datacurso service are left in the database and are not read any more
+
 ## 1.0.1 (2026-12-03)
 
 ### Security
