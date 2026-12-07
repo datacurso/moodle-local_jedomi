@@ -16,8 +16,6 @@
 
 namespace local_jedomi\local\service;
 
-use aiprovider_datacurso\httpclient\ai_services_api;
-use local_jedomi\ai\ai_service;
 use local_jedomi\ai\client;
 use local_jedomi\ai\custom_api;
 use local_jedomi\ai\docservice_client;
@@ -25,12 +23,9 @@ use local_jedomi\ai\model_settings;
 use local_jedomi\local\anonymizer;
 
 /**
- * Reads images and PDF files with the vision model of Jedomi, through POST /jedomi/v1/files/read.
+ * Reads images and PDF files with the vision model of the custom service. The chat model never receives images.
  *
- * The AI service returns only text: PDF pages with text are read directly and only the pages without
- * text (or the requested ones) go to the vision model. The chat model never receives images.
- *
- * With the custom service, an image is sent as image_url content of POST {url}/v1/chat/completions to the custom
+ * An image is sent as image_url content of POST {url}/v1/chat/completions to the custom
  * vision model, which answers its text. A PDF file is first turned into page images by the document service of the
  * custom service ({@see docservice_client}), and each page (at most docservice_client::MAX_PAGES, only the requested
  * ones when pages are given) is read by the custom vision model the same way. Without the documents of the custom
@@ -41,9 +36,6 @@ use local_jedomi\local\anonymizer;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class vision_service {
-    /** @var string AI service endpoint. */
-    public const ENDPOINT = '/jedomi/v1/files/read';
-
     /** @var string[] Image extensions the service reads. */
     public const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
@@ -105,21 +97,18 @@ class vision_service {
      * @param string $path Path of the file on disk.
      * @param string $filename Original file name; its extension decides the type.
      * @param string $question Question of the user about the file; empty for none.
-     * @param ai_services_api|null $api Provider client; null for Jedomi's own.
      * @param anonymizer|null $anonymizer Anonymiser of the conversation for the question; null for one of the request.
      * @return array{text: string, model: string, pages_total: int|null, pages_vision: int[], pages_skipped: int[]}
      *         A PDF read with the custom service also has truncated, true when pages were left out.
      * @throws \moodle_exception file_error_upload_too_large (above upload_service::MAX_UPLOAD_BYTES, before
      *         anything else), files_error_disabled, image_error_unsupported, documents_error_custom (a PDF with the
-     *         custom service and its documents off), file_error_too_large, docservice_error_*, or any provider or custom
-     *         service error.
+     *         custom service and its documents off), file_error_too_large, docservice_error_*, or any custom service error.
      */
     public static function read_upload(
         int $userid,
         string $path,
         string $filename,
         string $question = '',
-        ?ai_services_api $api = null,
         ?anonymizer $anonymizer = null
     ): array {
         upload_service::require_upload_size($path);
@@ -129,23 +118,11 @@ class vision_service {
         if (!is_readable($path)) {
             throw new \moodle_exception('image_error_unsupported', 'local_jedomi');
         }
-        if (ai_service::is_custom() && self::is_pdf($filename)) {
+        if (self::is_pdf($filename)) {
             return self::read_pdf_with_custom_service($path, $filename, '', $question);
         }
-        if (ai_service::is_custom()) {
-            self::require_custom_image($filename, (int) filesize($path));
-            return self::read_with_custom_service($filename, (string) file_get_contents($path), $question);
-        }
-        $response = upload_service::send(
-            $userid,
-            $path,
-            $filename,
-            self::ENDPOINT,
-            self::params($question, ''),
-            self::TIMEOUT,
-            $api
-        );
-        return self::normalise($response);
+        self::require_custom_image($filename, (int) filesize($path));
+        return self::read_with_custom_service($filename, (string) file_get_contents($path), $question);
     }
 
     /**
@@ -154,23 +131,21 @@ class vision_service {
      * @param \stored_file $file File to read.
      * @param string $pages Pages to read, such as "1,3-5"; empty for the whole file.
      * @param string $question Question about the file; empty for none.
-     * @param ai_services_api|null $api Provider client; null for Jedomi's own.
      * @param anonymizer|null $anonymizer Anonymiser of the conversation for the question; null for one of the request.
      * @return array{text: string, model: string, pages_total: int|null, pages_vision: int[], pages_skipped: int[]}
-     * @throws \moodle_exception files_error_disabled, image_error_unsupported, documents_error_custom (a PDF with the
-     *         custom service), file_error_too_large, or any provider or custom service error.
+     * @throws \moodle_exception files_error_disabled, image_error_unsupported, documents_error_custom (a PDF without the
+     *         documents of the custom service), file_error_too_large, or any custom service error.
      */
     public static function read_stored_file(
         \stored_file $file,
         string $pages = '',
         string $question = '',
-        ?ai_services_api $api = null,
         ?anonymizer $anonymizer = null
     ): array {
         self::require_enabled();
         $question = self::anonymize_question($question, $anonymizer);
         $filename = self::check_filename($file->get_filename());
-        if (ai_service::is_custom() && self::is_pdf($filename)) {
+        if (self::is_pdf($filename)) {
             self::require_custom_documents();
             if ((int) $file->get_filesize() > docservice_client::MAX_PDF_BYTES) {
                 throw new \moodle_exception('file_error_too_large', 'local_jedomi');
@@ -179,18 +154,8 @@ class vision_service {
             $file->copy_content_to($path);
             return self::read_pdf_with_custom_service($path, $filename, $pages, $question);
         }
-        if (ai_service::is_custom()) {
-            self::require_custom_image($filename, (int) $file->get_filesize());
-            return self::read_with_custom_service($filename, $file->get_content(), $question);
-        }
-        $response = upload_service::send_stored_file(
-            $file,
-            self::ENDPOINT,
-            self::params($question, $pages),
-            self::TIMEOUT,
-            $api
-        );
-        return self::normalise($response);
+        self::require_custom_image($filename, (int) $file->get_filesize());
+        return self::read_with_custom_service($filename, $file->get_content(), $question);
     }
 
     /**
@@ -510,24 +475,9 @@ class vision_service {
     }
 
     /**
-     * Form fields of the request.
+     * Keep only the expected fields of the result, with their types.
      *
-     * @param string $question Question about the file.
-     * @param string $pages Pages to read.
-     * @return array<string, string>
-     */
-    private static function params(string $question, string $pages): array {
-        return [
-            'model' => model_settings::get_vision_model(),
-            'question' => trim($question),
-            'pages' => trim($pages),
-        ];
-    }
-
-    /**
-     * Keep only the expected fields of the answer, with their types.
-     *
-     * @param array $response Decoded answer.
+     * @param array $response Fields read.
      * @return array{text: string, model: string, pages_total: int|null, pages_vision: int[], pages_skipped: int[]}
      */
     private static function normalise(array $response): array {

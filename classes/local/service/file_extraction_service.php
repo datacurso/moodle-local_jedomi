@@ -16,34 +16,26 @@
 
 namespace local_jedomi\local\service;
 
-use aiprovider_datacurso\httpclient\ai_services_api;
-use local_jedomi\ai\ai_service;
 use local_jedomi\ai\model_settings;
 
 /**
- * Text of a file attached in the web chat, read by the AI service through the Datacurso provider.
+ * Text of a file attached in the web chat, read with the custom service.
  *
- * Documents (.pdf, .csv, .txt, .md, and Word and PowerPoint .doc, .docx, .ppt, .pptx) go to
- * POST /jedomi/v1/files/extract, which reads their text for free; a PDF without text (scanned) is read
- * again by the vision model through files/read. Audio
- * files and microphone recordings are transcribed by the audio model. Each kind is refused when its
+ * Audio files and microphone recordings are transcribed by the custom audio model. Each kind is refused when its
  * feature is off in the Jedomi settings.
  *
- * With the custom service, documents are read only while its documents are on ({@see model_settings::is_documents_enabled()},
- * otherwise documents_error_custom): a PDF goes to its document service and its pages to its vision model
- * ({@see vision_service}); a text file (.txt, .csv, .md) is read on the site, up to MAX_TEXT_BYTES and cut at
- * MAX_TEXT_CHARS characters; Word and PowerPoint files are refused (documents_error_custom_office), as a generic
- * OpenAI-compatible service has no route that reads them.
+ * Documents are read only while the documents of the custom service are on
+ * ({@see model_settings::is_documents_enabled()}, otherwise documents_error_custom): a PDF goes to its document service
+ * and its pages to its vision model ({@see vision_service}); a text file (.txt, .csv, .md) is read on the site, up to
+ * MAX_TEXT_BYTES and cut at MAX_TEXT_CHARS characters; Word and PowerPoint files are refused
+ * (documents_error_custom_office), as a generic OpenAI-compatible service has no route that reads them.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class file_extraction_service {
-    /** @var string AI service endpoint. */
-    public const ENDPOINT = '/jedomi/v1/files/extract';
-
-    /** @var string[] Word and PowerPoint extensions, read as text by the AI service without a model. */
+    /** @var string[] Word and PowerPoint extensions, recognised to be refused with a clear message. */
     public const OFFICE_EXTENSIONS = ['doc', 'docx', 'ppt', 'pptx'];
 
     /** @var string[] Accepted document extensions. */
@@ -58,10 +50,7 @@ class file_extraction_service {
     /** @var int Most characters kept from a text file read on the site; the rest is cut. */
     public const MAX_TEXT_CHARS = 200000;
 
-    /** @var int Total request timeout, in seconds. */
-    private const TIMEOUT = 120;
-
-    /** @var array<int, array{0: string, 1: string}> Code and message string for each file error of the AI service. */
+    /** @var array<int, array{0: string, 1: string}> Code and message string for each file error of the custom service. */
     private const SERVICE_ERRORS = [
         413 => ['file_too_large', 'file_error_too_large'],
         415 => ['file_unsupported', 'file_error_unsupported'],
@@ -84,18 +73,17 @@ class file_extraction_service {
      * @param int $userid User who uploaded the file.
      * @param string $path Path of the uploaded file on disk.
      * @param string $filename Original file name.
-     * @param ai_services_api|null $api Provider client; null for Jedomi's own.
      * @return array{text: string, format: string, pages: int, rows: int, columns: int, chars: int, seconds: int,
      *     truncated: bool}
      * @throws \moodle_exception file_error_upload_too_large (above upload_service::MAX_UPLOAD_BYTES, before
      *         anything else), file_error_unsupported, files_error_disabled, documents_error_custom, audio_error_*, or any
-     *         provider error.
+     *         custom service error.
      */
-    public static function extract_upload(int $userid, string $path, string $filename, ?ai_services_api $api = null): array {
+    public static function extract_upload(int $userid, string $path, string $filename): array {
         upload_service::require_upload_size($path);
         $filename = clean_param($filename, PARAM_FILE);
         if ($filename !== '' && audio_service::is_supported($filename)) {
-            $audio = audio_service::transcribe_upload($userid, $path, $filename, $api);
+            $audio = audio_service::transcribe_upload($userid, $path, $filename);
             return self::result(['text' => $audio['text'], 'format' => 'audio',
                 'seconds' => (int) round($audio['duration_seconds'])]);
         }
@@ -110,22 +98,7 @@ class file_extraction_service {
         if (!model_settings::is_documents_enabled()) {
             throw new \moodle_exception('documents_error_custom', 'local_jedomi');
         }
-        if (ai_service::is_custom()) {
-            return self::extract_with_custom_service($userid, $path, $filename, $extension, $api);
-        }
-
-        try {
-            $response = upload_service::send($userid, $path, $filename, self::ENDPOINT, [], self::TIMEOUT, $api);
-        } catch (\moodle_exception $e) {
-            if ($extension !== 'pdf' || upload_service::http_status($e) !== 422) {
-                throw $e;
-            }
-            // A scanned PDF has no text: its pages are read by the vision model.
-            $read = vision_service::read_upload($userid, $path, $filename, '', $api);
-            return self::result(['text' => $read['text'], 'format' => 'pdf', 'pages' => (int) $read['pages_total']]);
-        }
-
-        return self::result($response);
+        return self::extract_with_custom_service($userid, $path, $filename, $extension);
     }
 
     /**
@@ -136,20 +109,13 @@ class file_extraction_service {
      * @param string $path Path of the uploaded file on disk.
      * @param string $filename Clean file name.
      * @param string $extension Lowercase extension.
-     * @param ai_services_api|null $api Provider client; unused by the custom service.
      * @return array
      * @throws \moodle_exception documents_error_custom_office, file_error_too_large, docservice_error_* or custom service
      *         errors.
      */
-    private static function extract_with_custom_service(
-        int $userid,
-        string $path,
-        string $filename,
-        string $extension,
-        ?ai_services_api $api
-    ): array {
+    private static function extract_with_custom_service(int $userid, string $path, string $filename, string $extension): array {
         if ($extension === 'pdf') {
-            $read = vision_service::read_upload($userid, $path, $filename, '', $api);
+            $read = vision_service::read_upload($userid, $path, $filename);
             return self::result(['text' => $read['text'], 'format' => 'pdf', 'pages' => (int) $read['pages_total'],
                 'truncated' => !empty($read['truncated'])]);
         }

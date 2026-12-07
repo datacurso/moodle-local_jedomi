@@ -596,7 +596,7 @@ class webhook_handler {
                     $client,
                     (string) ($file['file_id'] ?? ''),
                     static fn(string $path): array =>
-                        vision_service::read_upload($userid, $path, $filename, $caption, null, $anonymizer)
+                        vision_service::read_upload($userid, $path, $filename, $caption, $anonymizer)
                 );
             } catch (\Throwable $e) {
                 $client->send_message($chatid, vision_service::error_for($e)['message']);

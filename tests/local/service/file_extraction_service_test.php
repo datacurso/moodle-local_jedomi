@@ -16,16 +16,17 @@
 
 namespace local_jedomi\local\service;
 
+use local_jedomi\ai\ai_service;
+use local_jedomi\ai\custom_api;
 use local_jedomi\ai\fake_curl;
-use local_jedomi\ai\testable_provider_api;
 
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
-require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
 
 /**
- * Tests for reading the text of a file attached in the web chat.
+ * Tests for reading the text of a file attached in the web chat with the custom service.
  *
  * @package    local_jedomi
  * @category   test
@@ -34,6 +35,48 @@ require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api
  * @covers     \local_jedomi\local\service\file_extraction_service
  */
 final class file_extraction_service_test extends \advanced_testcase {
+    /** @var fake_curl Transport double of the custom service. */
+    private fake_curl $curl;
+
+    #[\Override]
+    protected function tearDown(): void {
+        custom_api::set_curl_factory_for_testing(null);
+        parent::tearDown();
+    }
+
+    /**
+     * Log in a user and configure the custom service with files, documents and audio on.
+     *
+     * @param bool $documents Whether the document service is set and the documents switch is on.
+     * @return int User id.
+     */
+    private function setup_custom(bool $documents = true): int {
+        $this->resetAfterTest();
+        set_config('curlsecurityblockedhosts', '');
+        set_config('curlsecurityallowedport', '');
+        $this->curl = new fake_curl();
+        custom_api::set_curl_factory_for_testing(fn(bool $bypass): \curl => $this->curl);
+        $settings = [
+            'ai_service' => ai_service::CUSTOM,
+            'custom_gateway_url' => 'https://api.example.com',
+            'custom_api_key' => 'sk-test',
+            'custom_model' => 'chat-model',
+            'custom_vision_model' => 'vision-model',
+            'custom_audio_model' => 'whisper-model',
+            'custom_files_enabled' => 1,
+            'custom_audio_enabled' => 1,
+        ];
+        if ($documents) {
+            $settings += ['custom_documents_enabled' => 1, 'custom_docservice_url' => 'https://docs.example.com'];
+        }
+        foreach ($settings as $name => $value) {
+            set_config($name, $value, 'local_jedomi');
+        }
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        return (int) $user->id;
+    }
+
     /**
      * Write a temporary file as PHP receives an upload.
      *
@@ -47,85 +90,28 @@ final class file_extraction_service_test extends \advanced_testcase {
     }
 
     /**
-     * Skip the test when the provider plugin is missing, since its client cannot be built.
+     * A text file is read on the site: its text comes back and nothing is sent to any service.
      */
-    private function require_provider(): void {
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the provider client cannot be built.');
-        }
+    public function test_text_file_is_read_on_the_site(): void {
+        $userid = $this->setup_custom();
+
+        $result = file_extraction_service::extract_upload($userid, $this->upload("name,score\nAna,5\n"), 'grades.csv');
+
+        $this->assertSame("name,score\nAna,5\n", $result['text']);
+        $this->assertSame('csv', $result['format']);
+        $this->assertSame(2, $result['rows']);
+        $this->assertSame(2, $result['columns']);
+        $this->assertSame([], $this->curl->calls);
     }
 
     /**
-     * Enable the provider with a license, as a configured site has it.
-     */
-    private function enable_provider(): void {
-        $this->require_provider();
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
-    }
-
-    /**
-     * A7: the file goes through the provider to plugins-ai and its text comes back; the temporary file is removed.
-     * MDL-INT-050: a document is read through the provider and its text comes back.
-     * MDL-CTR-010: the upload carries the content and the type of the file and the answer gives the extracted text.
-     */
-    public function test_upload_is_sent_through_the_provider_and_text_returned(): void {
-        global $DB;
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        $curl = new fake_curl();
-        $curl->enqueue(json_encode(['text' => "name,score\nAna,5", 'format' => 'csv', 'rows' => 1, 'columns' => 2,
-            'truncated' => false]));
-
-        $result = file_extraction_service::extract_upload(
-            (int) $user->id,
-            $this->upload("name,score\nAna,5\n"),
-            'grades.csv',
-            new testable_provider_api(30, $curl)
-        );
-
-        $this->assertSame([
-            'text' => "name,score\nAna,5",
-            'format' => 'csv',
-            'pages' => 0,
-            'rows' => 1,
-            'columns' => 2,
-            'chars' => 0,
-            'seconds' => 0,
-            'truncated' => false,
-        ], $result);
-        $this->assertCount(1, $curl->calls);
-        $this->assertStringEndsWith('/jedomi/v1/files/extract', $curl->calls[0]['url']);
-        $file = $curl->calls[0]['params']['file'];
-        $this->assertInstanceOf(\CURLFile::class, $file);
-        $this->assertSame('grades.csv', $file->getPostFilename());
-        $this->assertFalse($DB->record_exists_select(
-            'files',
-            "component = 'user' AND filearea = 'draft' AND filename = ?",
-            ['grades.csv']
-        ));
-    }
-
-    /**
-     * MDL-UNIT-048: an unsupported type is rejected with the allowed types message, without calling the AI service.
-     * API-INT-002: an unsupported type is refused in Moodle without any request to the service, so nothing can be charged.
+     * MDL-UNIT-048: an unsupported type is rejected with the allowed types message, without any request.
      */
     public function test_unsupported_type_is_rejected_without_a_call(): void {
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        $curl = new fake_curl();
+        $userid = $this->setup_custom();
 
         try {
-            file_extraction_service::extract_upload(
-                (int) $user->id,
-                $this->upload('x'),
-                'photo.png',
-                new testable_provider_api(30, $curl)
-            );
+            file_extraction_service::extract_upload($userid, $this->upload('x'), 'photo.png');
             $this->fail('An unsupported file must be rejected');
         } catch (\moodle_exception $e) {
             $this->assertSame(
@@ -133,41 +119,11 @@ final class file_extraction_service_test extends \advanced_testcase {
                 file_extraction_service::error_for($e)
             );
         }
-        $this->assertSame([], $curl->calls);
+        $this->assertSame([], $this->curl->calls);
     }
 
     /**
-     * MDL-INT-003: with the provider disabled file reading returns its message.
-     * A7: with the provider disabled the provider's message is returned and nothing is sent.
-     */
-    public function test_provider_disabled_returns_its_message(): void {
-        $this->require_provider();
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 0);
-        $curl = new fake_curl();
-
-        try {
-            file_extraction_service::extract_upload(
-                (int) $user->id,
-                $this->upload('hello'),
-                'notes.txt',
-                new testable_provider_api(30, $curl)
-            );
-            $this->fail('A disabled provider must stop the upload');
-        } catch (\moodle_exception $e) {
-            $this->assertSame([
-                'code' => 'provider_disabled',
-                'message' => get_string('providerdisabled', 'aiprovider_datacurso'),
-            ], file_extraction_service::error_for($e));
-        }
-        $this->assertSame([], $curl->calls);
-    }
-
-    /**
-     * Status codes from plugins-ai and the message each one shows.
+     * Statuses of the custom service and the message each one shows.
      *
      * @return array
      */
@@ -180,76 +136,45 @@ final class file_extraction_service_test extends \advanced_testcase {
     }
 
     /**
-     * A7: errors of plugins-ai about the file get their own message.
-     * MDL-INT-050: service errors (file too large, unreadable) reach the user as a controlled answer.
-     * API-INT-001: the "file too large" answer of the AI service reaches the user with its own message.
-     * MDL-CTR-010: file errors of the service come with an interpretable code that gives their message.
-     * API-INT-002: a request the service rejects reaches the user as a controlled answer with nothing else sent.
+     * Errors of the custom service about the file get their own message.
      *
      * @dataProvider service_error_provider
-     * @param int $status HTTP status from plugins-ai.
+     * @param int $status HTTP status of the custom service.
      * @param string $code Expected code.
      * @param string $stringkey Expected message string.
      */
     public function test_service_file_errors_have_their_message(int $status, string $code, string $stringkey): void {
         $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        $curl = new fake_curl();
-        $body = json_encode(['detail' => ['code' => 'x', 'message' => 'internal detail']]);
-        $curl->enqueue($body, $status);
-
-        try {
-            file_extraction_service::extract_upload(
-                (int) $user->id,
-                $this->upload('hello'),
-                'notes.txt',
-                new testable_provider_api(30, $curl)
-            );
-            $this->fail('A service error must be raised');
-        } catch (\moodle_exception $e) {
-            $this->assertSame(
-                ['code' => $code, 'message' => get_string($stringkey, 'local_jedomi')],
-                file_extraction_service::error_for($e)
-            );
-        }
-        // The provider logs the status for developers, never the body.
-        $this->assertDebuggingCalled("HTTP error {$status} from Datacurso API (" . strlen($body) . ' bytes)');
-    }
-
-    /**
-     * A7: other failures use the shared AI error messages.
-     */
-    public function test_other_errors_use_the_shared_messages(): void {
-        $this->resetAfterTest();
-        $error = new \moodle_exception('notenoughtokens', 'aiprovider_datacurso');
+        $error = new \moodle_exception('custom_error_http', 'local_jedomi', '', $status, 'internal detail');
 
         $this->assertSame(
-            ['code' => 'no_credit', 'message' => get_string('ai_error_nocredit', 'local_jedomi')],
+            ['code' => $code, 'message' => get_string($stringkey, 'local_jedomi')],
             file_extraction_service::error_for($error)
         );
     }
 
     /**
-     * MDL-INT-006: with file processing off documents are rejected without calling the AI.
-     * M8: with file processing off a document is rejected without calling the service.
+     * Other failures use the shared AI error messages.
+     */
+    public function test_other_errors_use_the_shared_messages(): void {
+        $this->resetAfterTest();
+        $error = new \moodle_exception('custom_error_http', 'local_jedomi', '', 429);
+
+        $this->assertSame(
+            ['code' => 'rate_limited', 'message' => get_string('ai_error_ratelimit_noretry', 'local_jedomi')],
+            file_extraction_service::error_for($error)
+        );
+    }
+
+    /**
+     * With file processing off documents are rejected without any request.
      */
     public function test_documents_are_rejected_when_files_are_disabled(): void {
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        set_config('files_enabled', 0, 'local_jedomi');
-        $curl = new fake_curl();
+        $userid = $this->setup_custom();
+        set_config('custom_files_enabled', 0, 'local_jedomi');
 
         try {
-            file_extraction_service::extract_upload(
-                (int) $user->id,
-                $this->upload('hello'),
-                'notes.txt',
-                new testable_provider_api(30, $curl)
-            );
+            file_extraction_service::extract_upload($userid, $this->upload('hello'), 'notes.txt');
             $this->fail('Disabled file processing must stop the upload');
         } catch (\moodle_exception $e) {
             $this->assertSame(
@@ -257,200 +182,130 @@ final class file_extraction_service_test extends \advanced_testcase {
                 file_extraction_service::error_for($e)
             );
         }
-        $this->assertSame([], $curl->calls);
+        $this->assertSame([], $this->curl->calls);
     }
 
     /**
-     * M8: a PDF without text is read again by the vision model through files/read.
-     * MDL-INT-050: a PDF without text is read with the image model.
-     * MDL-CTR-010: a PDF without text is sent to the image model.
+     * Without the documents of the custom service (no document service address) every document is a configuration
+     * error, a PDF included: nothing is sent.
      */
-    public function test_pdf_without_text_falls_back_to_the_vision_model(): void {
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        $curl = new fake_curl();
-        $body = json_encode(['detail' => ['code' => 'jedomi_file_no_text']]);
-        $curl->enqueue($body, 422);
-        $curl->enqueue(json_encode(['text' => 'Scanned page text', 'model' => 'm', 'pages_total' => 3,
-            'pages_vision' => [1, 2, 3], 'pages_skipped' => []]));
+    public function test_pdf_without_the_document_service_is_a_configuration_error(): void {
+        $userid = $this->setup_custom(false);
 
-        $result = file_extraction_service::extract_upload(
-            (int) $user->id,
-            $this->upload('%PDF'),
-            'scan.pdf',
-            new testable_provider_api(30, $curl)
-        );
-
-        $this->assertSame('Scanned page text', $result['text']);
-        $this->assertSame('pdf', $result['format']);
-        $this->assertSame(3, $result['pages']);
-        $this->assertCount(2, $curl->calls);
-        $this->assertStringEndsWith('/jedomi/v1/files/extract', $curl->calls[0]['url']);
-        $this->assertStringEndsWith('/jedomi/v1/files/read', $curl->calls[1]['url']);
-        $this->assertDebuggingCalled("HTTP error 422 from Datacurso API (" . strlen($body) . ' bytes)');
+        try {
+            file_extraction_service::extract_upload($userid, $this->upload('%PDF-1.4'), 'scan.pdf');
+            $this->fail('A PDF without the document service must be refused');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('documents_error_custom', $e->errorcode);
+            $this->assertSame(
+                ['code' => 'documents_unavailable', 'message' => get_string('documents_error_custom', 'local_jedomi')],
+                file_extraction_service::error_for($e)
+            );
+        }
+        $this->assertSame([], $this->curl->calls);
     }
 
     /**
-     * MDL-UNIT-050: an attached audio file is transcribed and brings its duration in seconds.
+     * MDL-UNIT-050: an attached audio file is transcribed by the custom audio model.
      */
     public function test_audio_file_is_transcribed(): void {
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        set_config('files_enabled', 0, 'local_jedomi');
-        set_config('audio_enabled', 1, 'local_jedomi');
-        $curl = new fake_curl();
-        $curl->enqueue(json_encode(['text' => 'Lecture notes', 'model' => 'm', 'duration_seconds' => 61.6]));
+        $userid = $this->setup_custom();
+        set_config('custom_files_enabled', 0, 'local_jedomi');
+        $this->curl->enqueue(json_encode(['text' => 'Lecture notes']));
 
         $result = file_extraction_service::extract_upload(
-            (int) $user->id,
+            $userid,
             $this->upload(str_repeat('a', audio_service::MIN_BYTES)),
-            'class.mp3',
-            new testable_provider_api(30, $curl)
+            'class.mp3'
         );
 
         $this->assertSame('Lecture notes', $result['text']);
         $this->assertSame('audio', $result['format']);
-        $this->assertSame(62, $result['seconds']);
-        $this->assertStringEndsWith('/jedomi/v1/audio/transcriptions', $curl->calls[0]['url']);
+        $this->assertSame(0, $result['seconds']);
+        $this->assertSame('https://api.example.com/v1/audio/transcriptions', $this->curl->calls[0]['url']);
     }
 
     /**
-     * MDL-INT-006: with audio processing off audio files are rejected without calling the AI.
-     * M9: with audio processing off an audio file is rejected without calling the service.
+     * With audio processing off audio files are rejected without any request.
      */
     public function test_audio_file_is_rejected_when_audio_is_disabled(): void {
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        set_config('audio_enabled', 0, 'local_jedomi');
-        $curl = new fake_curl();
+        $userid = $this->setup_custom();
+        set_config('custom_audio_enabled', 0, 'local_jedomi');
 
         try {
-            file_extraction_service::extract_upload(
-                (int) $user->id,
-                $this->upload('audio'),
-                'class.wav',
-                new testable_provider_api(30, $curl)
-            );
+            file_extraction_service::extract_upload($userid, $this->upload('audio'), 'class.wav');
             $this->fail('Disabled audio processing must stop the upload');
         } catch (\moodle_exception $e) {
             $this->assertSame('audio_disabled', file_extraction_service::error_for($e)['code']);
         }
-        $this->assertSame([], $curl->calls);
+        $this->assertSame([], $this->curl->calls);
     }
 
     /**
-     * Word and PowerPoint files and their media types.
+     * Word and PowerPoint files.
      *
      * @return array
      */
     public static function office_file_provider(): array {
         return [
-            'doc' => ['old.doc', 'application/msword', 'word'],
-            'docx' => ['essay.DOCX', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'word'],
-            'ppt' => ['old.ppt', 'application/vnd.ms-powerpoint', 'presentation'],
-            'pptx' => ['deck.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-                'presentation'],
+            'doc' => ['old.doc'],
+            'docx' => ['essay.DOCX'],
+            'ppt' => ['old.ppt'],
+            'pptx' => ['deck.pptx'],
         ];
     }
 
     /**
-     * MDL-UNIT-048: a Word or PowerPoint file, old or modern format, goes to files/extract with its media type.
-     * API-INT-002: Word and PowerPoint go to the text extraction route of the service, not to a model.
+     * A Word or PowerPoint file is refused with the custom service, telling the user to save it as PDF.
      *
      * @dataProvider office_file_provider
      * @param string $filename File name.
-     * @param string $mimetype Media type sent to the service.
-     * @param string $format Format the service answers.
      */
-    public function test_office_file_is_sent_to_files_extract(string $filename, string $mimetype, string $format): void {
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        $curl = new fake_curl();
-        $curl->enqueue(json_encode(['text' => 'Slide text', 'format' => $format, 'chars' => 10, 'truncated' => false]));
-
-        $result = file_extraction_service::extract_upload(
-            (int) $user->id,
-            $this->upload('office bytes'),
-            $filename,
-            new testable_provider_api(30, $curl)
-        );
-
-        $this->assertSame('Slide text', $result['text']);
-        $this->assertSame($format, $result['format']);
-        $this->assertSame(10, $result['chars']);
-        $this->assertCount(1, $curl->calls);
-        $this->assertStringEndsWith('/jedomi/v1/files/extract', $curl->calls[0]['url']);
-        $file = $curl->calls[0]['params']['file'];
-        $this->assertSame($filename, $file->getPostFilename());
-        $this->assertSame($mimetype, $file->getMimeType());
-    }
-
-    /**
-     * A Word file without text gets the "no text" message; only PDFs are read again by the vision model.
-     * MDL-INT-050: a Word or PowerPoint document without text is not sent to the image model and reports no text.
-     */
-    public function test_office_file_without_text_is_not_sent_to_the_vision_model(): void {
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        $curl = new fake_curl();
-        $body = json_encode(['detail' => ['code' => 'jedomi_file_no_text']]);
-        $curl->enqueue($body, 422);
+    public function test_office_file_is_refused_with_the_custom_service(string $filename): void {
+        $userid = $this->setup_custom();
 
         try {
-            file_extraction_service::extract_upload(
-                (int) $user->id,
-                $this->upload('x'),
-                'empty.docx',
-                new testable_provider_api(30, $curl)
-            );
-            $this->fail('A file without text must be rejected');
+            file_extraction_service::extract_upload($userid, $this->upload('office bytes'), $filename);
+            $this->fail('An office file must be refused');
         } catch (\moodle_exception $e) {
+            $this->assertSame('documents_error_custom_office', $e->errorcode);
             $this->assertSame(
-                ['code' => 'file_no_text', 'message' => get_string('file_error_no_text', 'local_jedomi')],
-                file_extraction_service::error_for($e)
+                get_string('documents_error_custom_office', 'local_jedomi'),
+                file_extraction_service::error_for($e)['message']
             );
         }
-        $this->assertCount(1, $curl->calls);
-        $this->assertDebuggingCalled("HTTP error 422 from Datacurso API (" . strlen($body) . ' bytes)');
+        $this->assertSame([], $this->curl->calls);
     }
 
     /**
-     * MDL-INT-006: with file processing off office documents are rejected without calling the AI.
      * A Word or PowerPoint file is rejected when file processing is off.
      *
      * @dataProvider office_file_provider
      * @param string $filename File name.
      */
     public function test_office_file_is_rejected_when_files_are_disabled(string $filename): void {
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        set_config('files_enabled', 0, 'local_jedomi');
-        $curl = new fake_curl();
+        $userid = $this->setup_custom();
+        set_config('custom_files_enabled', 0, 'local_jedomi');
 
         try {
-            file_extraction_service::extract_upload(
-                (int) $user->id,
-                $this->upload('x'),
-                $filename,
-                new testable_provider_api(30, $curl)
-            );
+            file_extraction_service::extract_upload($userid, $this->upload('x'), $filename);
             $this->fail('Disabled file processing must stop the upload');
         } catch (\moodle_exception $e) {
             $this->assertSame('files_disabled', file_extraction_service::error_for($e)['code']);
         }
-        $this->assertSame([], $curl->calls);
+        $this->assertSame([], $this->curl->calls);
+    }
+
+    /**
+     * The extraction takes no provider client argument.
+     */
+    public function test_extract_upload_takes_no_client_argument(): void {
+        $method = new \ReflectionMethod(file_extraction_service::class, 'extract_upload');
+
+        $this->assertSame(['userid', 'path', 'filename'], array_map(
+            static fn(\ReflectionParameter $p): string => $p->getName(),
+            $method->getParameters()
+        ));
     }
 
     /**
@@ -536,120 +391,36 @@ final class file_extraction_service_test extends \advanced_testcase {
     }
 
     /**
-     * Document types read by files/extract.
+     * What each text attachment reports and what must reach the panel.
      *
-     * @return array<string, array{0: string}>
-     */
-    public static function supported_document_provider(): array {
-        return [
-            'pdf' => ['report.pdf'],
-            'csv' => ['grades.csv'],
-            'txt' => ['notes.txt'],
-            'md' => ['README.md'],
-            'old word' => ['old.doc'],
-            'modern word' => ['essay.docx'],
-            'old powerpoint' => ['old.ppt'],
-            'modern powerpoint' => ['deck.pptx'],
-        ];
-    }
-
-    /**
-     * MDL-UNIT-048: PDF, CSV, TXT, MD and the Word and PowerPoint documents are accepted and sent to the service.
-     * MDL-INT-050: Word, PowerPoint, PDF with text, CSV, TXT and MD are read through the provider.
-     *
-     * @dataProvider supported_document_provider
-     * @param string $filename File name.
-     */
-    public function test_supported_document_types_are_accepted(string $filename): void {
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        $curl = new fake_curl();
-        $curl->enqueue(json_encode(['text' => 'Content', 'format' => 'text', 'chars' => 7]));
-
-        $result = file_extraction_service::extract_upload(
-            (int) $user->id,
-            $this->upload('content'),
-            $filename,
-            new testable_provider_api(30, $curl)
-        );
-
-        $this->assertSame('Content', $result['text']);
-        $this->assertCount(1, $curl->calls);
-    }
-
-    /**
-     * What the AI service reports for each kind of attachment, and what must reach the panel.
-     *
-     * @return array<string, array{0: string, 1: array, 2: array}>
+     * @return array<string, array{0: string, 1: string, 2: array}>
      */
     public static function attachment_info_provider(): array {
         return [
-            'pdf with pages' => [
-                'report.pdf', ['text' => 'T', 'format' => 'pdf', 'pages' => 12], ['format' => 'pdf', 'pages' => 12],
-            ],
-            'pdf of one page' => ['one.pdf', ['text' => 'T', 'format' => 'pdf', 'pages' => 1], ['format' => 'pdf', 'pages' => 1]],
-            'csv with rows and columns' => ['grades.csv', ['text' => 'a,b', 'format' => 'csv', 'rows' => 30, 'columns' => 4],
-                ['format' => 'csv', 'rows' => 30, 'columns' => 4]],
-            'csv of one row' => ['one.csv', ['text' => 'a', 'format' => 'csv', 'rows' => 1, 'columns' => 1],
-                ['format' => 'csv', 'rows' => 1, 'columns' => 1]],
-            'text with characters' => ['notes.txt', ['text' => 'Hello', 'format' => 'text', 'chars' => 5],
-                ['format' => 'text', 'chars' => 5]],
-            'empty text' => ['empty.md', ['text' => '', 'format' => 'text', 'chars' => 0], ['format' => 'text', 'chars' => 0]],
+            'csv with rows and columns' => ['grades.csv', "a,b\n1,2\n3,4\n", ['format' => 'csv', 'rows' => 3, 'columns' => 2]],
+            'csv of one row' => ['one.csv', 'a', ['format' => 'csv', 'rows' => 1, 'columns' => 1]],
+            'text with characters' => ['notes.txt', 'Hello', ['format' => 'text', 'chars' => 5]],
+            'empty text' => ['empty.md', '', ['format' => 'text', 'chars' => 0]],
         ];
     }
 
     /**
-     * MDL-UNIT-050: each attachment brings the information of its type: pages of a PDF, rows and columns of a CSV,
-     * characters of the other documents, including empty files and files of one page or row.
+     * MDL-UNIT-050: each text attachment brings the information of its type: rows and columns of a CSV, characters of the
+     * other files, including empty files and files of one row.
      *
      * @dataProvider attachment_info_provider
      * @param string $filename File name.
-     * @param array $response Answer of the AI service.
+     * @param string $content File content.
      * @param array $expected Information that must be returned.
      */
-    public function test_attachment_information_follows_its_type(string $filename, array $response, array $expected): void {
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        $curl = new fake_curl();
-        $curl->enqueue(json_encode($response));
+    public function test_attachment_information_follows_its_type(string $filename, string $content, array $expected): void {
+        $userid = $this->setup_custom();
 
-        $result = file_extraction_service::extract_upload(
-            (int) $user->id,
-            $this->upload('content'),
-            $filename,
-            new testable_provider_api(30, $curl)
-        );
+        $result = file_extraction_service::extract_upload($userid, $this->upload($content), $filename);
 
         foreach ($expected as $key => $value) {
             $this->assertSame($value, $result[$key], $key);
         }
-    }
-
-    /**
-     * MDL-UNIT-050: an audio attachment brings its duration in whole seconds.
-     */
-    public function test_audio_attachment_information_is_its_duration(): void {
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        set_config('audio_enabled', 1, 'local_jedomi');
-        $curl = new fake_curl();
-        $curl->enqueue(json_encode(['text' => 'Hi', 'model' => 'm', 'duration_seconds' => 4.4]));
-
-        $result = file_extraction_service::extract_upload(
-            (int) $user->id,
-            $this->upload(str_repeat('a', audio_service::MIN_BYTES)),
-            'note.ogg',
-            new testable_provider_api(30, $curl)
-        );
-
-        $this->assertSame('audio', $result['format']);
-        $this->assertSame(4, $result['seconds']);
     }
 
     /**
@@ -667,25 +438,20 @@ final class file_extraction_service_test extends \advanced_testcase {
     }
 
     /**
-     * SEC-JD-074: a document or audio file above the attachment cap is refused before it is read, sent or charged, with a
-     * message that tells the cap; a file at the cap goes on.
+     * SEC-JD-074: a document or audio file above the attachment cap is refused before it is read or sent, with a message
+     * that tells the cap; a file at the cap goes on.
      *
      * @dataProvider oversized_upload_provider
      * @param string $filename Name of the uploaded file.
      */
     public function test_upload_above_the_cap_is_refused_before_any_call(string $filename): void {
-        $this->resetAfterTest();
-        $user = $this->getDataGenerator()->create_user();
-        $this->setUser($user);
-        $this->enable_provider();
-        $curl = new fake_curl();
+        $userid = $this->setup_custom();
 
         try {
             file_extraction_service::extract_upload(
-                (int) $user->id,
+                $userid,
                 $this->upload_of_size(upload_service::MAX_UPLOAD_BYTES + 1),
-                $filename,
-                new testable_provider_api(30, $curl)
+                $filename
             );
             $this->fail('A file above the cap must be refused');
         } catch (\moodle_exception $e) {
@@ -695,17 +461,11 @@ final class file_extraction_service_test extends \advanced_testcase {
                 file_extraction_service::error_for($e)
             );
         }
-        $this->assertSame([], $curl->calls);
+        $this->assertSame([], $this->curl->calls);
 
-        // A file at the cap passes the size check (it may still be refused for other reasons, such as a feature off).
+        // A file at the cap passes the size check (it may still be refused for other reasons, such as its type).
         try {
-            $curl->enqueue(json_encode(['text' => 'ok', 'format' => 'text', 'duration_seconds' => 3]));
-            file_extraction_service::extract_upload(
-                (int) $user->id,
-                $this->upload_of_size(upload_service::MAX_UPLOAD_BYTES),
-                $filename,
-                new testable_provider_api(30, $curl)
-            );
+            file_extraction_service::extract_upload($userid, $this->upload_of_size(upload_service::MAX_UPLOAD_BYTES), $filename);
         } catch (\moodle_exception $e) {
             $this->assertNotSame('file_error_upload_too_large', $e->errorcode);
         }
@@ -725,21 +485,10 @@ final class file_extraction_service_test extends \advanced_testcase {
     }
 
     /**
-     * The attachment cap is the largest PDF the document service of the custom service and the Datacurso AI service read.
+     * The attachment cap is the largest PDF the document service of the custom service reads.
      */
     public function test_upload_cap_matches_the_service_caps(): void {
         $this->assertSame(20971520, upload_service::MAX_UPLOAD_BYTES);
         $this->assertSame(\local_jedomi\ai\docservice_client::MAX_PDF_BYTES, upload_service::MAX_UPLOAD_BYTES);
-    }
-
-    /**
-     * API-INT-001: files and images up to the maximum size and resolution are accepted, larger ones get the "file too
-     * large" error, and at most the defined pages and characters are read, with each limit checked exactly at and just
-     * above it. The limits are applied by the AI service, so this case lives in the AI service repository.
-     * [Pendiente:skip]
-     */
-    public function test_ai_service_applies_its_size_and_content_limits(): void {
-        $this->markTestSkipped('Pending fix in the AI service: the limit is measured on the whole request body, so a file '
-            . 'at or just below the announced maximum is rejected as too large.');
     }
 }

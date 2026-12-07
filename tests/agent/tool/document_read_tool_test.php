@@ -16,18 +16,19 @@
 
 namespace local_jedomi\agent\tool;
 
+use local_jedomi\ai\ai_service;
+use local_jedomi\ai\custom_api;
+use local_jedomi\ai\docservice_client;
 use local_jedomi\ai\fake_curl;
-use local_jedomi\ai\testable_provider_api;
-use local_jedomi\local\service\upload_service;
 
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/lib.php');
-require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
 
 /**
- * Tests for the document_read tool, which reads the PDF of a course activity with the vision service (M8).
+ * Tests for the document_read tool, which reads the PDF of a course activity with the custom service: its document service and its vision model (M8).
  *
  * @package    local_jedomi
  * @category   test
@@ -37,27 +38,55 @@ require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api
  * @covers     \local_jedomi\proxy\handler
  */
 final class document_read_tool_test extends \advanced_testcase {
-    /** @var fake_curl Transport of the provider client. */
+    /** @var fake_curl Transport of the custom vision model: one request per page read. */
     private fake_curl $curl;
+
+    /** @var fake_curl Transport of the document service: one request per PDF. */
+    private fake_curl $doccurl;
 
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the provider client cannot be built.');
-        }
         $this->resetAfterTest();
         $this->setAdminUser();
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
+        set_config('curlsecurityblockedhosts', '');
+        set_config('curlsecurityallowedport', '');
         $this->curl = new fake_curl();
-        upload_service::set_api_for_testing(new testable_provider_api(30, $this->curl));
+        $this->doccurl = new fake_curl();
+        custom_api::set_curl_factory_for_testing(fn(bool $bypass): \curl => $this->curl);
+        docservice_client::set_curl_factory_for_testing(fn(bool $bypass): \curl => $this->doccurl);
+        $settings = [
+            'ai_service' => ai_service::CUSTOM,
+            'custom_gateway_url' => 'https://api.example.com',
+            'custom_api_key' => 'sk-test',
+            'custom_model' => 'chat-model',
+            'custom_files_enabled' => 1,
+            'custom_vision_model' => 'vision-model',
+            'custom_documents_enabled' => 1,
+            'custom_docservice_url' => 'https://docs.example.com',
+        ];
+        foreach ($settings as $name => $value) {
+            set_config($name, $value, 'local_jedomi');
+        }
     }
 
     #[\Override]
     protected function tearDown(): void {
-        upload_service::set_api_for_testing(null);
+        custom_api::set_curl_factory_for_testing(null);
+        docservice_client::set_curl_factory_for_testing(null);
         parent::tearDown();
+    }
+
+    /**
+     * Queue a one-page PDF in the document service and the text the custom vision model reads from its page.
+     *
+     * @param string $text What the vision model reads.
+     * @return void
+     */
+    private function enqueue_read(string $text = 'Unit 1'): void {
+        $this->doccurl->enqueue(json_encode(['total_pages' => 1, 'dpi' => 150,
+            'pages' => [['page' => 1, 'format' => 'JPEG', 'image' => base64_encode('PAGE1')]]]));
+        $this->curl->enqueue(json_encode(['choices' => [['message' => ['content' => $text], 'finish_reason' => 'stop']]]));
     }
 
     /**
@@ -76,27 +105,20 @@ final class document_read_tool_test extends \advanced_testcase {
     }
 
     /**
-     * M8: the agent tool sends the PDF of the activity to files/read and returns its text.
+     * M8: the agent tool sends the PDF of the activity to the document service and returns the text read from its pages.
      * MDL-INT-051: the tool returns the text of the activity PDF in the agents.
      */
     public function test_agent_tool_returns_the_text_of_the_pdf(): void {
         $cmid = $this->create_module_with_pdf();
-        $this->curl->enqueue(json_encode(['text' => 'Unit 1: Algebra', 'model' => 'm', 'pages_total' => 4,
-            'pages_vision' => [2], 'pages_skipped' => []]));
+        $this->enqueue_read('Unit 1: Algebra');
 
         $result = json_decode((new document_read_tool())->execute((object) ['cmid' => $cmid, 'pages' => '1-2']), true);
 
-        $this->assertSame([
-            'cmid' => $cmid,
-            'filename' => 'syllabus.pdf',
-            'pages_total' => 4,
-            'pages_vision' => [2],
-            'pages_skipped' => [],
-            'text' => 'Unit 1: Algebra',
-        ], $result);
-        $this->assertStringEndsWith('/jedomi/v1/files/read', $this->curl->calls[0]['url']);
-        $this->assertSame('1-2', $this->curl->calls[0]['params']['pages']);
-        $this->assertSame('syllabus.pdf', $this->curl->calls[0]['params']['file']->getPostFilename());
+        $this->assertSame($cmid, $result['cmid']);
+        $this->assertSame('syllabus.pdf', $result['filename']);
+        $this->assertStringContainsString('Unit 1: Algebra', $result['text']);
+        $this->assertSame('syllabus.pdf', $this->doccurl->calls[0]['params']['file']->getPostFilename());
+        $this->assertSame('https://api.example.com/v1/chat/completions', $this->curl->calls[0]['url']);
     }
 
     /**
@@ -106,13 +128,12 @@ final class document_read_tool_test extends \advanced_testcase {
      */
     public function test_placeholders_in_the_document_text_are_escaped_for_the_agents(): void {
         $cmid = $this->create_module_with_pdf();
-        $this->curl->enqueue(json_encode(['text' => 'Signed by person_1 and Person 1', 'model' => 'm',
-            'pages_total' => 1, 'pages_vision' => [], 'pages_skipped' => []]));
+        $this->enqueue_read('Signed by person_1 and Person 1');
         $anonymizer = \local_jedomi\local\anonymizer::from_map(['[person_1]' => 'Bruno']);
 
         $result = $anonymizer->anonymize_tool_result((new document_read_tool())->execute((object) ['cmid' => $cmid]));
 
-        $this->assertSame('Signed by [literal_1] and [literal_2]', json_decode($result, true)['text']);
+        $this->assertStringContainsString('Signed by [literal_1] and [literal_2]', json_decode($result, true)['text']);
         $this->assertSame('Signed by person_1 and Person 1', $anonymizer->restore('Signed by [literal_1] and [literal_2]'));
     }
 
@@ -122,14 +143,13 @@ final class document_read_tool_test extends \advanced_testcase {
      */
     public function test_chat_tool_returns_text(): void {
         $cmid = $this->create_module_with_pdf();
-        $this->curl->enqueue(json_encode(['text' => 'Unit 1', 'model' => 'm', 'pages_total' => 1, 'pages_vision' => [],
-            'pages_skipped' => []]));
+        $this->enqueue_read();
 
         $result = json_decode(\local_jedomi\proxy\handler::run_tool('document_read', ['cmid' => $cmid], 'admin'), true);
 
-        $this->assertSame('Unit 1', $result['text']);
+        $this->assertStringContainsString('Unit 1', $result['text']);
         $this->assertArrayNotHasKey('pages', $result);
-        $this->assertArrayNotHasKey('pages', $this->curl->calls[0]['params']);
+        $this->assertStringNotContainsString('image_url', json_encode($result));
     }
 
     /**
@@ -139,7 +159,7 @@ final class document_read_tool_test extends \advanced_testcase {
      */
     public function test_tool_is_refused_when_files_are_disabled(): void {
         $cmid = $this->create_module_with_pdf();
-        set_config('files_enabled', 0, 'local_jedomi');
+        set_config('custom_files_enabled', 0, 'local_jedomi');
 
         $result = json_decode((new document_read_tool())->execute((object) ['cmid' => $cmid]), true);
 
@@ -148,17 +168,32 @@ final class document_read_tool_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-051: M8: an error of files/read is returned with its message, without internal details.
+     * MDL-INT-051: M8: an error of the vision model is returned with its message, without internal details.
      */
     public function test_service_error_is_returned_with_its_message(): void {
         $cmid = $this->create_module_with_pdf();
-        $body = json_encode(['detail' => ['code' => 'jedomi_file_no_text', 'message' => 'internal']]);
-        $this->curl->enqueue($body, 422);
+        $this->doccurl->enqueue(json_encode(['total_pages' => 1, 'dpi' => 150,
+            'pages' => [['page' => 1, 'format' => 'JPEG', 'image' => base64_encode('PAGE1')]]]));
+        $this->curl->enqueue(json_encode(['error' => 'internal']), 422);
 
         $result = json_decode(\local_jedomi\proxy\handler::run_tool('document_read', ['cmid' => $cmid], 'admin'), true);
 
         $this->assertSame(get_string('image_error_no_text', 'local_jedomi'), $result['error']);
-        $this->assertDebuggingCalled("HTTP error 422 from Datacurso API (" . strlen($body) . ' bytes)');
+        $this->assertStringNotContainsString('internal', json_encode($result));
+    }
+
+    /**
+     * Without the address of the document service a PDF is a configuration error and nothing is sent.
+     */
+    public function test_pdf_without_the_document_service_is_a_configuration_error(): void {
+        $cmid = $this->create_module_with_pdf();
+        set_config('custom_docservice_url', '', 'local_jedomi');
+
+        $result = json_decode((new document_read_tool())->execute((object) ['cmid' => $cmid]), true);
+
+        $this->assertSame(get_string('documents_error_custom', 'local_jedomi'), $result['error']);
+        $this->assertSame([], $this->curl->calls);
+        $this->assertSame([], $this->doccurl->calls);
     }
 
     /**
@@ -191,7 +226,7 @@ final class document_read_tool_test extends \advanced_testcase {
         $this->assertContains('document_read', $names((new \local_jedomi\agent\tool_executor())->get_definitions()));
         $this->assertNotContains('document_read', $names(\local_jedomi_get_tool_definitions('student')));
 
-        set_config('files_enabled', 0, 'local_jedomi');
+        set_config('custom_files_enabled', 0, 'local_jedomi');
         $this->assertNotContains('document_read', $names(\local_jedomi_get_tool_definitions('admin')));
         $this->assertNotContains('document_read', $names((new \local_jedomi\agent\tool_executor())->get_definitions()));
     }
@@ -225,12 +260,15 @@ final class document_read_tool_test extends \advanced_testcase {
         $course = get_course_and_cm_from_cmid($cmid)[0];
         $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
         $this->setUser($teacher);
-        $this->curl->enqueue(json_encode(['text' => 'Unit 1', 'model' => 'm', 'pages_total' => 1, 'pages_vision' => [],
-            'pages_skipped' => []]));
+        $this->enqueue_read();
 
         $result = json_decode(\local_jedomi\proxy\handler::run_tool('document_read', ['cmid' => $cmid], 'teacher'), true);
 
-        $this->assertSame('Unit 1', $result['text'] ?? null, 'An editing teacher must read the documents of their course');
+        $this->assertStringContainsString(
+            'Unit 1',
+            $result['text'] ?? '',
+            'An editing teacher must read the documents of their course'
+        );
         $this->assertCount(1, $this->curl->calls);
     }
 
@@ -258,12 +296,11 @@ final class document_read_tool_test extends \advanced_testcase {
         $cmid = $this->create_module_with_pdf();
         $course = get_course_and_cm_from_cmid($cmid)[0];
         $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
-        $this->curl->enqueue(json_encode(['text' => 'Unit 1', 'model' => 'm', 'pages_total' => 1, 'pages_vision' => [],
-            'pages_skipped' => []]));
+        $this->enqueue_read();
 
         $result = json_decode((new document_read_tool((int) $teacher->id))->execute((object) ['cmid' => $cmid]), true);
 
-        $this->assertSame('Unit 1', $result['text'] ?? null);
+        $this->assertStringContainsString('Unit 1', $result['text'] ?? '');
     }
 
     /**
@@ -326,14 +363,6 @@ final class document_read_tool_test extends \advanced_testcase {
     }
 
     /**
-     * Queue a successful files/read answer.
-     */
-    private function enqueue_read(): void {
-        $this->curl->enqueue(json_encode(['text' => 'Unit 1', 'model' => 'm', 'pages_total' => 1, 'pages_vision' => [],
-            'pages_skipped' => []]));
-    }
-
-    /**
      * Decision 4: the PDF of an activity of an excluded course is never read, also by a teacher of the course, and
      * nothing is sent to the AI service.
      */
@@ -379,7 +408,7 @@ final class document_read_tool_test extends \advanced_testcase {
         $result = json_decode(document_read_tool::read($cmid, 'teacher', '', (int) $teacher->id), true);
 
         $this->assertSame('brief.pdf', $result['filename'] ?? null);
-        $this->assertSame('brief.pdf', $this->curl->calls[0]['params']['file']->getPostFilename());
+        $this->assertSame('brief.pdf', $this->doccurl->calls[0]['params']['file']->getPostFilename());
     }
 
     /**
