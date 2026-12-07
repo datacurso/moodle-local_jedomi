@@ -678,9 +678,6 @@ final class admin_settings_service_test extends \advanced_testcase {
     public function test_saving_without_functions_does_not_give_full_access(): void {
         global $CFG;
         require_once($CFG->dirroot . '/local/jedomi/lib.php');
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the web service checks the plugin state through it.');
-        }
         $this->resetAfterTest();
         $this->setAdminUser();
         admin_settings_service::save_ws_allowlist('admin', ['core_course_get_courses']);

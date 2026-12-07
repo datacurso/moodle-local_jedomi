@@ -163,10 +163,6 @@ final class course_access_test extends \advanced_testcase {
      */
     private function sidebar_injected_in_course(\stdClass $course): bool {
         global $PAGE;
-        // The hook reads the plugin state from aiprovider_datacurso.
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state is not available.');
-        }
         $this->setAdminUser();
         $PAGE = new \moodle_page();
         $PAGE->set_url(new \moodle_url('/course/view.php', ['id' => $course->id]));

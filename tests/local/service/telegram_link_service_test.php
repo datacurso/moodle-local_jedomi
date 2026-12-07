@@ -114,11 +114,8 @@ final class telegram_link_service_test extends \advanced_testcase {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/mod/assign/locallib.php');
         require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_telegram_api_client.php');
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state is not available.');
-        }
         $this->resetAfterTest();
-        \aiprovider_datacurso\local\plugin_settings::set_enabled('local_jedomi', true);
+        \local_jedomi\plugin_state::set_enabled(true);
         set_config('telegram_enabled', 1, 'local_jedomi');
         $telegram = new \local_jedomi\telegram\fake_telegram_api_client();
         \local_jedomi\telegram\api_client::set_instance_for_testing($telegram);
