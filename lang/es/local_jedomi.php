@@ -899,6 +899,7 @@ $string['telegram_cooldown_help'] = 'Minutos para bloquear a un usuario después
 $string['telegram_drop_pending_failed'] = 'No se pudieron descartar las actualizaciones pendientes. Revise la respuesta de la API de Telegram.';
 $string['telegram_enabled'] = 'Habilitar integración con Telegram';
 $string['telegram_enabled_save_failed'] = 'No se pudo guardar el interruptor de la integración con Telegram. Inténtelo de nuevo.';
+$string['telegram_file_unavailable'] = 'No se pudo descargar el archivo de Telegram.';
 $string['telegram_gateway_timeout'] = 'Tiempo máximo de respuesta de la IA (segundos)';
 $string['telegram_gateway_timeout_help'] = 'Segundos máximos de espera de cada petición a la IA del bot de Telegram, enviada a través del proveedor de IA de Datacurso (5-50). Cada petición debe caber en una ejecución del bot, por lo que no se aplican esperas mayores.';
 $string['telegram_heading'] = 'Telegram';

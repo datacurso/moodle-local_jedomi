@@ -683,7 +683,7 @@ final class file_extraction_service_test extends \advanced_testcase {
         try {
             file_extraction_service::extract_upload(
                 (int) $user->id,
-                $this->upload_of_size(provider_upload_service::MAX_UPLOAD_BYTES + 1),
+                $this->upload_of_size(upload_service::MAX_UPLOAD_BYTES + 1),
                 $filename,
                 new testable_provider_api(30, $curl)
             );
@@ -702,7 +702,7 @@ final class file_extraction_service_test extends \advanced_testcase {
             $curl->enqueue(json_encode(['text' => 'ok', 'format' => 'text', 'duration_seconds' => 3]));
             file_extraction_service::extract_upload(
                 (int) $user->id,
-                $this->upload_of_size(provider_upload_service::MAX_UPLOAD_BYTES),
+                $this->upload_of_size(upload_service::MAX_UPLOAD_BYTES),
                 $filename,
                 new testable_provider_api(30, $curl)
             );
@@ -728,8 +728,8 @@ final class file_extraction_service_test extends \advanced_testcase {
      * The attachment cap is the largest PDF the document service of the custom service and the Datacurso AI service read.
      */
     public function test_upload_cap_matches_the_service_caps(): void {
-        $this->assertSame(20971520, provider_upload_service::MAX_UPLOAD_BYTES);
-        $this->assertSame(\local_jedomi\ai\docservice_client::MAX_PDF_BYTES, provider_upload_service::MAX_UPLOAD_BYTES);
+        $this->assertSame(20971520, upload_service::MAX_UPLOAD_BYTES);
+        $this->assertSame(\local_jedomi\ai\docservice_client::MAX_PDF_BYTES, upload_service::MAX_UPLOAD_BYTES);
     }
 
     /**

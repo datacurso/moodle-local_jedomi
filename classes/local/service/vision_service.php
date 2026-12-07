@@ -109,7 +109,7 @@ class vision_service {
      * @param anonymizer|null $anonymizer Anonymiser of the conversation for the question; null for one of the request.
      * @return array{text: string, model: string, pages_total: int|null, pages_vision: int[], pages_skipped: int[]}
      *         A PDF read with the custom service also has truncated, true when pages were left out.
-     * @throws \moodle_exception file_error_upload_too_large (above provider_upload_service::MAX_UPLOAD_BYTES, before
+     * @throws \moodle_exception file_error_upload_too_large (above upload_service::MAX_UPLOAD_BYTES, before
      *         anything else), files_error_disabled, image_error_unsupported, documents_error_custom (a PDF with the
      *         custom service and its documents off), file_error_too_large, docservice_error_*, or any provider or custom
      *         service error.
@@ -122,7 +122,7 @@ class vision_service {
         ?ai_services_api $api = null,
         ?anonymizer $anonymizer = null
     ): array {
-        provider_upload_service::require_upload_size($path);
+        upload_service::require_upload_size($path);
         $question = self::anonymize_question($question, $anonymizer);
         self::require_enabled();
         $filename = self::check_filename($filename);
@@ -136,7 +136,7 @@ class vision_service {
             self::require_custom_image($filename, (int) filesize($path));
             return self::read_with_custom_service($filename, (string) file_get_contents($path), $question);
         }
-        $response = provider_upload_service::send(
+        $response = upload_service::send(
             $userid,
             $path,
             $filename,
@@ -183,7 +183,7 @@ class vision_service {
             self::require_custom_image($filename, (int) $file->get_filesize());
             return self::read_with_custom_service($filename, $file->get_content(), $question);
         }
-        $response = provider_upload_service::send_stored_file(
+        $response = upload_service::send_stored_file(
             $file,
             self::ENDPOINT,
             self::params($question, $pages),
@@ -222,7 +222,7 @@ class vision_service {
         if ($e instanceof \moodle_exception && $e->module === 'local_jedomi' && $e->errorcode === 'documents_error_pages') {
             return ['code' => 'file_no_text', 'message' => get_string('documents_error_pages', 'local_jedomi', (int) $e->a)];
         }
-        return provider_upload_service::error_for($e, self::STATUS_ERRORS, self::LOCAL_ERRORS);
+        return upload_service::error_for($e, self::STATUS_ERRORS, self::LOCAL_ERRORS);
     }
 
     /**

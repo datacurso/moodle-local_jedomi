@@ -143,7 +143,7 @@ class provider implements
             'site_url' => 'privacy:metadata:jedomi_speech_service:site_url',
         ], 'privacy:metadata:jedomi_speech_service');
 
-        // With the Datacurso service, files, images and audio are uploaded through the provider (provider_upload_service)
+        // With the Datacurso service, files, images and audio are uploaded through the provider (upload_service)
         // to /jedomi/v1/files/extract, /jedomi/v1/files/read and /jedomi/v1/audio/transcriptions, as they are: unlike the
         // chat, neither the file nor the question is anonymised. The provider adds the pseudonymised user and the site.
         $collection->add_external_location_link('jedomi_file_service', [

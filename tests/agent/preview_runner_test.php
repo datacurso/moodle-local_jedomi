@@ -58,7 +58,7 @@ final class preview_runner_test extends \advanced_testcase {
         $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
         \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
         $curl = new fake_curl();
-        \local_jedomi\local\service\provider_upload_service::set_api_for_testing(new testable_provider_api(30, $curl));
+        \local_jedomi\local\service\upload_service::set_api_for_testing(new testable_provider_api(30, $curl));
         $this->getDataGenerator()->create_user(['firstname' => 'Bruno', 'lastname' => 'Valderrama']);
         $course = $this->getDataGenerator()->create_course();
         $page = $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
@@ -79,7 +79,7 @@ final class preview_runner_test extends \advanced_testcase {
         try {
             $result = preview_runner::run('Who signed the syllabus?', (int) get_admin()->id);
         } finally {
-            \local_jedomi\local\service\provider_upload_service::set_api_for_testing(null);
+            \local_jedomi\local\service\upload_service::set_api_for_testing(null);
         }
 
         $this->assertCount(1, $curl->calls, 'The document was read');

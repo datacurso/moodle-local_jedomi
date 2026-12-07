@@ -377,7 +377,7 @@ final class sidebar_config_test extends \advanced_testcase {
 
         $config = local_jedomi_get_sidebar_config();
 
-        $this->assertSame(\local_jedomi\local\service\provider_upload_service::MAX_UPLOAD_BYTES, $config['max_upload_bytes']);
+        $this->assertSame(\local_jedomi\local\service\upload_service::MAX_UPLOAD_BYTES, $config['max_upload_bytes']);
         $this->assertSame(
             get_string('file_error_upload_too_large', 'local_jedomi', 20),
             $config['strings']['file_error_upload_too_large']

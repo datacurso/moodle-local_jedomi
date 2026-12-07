@@ -98,7 +98,7 @@ class audio_service {
             $response = custom_api::from_settings()->transcribe($path, $filename, $fields, self::TIMEOUT);
             $response['model'] = $fields['model'];
         } else {
-            $response = provider_upload_service::send(
+            $response = upload_service::send(
                 $userid,
                 $path,
                 $filename,
@@ -161,6 +161,6 @@ class audio_service {
      * @return array{code: string, message: string}
      */
     public static function error_for(\Throwable $e): array {
-        return provider_upload_service::error_for($e, self::STATUS_ERRORS, self::LOCAL_ERRORS);
+        return upload_service::error_for($e, self::STATUS_ERRORS, self::LOCAL_ERRORS);
     }
 }

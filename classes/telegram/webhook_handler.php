@@ -620,12 +620,12 @@ class webhook_handler {
      * @param string $fileid Telegram file id.
      * @param callable $callback Receives the local path and returns the result.
      * @return array Result of the callback.
-     * @throws \moodle_exception emptyresponse when the file cannot be downloaded.
+     * @throws \moodle_exception telegram_file_unavailable when the file cannot be downloaded.
      */
     private static function with_download(api_client $client, string $fileid, callable $callback): array {
         $path = $fileid !== '' ? $client->download_file($fileid) : null;
         if ($path === null || !file_exists($path)) {
-            throw new \moodle_exception('emptyresponse', 'aiprovider_datacurso');
+            throw new \moodle_exception('telegram_file_unavailable', 'local_jedomi');
         }
         try {
             return $callback($path);

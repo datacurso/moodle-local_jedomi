@@ -33,7 +33,7 @@ require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \local_jedomi\local\service\vision_service
- * @covers     \local_jedomi\local\service\provider_upload_service
+ * @covers     \local_jedomi\local\service\upload_service
  */
 final class vision_service_test extends \advanced_testcase {
     /**
@@ -181,7 +181,7 @@ final class vision_service_test extends \advanced_testcase {
         $userid = $this->setup_user();
         $path = make_request_directory() . '/upload.tmp';
         $handle = fopen($path, 'w');
-        ftruncate($handle, provider_upload_service::MAX_UPLOAD_BYTES + 1);
+        ftruncate($handle, upload_service::MAX_UPLOAD_BYTES + 1);
         fclose($handle);
         $curl = new fake_curl();
 

@@ -18,7 +18,7 @@ namespace local_jedomi\agent\tool;
 
 use local_jedomi\ai\fake_curl;
 use local_jedomi\ai\testable_provider_api;
-use local_jedomi\local\service\provider_upload_service;
+use local_jedomi\local\service\upload_service;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -51,12 +51,12 @@ final class document_read_tool_test extends \advanced_testcase {
         $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
         \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
         $this->curl = new fake_curl();
-        provider_upload_service::set_api_for_testing(new testable_provider_api(30, $this->curl));
+        upload_service::set_api_for_testing(new testable_provider_api(30, $this->curl));
     }
 
     #[\Override]
     protected function tearDown(): void {
-        provider_upload_service::set_api_for_testing(null);
+        upload_service::set_api_for_testing(null);
         parent::tearDown();
     }
 

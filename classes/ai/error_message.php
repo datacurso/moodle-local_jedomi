@@ -142,6 +142,7 @@ class error_message {
                     ? [self::CODE_TIMEOUT, 'ai_error_timeout', null]
                     : [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null];
             case 'custom_error_url':
+            case 'telegram_file_unavailable':
                 return [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null];
             case 'custom_error_http':
                 $status = (int) $e->a;

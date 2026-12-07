@@ -60,12 +60,8 @@ final class upload_rate_limit_test extends \advanced_testcase {
      * @param string $script Endpoint.
      */
     public function test_second_upload_within_a_minute_is_refused(string $script): void {
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the endpoints ask it whether Jedomi is enabled.');
-        }
         $this->resetAfterTest();
-        set_config('licensekey', 'test-license', 'aiprovider_datacurso');
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
+        set_config('enabled', 1, 'local_jedomi');
         set_config('chat_rate_limit', 1, 'local_jedomi');
         $username = 'uploader' . random_string(8);
         $user = $this->getDataGenerator()->create_user(['username' => strtolower($username)]);
