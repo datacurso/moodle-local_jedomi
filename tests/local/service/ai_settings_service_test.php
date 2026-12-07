@@ -17,6 +17,8 @@
 namespace local_jedomi\local\service;
 
 use local_jedomi\ai\ai_service;
+use local_jedomi\ai\model_settings;
+use local_jedomi\plugin_state;
 
 /**
  * Tests for the AI service settings of the "AI service" tab.
@@ -272,8 +274,303 @@ final class ai_settings_service_test extends \advanced_testcase {
     public function test_custom_max_tokens_default_and_clamp(): void {
         $this->assertSame(ai_service::default_custom_max_tokens(4096), ai_settings_service::custom_max_tokens('', 4096));
         $this->assertSame(
-            \local_jedomi\ai\model_settings::MAX_MAX_TOKENS,
+            model_settings::MAX_MAX_TOKENS,
             ai_settings_service::custom_max_tokens('999999', 0)
         );
+    }
+
+    /**
+     * Saving stores the values, forces the custom service and applies the Enabled switch through plugin_state.
+     *
+     * @return void
+     */
+    public function test_save_persists_values_and_the_enabled_switch(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('ai_service', 'datacurso', 'local_jedomi');
+
+        ai_settings_service::save((object) $this->valid_data([
+            'enabled' => 0,
+            'custom_vision_model' => ' Qwen/Qwen2.5-VL-7B-Instruct ',
+            'custom_max_tokens' => '999999',
+            'ai_timeout' => '95',
+        ]));
+
+        $this->assertFalse(plugin_state::is_enabled());
+        $this->assertSame(ai_service::CUSTOM, get_config('local_jedomi', 'ai_service'));
+        $this->assertSame('https://api.example.com/v1', get_config('local_jedomi', 'custom_gateway_url'));
+        $this->assertSame('meta-llama/Llama-3.3-70B-Instruct', get_config('local_jedomi', 'custom_model'));
+        $this->assertSame('Qwen/Qwen2.5-VL-7B-Instruct', get_config('local_jedomi', 'custom_vision_model'));
+        $this->assertSame((string) model_settings::MAX_MAX_TOKENS, get_config('local_jedomi', 'custom_max_tokens'));
+        $this->assertSame('0', get_config('local_jedomi', 'custom_allow_http'));
+        $this->assertSame('95', get_config('local_jedomi', 'ai_timeout'));
+
+        ai_settings_service::save((object) $this->valid_data(['enabled' => 1]));
+        $this->assertTrue(plugin_state::is_enabled());
+    }
+
+    /**
+     * A submission without the Enabled field keeps the saved state.
+     *
+     * @return void
+     */
+    public function test_save_without_enabled_keeps_the_state(): void {
+        $this->resetAfterTest();
+        plugin_state::set_enabled(false);
+        $data = $this->valid_data();
+        unset($data['enabled']);
+
+        ai_settings_service::save((object) $data);
+
+        $this->assertFalse(plugin_state::is_enabled());
+    }
+
+    /**
+     * A bad timeout is not saved; the saved one stays.
+     *
+     * @return void
+     */
+    public function test_save_ignores_an_invalid_timeout(): void {
+        $this->resetAfterTest();
+        set_config('ai_timeout', '120', 'local_jedomi');
+
+        ai_settings_service::save((object) $this->valid_data(['ai_timeout' => '0']));
+
+        $this->assertSame('120', get_config('local_jedomi', 'ai_timeout'));
+    }
+
+    /**
+     * The key is stored encrypted and logged masked once; a blank key keeps it; a new one replaces it.
+     *
+     * @return void
+     */
+    public function test_key_is_encrypted_kept_when_blank_and_replaced_when_new(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->verify_pair();
+
+        ai_settings_service::save((object) $this->valid_data());
+
+        $this->assertSame('sk-new-key', ai_service::get_custom_key());
+        $this->assertStringNotContainsString('sk-new-key', get_config('local_jedomi', 'custom_api_key'));
+        $logs = $DB->get_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'custom_api_key']);
+        $this->assertCount(1, $logs);
+        $this->assertSame('********', reset($logs)->value);
+
+        // Blank keeps the stored secret and adds no log row.
+        ai_settings_service::save((object) $this->valid_data(['custom_api_key' => '']));
+        $this->assertSame('sk-new-key', ai_service::get_custom_key());
+        $this->assertCount(1, $DB->get_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'custom_api_key']));
+
+        // A new value replaces it, still masked in the log.
+        ai_settings_service::save((object) $this->valid_data(['custom_api_key' => 'sk-second']));
+        $this->assertSame('sk-second', ai_service::get_custom_key());
+        $logs = $DB->get_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'custom_api_key']);
+        $this->assertCount(2, $logs);
+        foreach ($logs as $log) {
+            $this->assertSame('********', $log->value);
+            $this->assertStringNotContainsString('sk-', (string) $log->oldvalue);
+        }
+    }
+
+    /**
+     * A key saved in clear text before is stored encrypted on the next save, without a log row.
+     *
+     * @return void
+     */
+    public function test_a_clear_text_key_is_encrypted_without_a_log_row(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('custom_api_key', 'sk-new-key', 'local_jedomi');
+
+        ai_settings_service::save((object) $this->valid_data(['custom_api_key' => '']));
+
+        $this->assertSame('sk-new-key', ai_service::get_custom_key());
+        $this->assertMatchesRegularExpression('/^sodium:/', get_config('local_jedomi', 'custom_api_key'));
+        $this->assertSame(0, $DB->count_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'custom_api_key']));
+    }
+
+    /**
+     * Only changed values reach the config log, and the Enabled switch logs once.
+     *
+     * @return void
+     */
+    public function test_save_logs_only_changes(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $data = (object) $this->valid_data(['enabled' => 0]);
+
+        ai_settings_service::save($data);
+        ai_settings_service::save($data);
+
+        $conditions = ['plugin' => 'local_jedomi', 'name' => 'custom_model'];
+        $this->assertSame(1, $DB->count_records('config_log', $conditions));
+        $this->assertSame(1, $DB->count_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'enabled']));
+        ai_settings_service::save((object) $this->valid_data(['custom_model' => 'other-model']));
+        $this->assertSame(2, $DB->count_records('config_log', $conditions));
+    }
+
+    /**
+     * Every custom feature switched on with its fields is saved, the document service address without trailing slashes;
+     * a switch turned off keeps its model but turns the feature off.
+     *
+     * @return void
+     */
+    public function test_every_feature_is_saved(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $data = $this->valid_data([
+            'custom_files_enabled' => 1,
+            'custom_vision_model' => 'Qwen/Qwen2.5-VL-7B-Instruct',
+            'custom_documents_enabled' => 1,
+            'custom_docservice_url' => ' https://docs.example.com/ ',
+            'custom_audio_enabled' => 1,
+            'custom_audio_model' => 'whisper-1',
+            'custom_voice_enabled' => 1,
+            'custom_speech_model' => 'tts-1',
+            'custom_speech_voice' => 'alloy',
+            'custom_max_tokens' => '4096',
+            'custom_context_window' => '32768',
+        ]);
+
+        ai_settings_service::save((object) $data);
+
+        $expected = [
+            'custom_files_enabled' => '1',
+            'custom_vision_model' => 'Qwen/Qwen2.5-VL-7B-Instruct',
+            'custom_documents_enabled' => '1',
+            'custom_docservice_url' => 'https://docs.example.com',
+            'custom_audio_enabled' => '1',
+            'custom_audio_model' => 'whisper-1',
+            'custom_voice_enabled' => '1',
+            'custom_speech_model' => 'tts-1',
+            'custom_speech_voice' => 'alloy',
+            'custom_max_tokens' => '4096',
+            'custom_context_window' => '32768',
+        ];
+        foreach ($expected as $name => $value) {
+            $this->assertSame($value, get_config('local_jedomi', $name), $name);
+        }
+        $this->assertTrue(model_settings::is_files_enabled());
+        $this->assertTrue(model_settings::is_voice_enabled());
+        $this->assertSame(32768, ai_service::get_custom_context_window());
+
+        ai_settings_service::save((object) array_merge($data, ['custom_files_enabled' => 0, 'custom_documents_enabled' => 0]));
+        $this->assertSame('Qwen/Qwen2.5-VL-7B-Instruct', get_config('local_jedomi', 'custom_vision_model'));
+        $this->assertFalse(model_settings::is_files_enabled());
+        $this->assertFalse(model_settings::is_documents_enabled());
+    }
+
+    /**
+     * Switches that are off need no model, and an invalid id behind one that is off is saved empty.
+     *
+     * @return void
+     */
+    public function test_switches_off_save_only_valid_ids(): void {
+        $this->resetAfterTest();
+        $this->verify_pair();
+        $data = $this->valid_data(['custom_vision_model' => 'bad id', 'custom_audio_model' => 'whisper']);
+
+        $this->assertSame([], ai_settings_service::validate($data));
+        ai_settings_service::save((object) $data);
+
+        $this->assertSame('0', get_config('local_jedomi', 'custom_files_enabled'));
+        $this->assertSame('', get_config('local_jedomi', 'custom_vision_model'));
+        $this->assertSame('whisper', get_config('local_jedomi', 'custom_audio_model'));
+    }
+
+    /**
+     * An unsafe docservice address saved while documents are off is dropped, not kept.
+     *
+     * @return void
+     */
+    public function test_an_unsafe_docservice_address_is_not_kept(): void {
+        $this->resetAfterTest();
+
+        ai_settings_service::save((object) $this->valid_data(['custom_docservice_url' => 'http://docs.example.com']));
+
+        $this->assertSame('', get_config('local_jedomi', 'custom_docservice_url'));
+    }
+
+    /**
+     * Defaults on a new site: enabled, custom service, default tokens, empty window and no key.
+     *
+     * @return void
+     */
+    public function test_get_data_defaults(): void {
+        $this->resetAfterTest();
+
+        $data = ai_settings_service::get_data();
+
+        $this->assertSame(1, $data['enabled']);
+        $this->assertSame((string) model_settings::DEFAULT_MAX_TOKENS, $data['custom_max_tokens']);
+        $this->assertSame('', $data['custom_context_window']);
+        $this->assertSame('', $data['custom_docservice_url']);
+        $this->assertSame('', $data['custom_gateway_url']);
+        $this->assertSame(0, $data['custom_verified']);
+        $this->assertSame(\local_jedomi\ai\client::configured_timeout(), $data['ai_timeout']);
+        $this->assertArrayNotHasKey('ai_service', $data);
+        foreach (array_keys(ai_settings_service::CUSTOM_SWITCHES) as $switch) {
+            $this->assertSame(0, $data[$switch], $switch);
+        }
+    }
+
+    /**
+     * The saved key never goes back to the page; the saved pair shows as verified.
+     *
+     * @return void
+     */
+    public function test_get_data_never_returns_the_key(): void {
+        $this->resetAfterTest();
+        $this->verify_pair();
+        plugin_state::set_enabled(false);
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('custom_api_key', 'sk-new-key', 'local_jedomi');
+        set_config('custom_model', 'llama', 'local_jedomi');
+        set_config('custom_max_tokens', '2048', 'local_jedomi');
+
+        $data = ai_settings_service::get_data();
+
+        $this->assertArrayNotHasKey('custom_api_key', $data);
+        $this->assertStringNotContainsString('sk-new-key', json_encode($data));
+        $this->assertSame(0, $data['enabled']);
+        $this->assertSame(1, $data['custom_verified']);
+        $this->assertSame('llama', $data['custom_model']);
+        $this->assertSame('2048', $data['custom_max_tokens']);
+    }
+
+    /**
+     * A site that saved custom models before the switches existed shows them switched on.
+     *
+     * @return void
+     */
+    public function test_get_data_shows_saved_models_switched_on(): void {
+        $this->resetAfterTest();
+        set_config('custom_vision_model', 'vl', 'local_jedomi');
+        set_config('custom_audio_model', 'whisper', 'local_jedomi');
+        set_config('custom_speech_model', 'tts', 'local_jedomi');
+        set_config('custom_speech_voice', 'alloy', 'local_jedomi');
+
+        $data = ai_settings_service::get_data();
+
+        $this->assertSame(1, $data['custom_files_enabled']);
+        $this->assertSame(1, $data['custom_audio_enabled']);
+        $this->assertSame(1, $data['custom_voice_enabled']);
+        $this->assertSame(0, $data['custom_documents_enabled']);
+    }
+
+    /**
+     * The default max tokens fit the known window.
+     *
+     * @return void
+     */
+    public function test_get_data_default_tokens_fit_the_detected_window(): void {
+        $this->resetAfterTest();
+        set_config('custom_model', 'chat-model', 'local_jedomi');
+        set_config('custom_context_lengths', json_encode(['chat-model' => 8192]), 'local_jedomi');
+
+        $this->assertSame('4096', ai_settings_service::get_data()['custom_max_tokens']);
     }
 }

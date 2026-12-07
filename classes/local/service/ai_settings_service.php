@@ -20,6 +20,8 @@ use local_jedomi\ai\ai_service;
 use local_jedomi\ai\client;
 use local_jedomi\ai\custom_endpoint;
 use local_jedomi\ai\model_settings;
+use local_jedomi\local\secret_store;
+use local_jedomi\plugin_state;
 
 /**
  * Settings of the "AI service" tab: the OpenAI-compatible custom service Jedomi talks to.
@@ -63,6 +65,36 @@ class ai_settings_service {
 
     /** @var int Largest context window accepted, in tokens. */
     public const MAX_CONTEXT_WINDOW = 10000000;
+
+    /**
+     * Values Jedomi uses now, to prefill the form. The key never goes back to the page.
+     *
+     * @return array<string, mixed>
+     */
+    public static function get_data(): array {
+        $url = ai_service::get_custom_url();
+        $data = [
+            'enabled' => (int) plugin_state::is_enabled(),
+            'custom_gateway_url' => $url,
+            'custom_allow_http' => (int) ai_service::allows_custom_http(),
+            'custom_verified' => (int) ($url !== '' && ai_service::is_verified($url, ai_service::get_custom_key())),
+        ];
+        foreach (ai_service::CUSTOM_MODEL_SETTINGS as $capability => $field) {
+            $data[$field] = ai_service::get_custom_model($capability);
+        }
+        $data['custom_speech_voice'] = ai_service::get_custom_voice();
+        foreach (array_keys(self::CUSTOM_SWITCHES) as $switch) {
+            $data[$switch] = (int) model_settings::is_custom_switch_on($switch);
+        }
+        $data['custom_docservice_url'] = ai_service::get_docservice_url();
+        $maxtokens = trim((string) get_config(self::COMPONENT, 'custom_max_tokens'));
+        $data['custom_max_tokens'] = $maxtokens !== ''
+            ? $maxtokens
+            : (string) ai_service::default_custom_max_tokens(ai_service::get_custom_context_window());
+        $data['custom_context_window'] = trim((string) get_config(self::COMPONENT, 'custom_context_window'));
+        $data['ai_timeout'] = client::configured_timeout();
+        return $data;
+    }
 
     /**
      * Validate the connection, the chat model, the fields of the switches that are on, the token fields and the timeout.
@@ -270,5 +302,84 @@ class ai_settings_service {
             return ai_service::default_custom_max_tokens($window);
         }
         return model_settings::clamp_max_tokens((int) $value);
+    }
+
+    /**
+     * Save the values in the local_jedomi config. The service is always the custom one. The Enabled switch goes through
+     * plugin_state. An empty key keeps the saved one; the key is logged masked. A changed value is written to the config
+     * log.
+     *
+     * @param \stdClass $data Validated form data.
+     * @return void
+     */
+    public static function save(\stdClass $data): void {
+        if (property_exists($data, 'enabled')) {
+            plugin_state::set_enabled(!empty($data->enabled));
+        }
+        self::save_value(ai_service::CONFIG, ai_service::CUSTOM);
+        $url = custom_endpoint::normalise((string) ($data->custom_gateway_url ?? ''));
+        self::save_value('custom_gateway_url', $url);
+        self::save_secret('custom_api_key', ai_service::effective_key($url, (string) ($data->custom_api_key ?? '')) ?? '');
+        self::save_value('custom_allow_http', empty($data->custom_allow_http) ? '0' : '1');
+        self::save_value('custom_model', trim((string) ($data->custom_model ?? '')));
+        foreach (array_keys(self::CUSTOM_SWITCHES) as $switch) {
+            self::save_value($switch, empty($data->{$switch}) ? '0' : '1');
+        }
+        // A model behind a switch that is off was not checked: it is kept for later only when it is a valid id.
+        foreach (self::CUSTOM_ID_FIELDS as $field) {
+            $value = trim((string) ($data->{$field} ?? ''));
+            self::save_value($field, preg_match(self::CUSTOM_ID_PATTERN, $value) ? $value : '');
+        }
+        $docservice = ai_service::normalise_docservice_url((string) ($data->custom_docservice_url ?? ''));
+        if ($docservice !== '' && custom_endpoint::check($docservice, !empty($data->custom_allow_http)) !== null) {
+            $docservice = '';
+        }
+        self::save_value('custom_docservice_url', $docservice);
+        $window = (int) self::parse_context_window((string) ($data->custom_context_window ?? ''));
+        self::save_value('custom_context_window', $window > 0 ? (string) $window : '');
+        $known = $window > 0 ? $window : ai_service::get_detected_context_window(trim((string) ($data->custom_model ?? '')));
+        $maxtokens = self::custom_max_tokens(trim((string) ($data->custom_max_tokens ?? '')), $known);
+        self::save_value('custom_max_tokens', (string) $maxtokens);
+        $timeout = property_exists($data, 'ai_timeout') ? self::parse_timeout($data->ai_timeout) : null;
+        if ($timeout !== null) {
+            self::save_value('ai_timeout', (string) $timeout);
+        }
+    }
+
+    /**
+     * Store a secret of local_jedomi encrypted (JEDOMI-SEC-010); a change is written to the config log masked, as Moodle
+     * does for passwords. A secret saved in clear text before 1.7.0 is encrypted again without a log row.
+     *
+     * @param string $name Setting name.
+     * @param string $value New value.
+     * @return void
+     */
+    private static function save_secret(string $name, string $value): void {
+        $stored = (string) get_config(self::COMPONENT, $name);
+        $previous = secret_store::get($name);
+        if ($previous === $value && ($value === '' || secret_store::is_encrypted($stored))) {
+            return;
+        }
+        secret_store::set($name, $value);
+        if ($previous !== $value) {
+            add_to_config_log($name, $previous === '' ? null : '********', $value === '' ? '' : '********', self::COMPONENT);
+        }
+    }
+
+    /**
+     * Store a setting of local_jedomi, writing a config log row only when the value changes. Moodle 4.4 set_config()
+     * has no logging argument, so the row is written explicitly.
+     *
+     * @param string $name Setting name.
+     * @param string $value New value.
+     * @return void
+     */
+    private static function save_value(string $name, string $value): void {
+        $previous = get_config(self::COMPONENT, $name);
+        if ($previous !== false && (string) $previous === $value) {
+            return;
+        }
+        set_config($name, $value, self::COMPONENT);
+        add_to_config_log($name, $previous === false ? null : (string) $previous, $value, self::COMPONENT);
     }
 }
