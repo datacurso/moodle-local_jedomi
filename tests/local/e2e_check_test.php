@@ -16,16 +16,17 @@
 
 namespace local_jedomi\local;
 
-use aiprovider_datacurso\local\license_region;
+use local_jedomi\ai\ai_service;
+use local_jedomi\ai\client;
+use local_jedomi\ai\custom_api;
 use local_jedomi\ai\fake_ai_client;
 use local_jedomi\ai\fake_curl;
-use local_jedomi\ai\testable_provider_api;
 
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_ai_client.php');
-require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
 
 /**
  * Tests for the end-to-end check run by cli/e2e_check.php.
@@ -46,24 +47,19 @@ final class e2e_check_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the end-to-end check needs its license region.');
-        }
         $this->resetAfterTest();
         $this->lines = [];
         $this->toolruns = [];
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
-        set_config('model', 'jedomi/zai-org/GLM-5.3-Flash', 'local_jedomi');
-        $this->remember_region();
+        set_config('ai_service', ai_service::CUSTOM, 'local_jedomi');
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('custom_api_key', 'sk-secret-never-printed', 'local_jedomi');
+        set_config('custom_model', 'chat-model', 'local_jedomi');
     }
 
-    /**
-     * Resolve the license region beforehand, so the check does not ask the shop.
-     */
-    private function remember_region(): void {
-        set_config(license_region::REGION, '0', 'aiprovider_datacurso');
-        set_config(license_region::FINGERPRINT, license_region::fingerprint(), 'aiprovider_datacurso');
-        set_config(license_region::CHECKED, time(), 'aiprovider_datacurso');
+    #[\Override]
+    protected function tearDown(): void {
+        custom_api::set_curl_factory_for_testing(null);
+        parent::tearDown();
     }
 
     /**
@@ -128,7 +124,7 @@ final class e2e_check_test extends \advanced_testcase {
         foreach (e2e_check::STEPS as $step) {
             $this->assertStringStartsWith('PASS', (string) $this->line_for($step), "Step '{$step}'");
         }
-        $this->assertStringContainsString('jedomi/zai-org/GLM-5.3-Flash', $this->line_for(e2e_check::STEP_MODEL));
+        $this->assertStringContainsString('chat-model', $this->line_for(e2e_check::STEP_MODEL));
         $this->assertSame([['search_tables', ['query' => 'user']]], $this->toolruns);
         $this->assertCount(2, $fake->calls);
         $this->assertSame((int) $admin->id, $fake->calls[0]['userid']);
@@ -139,77 +135,80 @@ final class e2e_check_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-003: the diagnostic reports the provider disabled without calling the service.
-     * MDL-UNIT-084: with the provider disabled the first step fails without calling the service.
-     * I7: with the provider disabled the first step fails with its code and layer, and nothing is sent.
-     */
-    public function test_disabled_provider_fails_the_first_step_without_calling_the_service(): void {
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 0);
-        $fake = new fake_ai_client();
-
-        $ok = $this->make_check($fake)->run((int) get_admin()->id);
-
-        $this->assertFalse($ok);
-        $line = (string) $this->line_for(e2e_check::STEP_PROVIDER);
-        $this->assertStringStartsWith('FAIL', $line);
-        $this->assertStringContainsString('code=provider_disabled', $line);
-        $this->assertStringContainsString('layer=' . e2e_check::LAYER_PROVIDER, $line);
-        $this->assertSame([], $fake->calls);
-    }
-
-    /**
      * Failures of the AI call and the layer each one is reported in.
      *
      * @return array
      */
     public static function failure_provider(): array {
         return [
-            'no credit' => ['notenoughtokens', null, 'no_credit', 'notenoughtokens', e2e_check::LAYER_BILLING],
-            'window limit' => [
-                'error_ratelimit_exceeded', '', 'rate_limited', 'error_ratelimit_exceeded', e2e_check::LAYER_BILLING,
+            'network' => ['custom_error_unreachable', 7, 'unavailable', 'custom_error_unreachable', e2e_check::LAYER_NETWORK],
+            'timeout' => [
+                'custom_error_unreachable', CURLE_OPERATION_TIMEDOUT, 'timeout', 'custom_error_unreachable',
+                e2e_check::LAYER_NETWORK,
             ],
-            'license not allowed' => ['license_not_allowed', null, 'license', 'license_not_allowed', e2e_check::LAYER_BILLING],
-            'missing license' => ['invalidlicensekey', null, 'license', 'invalidlicensekey', e2e_check::LAYER_PROVIDER],
-            'provider disabled' => ['providerdisabled', null, 'provider_disabled', 'providerdisabled', e2e_check::LAYER_PROVIDER],
-            'network' => ['curlerror', 7, 'unavailable', 'curlerror', e2e_check::LAYER_NETWORK],
-            'timeout' => ['curlerror', CURLE_OPERATION_TIMEDOUT, 'timeout', 'curlerror', e2e_check::LAYER_NETWORK],
-            'empty answer' => ['emptyresponse', null, 'unavailable', 'emptyresponse', e2e_check::LAYER_NETWORK],
-            'model unavailable' => ['httperror', 502, 'unavailable', 'httperror', e2e_check::LAYER_AI_SERVICE],
-            'invalid model' => ['httperror', 400, 'generic', 'httperror', e2e_check::LAYER_AI_SERVICE],
+            'address refused' => ['custom_error_url', 'blocked_host', 'unavailable', 'custom_error_url', e2e_check::LAYER_NETWORK],
+            'service unavailable' => ['custom_error_http', 502, 'unavailable', 'custom_error_http HTTP 502', e2e_check::LAYER_AI_SERVICE],
+            'key refused' => ['custom_error_http', 401, 'unavailable', 'custom_error_http HTTP 401', e2e_check::LAYER_AI_SERVICE],
+            'rate limited' => ['custom_error_http', 429, 'rate_limited', 'custom_error_http HTTP 429', e2e_check::LAYER_AI_SERVICE],
+            'invalid model' => ['custom_error_http', 400, 'generic', 'custom_error_http HTTP 400', e2e_check::LAYER_AI_SERVICE],
+            'invalid answer' => ['ai_error_invalidanswer', null, 'generic', 'ai_error_invalidanswer', e2e_check::LAYER_AI_SERVICE],
+            'model without tools' => [
+                'ai_error_tools_unsupported', null, 'tools_unsupported', 'ai_error_tools_unsupported', e2e_check::LAYER_AI_SERVICE,
+            ],
         ];
     }
 
     /**
      * MDL-UNIT-084: a failed request reports the code and the layer of the failure.
-     * I7: a failed AI call reports its code, the provider error and the layer that returned it.
+     * I7: a failed AI call reports its code, the service error and the layer that returned it.
      *
      * @dataProvider failure_provider
-     * @param string $errorcode Provider error code.
-     * @param mixed $a Provider exception parameter.
+     * @param string $errorcode Error code.
+     * @param mixed $a Exception parameter.
      * @param string $code Expected Jedomi error code.
-     * @param string $providercode Expected provider error code in the output.
+     * @param string $source Expected error source in the output.
      * @param string $layer Expected layer.
      */
     public function test_failed_request_reports_code_and_layer(
         string $errorcode,
         $a,
         string $code,
-        string $providercode,
+        string $source,
         string $layer
     ): void {
         $fake = new fake_ai_client();
-        $fake->enqueue_exception(new \moodle_exception($errorcode, 'aiprovider_datacurso', '', $a));
+        $fake->enqueue_exception(new \moodle_exception($errorcode, 'local_jedomi', '', $a));
 
         $ok = $this->make_check($fake)->run((int) get_admin()->id);
 
         $this->assertFalse($ok);
-        $this->assertStringStartsWith('PASS', (string) $this->line_for(e2e_check::STEP_PROVIDER));
+        $this->assertStringStartsWith('PASS', (string) $this->line_for(e2e_check::STEP_ENABLED));
         $line = (string) $this->line_for(e2e_check::STEP_REQUEST);
         $this->assertStringStartsWith('FAIL', $line);
         $this->assertStringContainsString('code=' . $code, $line);
-        $this->assertStringContainsString('aiprovider_datacurso/' . $providercode, $line);
+        $this->assertStringContainsString('local_jedomi/' . $source, $line);
         $this->assertStringContainsString('layer=' . $layer, $line);
         $this->assertNull($this->line_for(e2e_check::STEP_FINAL));
+    }
+
+    /**
+     * M44-R4: no provider layer or billing layer exists, and the banner names the service and the model but not its
+     * address.
+     */
+    public function test_no_provider_layers_and_the_banner_hides_the_address(): void {
+        $this->assertFalse(defined(e2e_check::class . '::LAYER_PROVIDER'));
+        $this->assertFalse(defined(e2e_check::class . '::LAYER_BILLING'));
+        $this->assertFalse(defined(e2e_check::class . '::STEP_PROVIDER'));
+        $fake = new fake_ai_client();
+        $fake->enqueue_exception(new \moodle_exception('custom_error_http', 'local_jedomi', '', 500));
+
+        $this->make_check($fake)->run((int) get_admin()->id);
+
+        $banner = $this->lines[0];
+        $this->assertStringContainsString('custom service', $banner);
+        $this->assertStringContainsString('chat-model', $banner);
+        $this->assertStringNotContainsString('api.example.com', $banner);
+        $this->assertStringNotContainsString('region', $banner);
     }
 
     /**
@@ -253,15 +252,15 @@ final class e2e_check_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-UNIT-084: the output never contains the license or the full answers.
-     * I7: through the real provider client, the output has neither the license nor the answer bodies.
+     * MDL-UNIT-084: the output never contains the key or the full answers.
+     * I7: through the real client, the output has neither the key of the service nor the answer bodies.
      */
-    public function test_output_never_contains_the_license_or_full_answers(): void {
-        $license = 'SECRET-LICENSE-NEVER-PRINTED';
-        set_config('licensekey', $license, 'aiprovider_datacurso');
-        $this->remember_region();
+    public function test_output_never_contains_the_key_or_full_answers(): void {
         $longanswer = 'The table is user. ' . str_repeat('FULLBODY', 200);
         $curl = new fake_curl();
+        set_config('curlsecurityblockedhosts', '');
+        set_config('curlsecurityallowedport', '');
+        custom_api::set_curl_factory_for_testing(fn(bool $bypass): \curl => $curl);
         $curl->enqueue(json_encode(['choices' => [[
             'message' => ['role' => 'assistant', 'content' => null, 'tool_calls' => self::search_tables_call()],
             'finish_reason' => 'tool_calls',
@@ -271,12 +270,12 @@ final class e2e_check_test extends \advanced_testcase {
             'finish_reason' => 'stop',
         ]]]));
 
-        $ok = $this->make_check(testable_provider_api::make_client($curl))->run((int) get_admin()->id);
+        $ok = $this->make_check(new client())->run((int) get_admin()->id);
 
         $this->assertTrue($ok);
         $this->assertCount(2, $curl->calls);
         $output = implode("\n", $this->lines);
-        $this->assertStringNotContainsString($license, $output);
+        $this->assertStringNotContainsString('sk-secret-never-printed', $output);
         $this->assertStringNotContainsString($longanswer, $output);
         $this->assertStringNotContainsString(str_repeat('FULLBODY', 20), $output);
     }
@@ -285,7 +284,7 @@ final class e2e_check_test extends \advanced_testcase {
      * MDL-INT-004: with Jedomi disabled the command console and the end-to-end diagnostic say it is not enabled and call no AI.
      */
     public function test_console_and_diagnostic_respect_the_enabled_switch(): void {
-        \aiprovider_datacurso\local\plugin_settings::set_enabled('local_jedomi', false);
+        \local_jedomi\plugin_state::set_enabled(false);
         $fake = new fake_ai_client();
         $fake->enqueue_tool_calls(self::search_tables_call());
         $fake->enqueue_text('The users are stored in the user table.');
@@ -295,14 +294,14 @@ final class e2e_check_test extends \advanced_testcase {
         $this->assertFalse($ok);
         $this->assertSame([], $fake->calls, 'No AI call is made while Jedomi is disabled');
         $this->assertSame([], $this->toolruns);
-        $line = (string) $this->line_for(e2e_check::STEP_PROVIDER);
+        $line = (string) $this->line_for(e2e_check::STEP_ENABLED);
         $this->assertStringStartsWith('FAIL', $line, 'The first step fails');
         $this->assertStringContainsString('code=plugindisabled', $line);
         $this->assertStringContainsString(\local_jedomi_plugin_disabled_error()['message'], $line);
         $this->assertNull($this->line_for(e2e_check::STEP_REQUEST), 'The check stops at the first step');
 
         // Enabled again, the check works as usual.
-        \aiprovider_datacurso\local\plugin_settings::set_enabled('local_jedomi', true);
+        \local_jedomi\plugin_state::set_enabled(true);
         $this->lines = [];
         $this->assertTrue($this->make_check($fake)->run((int) get_admin()->id));
         $this->assertCount(2, $fake->calls);

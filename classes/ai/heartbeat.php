@@ -20,7 +20,7 @@ namespace local_jedomi\ai;
  * Signals of life while a question waits for the AI service.
  *
  * A slow model can take minutes per round. While one listener is active, the cURL request of the AI call
- * ({@see provider_api}, {@see custom_api}) reports its progress here about once per second, and the listener runs at
+ * ({@see custom_api}) reports its progress here about once per second, and the listener runs at
  * most once per interval: the web chat sends an SSE event, so a proxy (Cloudflare closes an idle request after
  * 100 seconds) keeps the connection and the panel shows that Jedomi is still working; Telegram sends the "typing"
  * status again. The time comes from the Moodle clock.

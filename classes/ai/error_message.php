@@ -27,26 +27,14 @@ namespace local_jedomi\ai;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class error_message {
-    /** @var string Code: the organisation has no AI credit left. */
-    public const CODE_NO_CREDIT = 'no_credit';
-
     /** @var string Code: the per-user rate limit was reached. */
     public const CODE_RATE_LIMITED = 'rate_limited';
-
-    /** @var string Code: the license is missing, invalid or not allowed. */
-    public const CODE_LICENSE = 'license';
 
     /** @var string Code: the AI service cannot be reached or failed. */
     public const CODE_UNAVAILABLE = 'unavailable';
 
-    /** @var string Code: the AI gateway reached its usage budget (HTTP 402 from plugins-ai, jedomi_quota_exceeded). */
-    public const CODE_QUOTA_EXCEEDED = 'quota_exceeded';
-
     /** @var string Code: the AI request took longer than the allowed time. */
     public const CODE_TIMEOUT = 'timeout';
-
-    /** @var string Code: the Datacurso AI provider is disabled in Site administration > AI > AI providers. */
-    public const CODE_PROVIDER_DISABLED = 'provider_disabled';
 
     /** @var string Code: the model of the custom AI service cannot call tools. */
     public const CODE_TOOLS_UNSUPPORTED = 'tools_unsupported';
@@ -62,73 +50,28 @@ class error_message {
      * @return array{code: string, message: string}
      */
     public static function from_exception(\Throwable $e, ?string $lang = null): array {
-        [$code, $key, $a, $component] = self::classify($e);
-        $message = get_string_manager()->get_string($key, $component, $a, $lang ?? current_language());
+        [$code, $key, $a] = self::classify($e);
+        $message = get_string_manager()->get_string($key, 'local_jedomi', $a, $lang ?? current_language());
         return ['code' => $code, 'message' => $message];
     }
 
     /**
-     * Map a failure to its code, language string key, string parameter and string component.
-     *
-     * @param \Throwable $e Failure raised by the AI client.
-     * @return array{0: string, 1: string, 2: mixed, 3: string}
-     */
-    private static function classify(\Throwable $e): array {
-        if ($e instanceof \moodle_exception && $e->module === 'aiprovider_datacurso' && $e->errorcode === 'providerdisabled') {
-            // The provider's own message says where an administrator enables it.
-            return [self::CODE_PROVIDER_DISABLED, 'providerdisabled', null, 'aiprovider_datacurso'];
-        }
-        return array_merge(self::classify_jedomi($e), ['local_jedomi']);
-    }
-
-    /**
-     * Map a failure shown with a Jedomi string to its code, language string key and string parameter.
+     * Map a failure to its code, language string key and string parameter.
      *
      * @param \Throwable $e Failure raised by the AI client.
      * @return array{0: string, 1: string, 2: mixed}
      */
-    private static function classify_jedomi(\Throwable $e): array {
+    private static function classify(\Throwable $e): array {
         if ($e instanceof \moodle_exception && $e->module === 'local_jedomi') {
             return self::classify_custom_service($e);
         }
-        if (!$e instanceof \moodle_exception || $e->module !== 'aiprovider_datacurso') {
-            return [self::CODE_GENERIC, 'ai_error_generic', null];
-        }
-
-        switch ($e->errorcode) {
-            case 'notenoughtokens':
-                return [self::CODE_NO_CREDIT, 'ai_error_nocredit', null];
-            case 'error_ratelimit_exceeded':
-                $retryat = is_scalar($e->a) ? trim((string) $e->a) : '';
-                return $retryat !== ''
-                    ? [self::CODE_RATE_LIMITED, 'ai_error_ratelimit', $retryat]
-                    : [self::CODE_RATE_LIMITED, 'ai_error_ratelimit_noretry', null];
-            case 'license_not_allowed':
-            case 'invalidlicensekey':
-                return [self::CODE_LICENSE, 'ai_error_license', null];
-            case 'curlerror':
-                if (self::is_timeout($e)) {
-                    return [self::CODE_TIMEOUT, 'ai_error_timeout', null];
-                }
-                return [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null];
-            case 'emptyresponse':
-                return [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null];
-            case 'httperror':
-                if ((int) $e->a === 402) {
-                    return [self::CODE_QUOTA_EXCEEDED, 'ai_error_quota', null];
-                }
-                return (int) $e->a >= 500
-                    ? [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null]
-                    : [self::CODE_GENERIC, 'ai_error_generic', null];
-            default:
-                return [self::CODE_GENERIC, 'ai_error_generic', null];
-        }
+        return [self::CODE_GENERIC, 'ai_error_generic', null];
     }
 
     /**
      * Map a failure of the custom AI service to its code, string key and parameter.
      *
-     * The users get the same messages as with the Datacurso service; the status or cURL error is never shown.
+     * The status or cURL error is never shown to the user.
      *
      * @param \moodle_exception $e Failure with the local_jedomi component.
      * @return array
@@ -163,8 +106,7 @@ class error_message {
      * The HTTP status (custom_error_http), the cURL error number (custom_error_unreachable) or the reason the address
      * was refused (custom_error_url) is kept, so the failures can be told apart in the log. These parameters never
      * contain the key, the answer, the address or the text of libcurl; the user message is unchanged
-     * ({@see self::classify_custom_service()}). Any other failure, such as a Datacurso provider error whose parameter
-     * may be a free text, adds nothing.
+     * ({@see self::classify_custom_service()}). Any other failure, whose parameter may be a free text, adds nothing.
      *
      * @param \Throwable $e Failure raised by the AI client.
      * @return array ['detail' => string] for a custom service failure, else empty.
@@ -192,7 +134,6 @@ class error_message {
         if (!$e instanceof \moodle_exception || (int) $e->a !== CURLE_OPERATION_TIMEDOUT) {
             return false;
         }
-        return ($e->module === 'aiprovider_datacurso' && $e->errorcode === 'curlerror')
-            || ($e->module === 'local_jedomi' && $e->errorcode === 'custom_error_unreachable');
+        return $e->module === 'local_jedomi' && $e->errorcode === 'custom_error_unreachable';
     }
 }

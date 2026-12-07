@@ -57,13 +57,8 @@ final class webhook_link_security_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the bot asks it whether Jedomi is enabled.');
-        }
         $this->resetAfterTest();
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
         set_config('telegram_enabled', 1, 'local_jedomi');
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
         $this->ai = new fake_ai_client();
         client::set_instance_for_testing($this->ai);
         $this->telegram = new fake_telegram_api_client();

@@ -239,12 +239,12 @@ class webhook_handler {
     }
 
     /**
-     * Answer an update with the "not enabled" message while Jedomi is disabled in the Datacurso AI provider.
+     * Answer an update with the "not enabled" message while Jedomi is disabled.
      *
      * Nothing else runs: no AI call, no link code, no inline action.
      *
      * @param array $update Decoded JSON from Telegram webhook
-     * @param string $message The provider's "not enabled" message
+     * @param string  The "not enabled" message
      */
     private static function reply_plugin_disabled(array $update, string $message): void {
         $client = api_client::instance();
@@ -1339,8 +1339,9 @@ class webhook_handler {
 
         $disabled = \local_jedomi_plugin_disabled_error();
         if ($disabled !== null) {
-            // Disabled in the Datacurso AI provider: do not continue the tool loop with the AI.
+            // Jedomi is disabled: do not continue the tool loop with the AI, and free the chat.
             api_client::instance()->send_message($chatid, $disabled['message']);
+            session::set_context('tool_loop_' . $chatid, []);
             return;
         }
         if (!manager::is_enabled()) {

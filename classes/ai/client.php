@@ -23,12 +23,8 @@ require_once(__DIR__ . '/../../lib.php');
 /**
  * Single entry point for every Jedomi AI call (web chat, agents, preview, Telegram and CLI).
  *
- * The destination follows the service in use ({@see ai_service}). With the Datacurso service, it calls
- * POST /jedomi/v1/chat/completions on plugins-ai through the Datacurso provider client, which adds the license key,
- * rate-limit headers, the pseudonymised user id, site id, timezone and language. With the custom service, it calls
- * POST {url}/v1/chat/completions directly ({@see custom_api}), without the user id and outside the Datacurso credits,
- * consumption history and rate limit.
- * The messages are anonymised by the callers in the same way for both services.
+ * It calls POST {url}/v1/chat/completions of the custom service ({@see custom_api}); the Moodle user id never leaves
+ * the site. The messages are anonymised by the callers.
  * Calls are not streamed: the client reads the whole answer.
  *
  * @package    local_jedomi
@@ -36,9 +32,6 @@ require_once(__DIR__ . '/../../lib.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class client {
-    /** @var string Chat completions route of plugins-ai for Jedomi. */
-    public const PATH = '/jedomi/v1/chat/completions';
-
     /** @var int Default total request timeout, in seconds: the default of the ai_timeout setting. */
     public const DEFAULT_TIMEOUT = 180;
 
@@ -51,20 +44,15 @@ class client {
     /** @var client|null Replacement used by tests. */
     private static ?client $testinstance = null;
 
-    /** @var \Closure Builds the provider client for a given timeout: fn(int $timeout): provider_api. */
-    private \Closure $apifactory;
-
     /** @var \Closure Builds the custom service client: fn(): custom_api. */
     private \Closure $customfactory;
 
     /**
      * Constructor.
      *
-     * @param \Closure|null $apifactory Builds the provider client for a timeout; defaults to {@see provider_api}.
      * @param \Closure|null $customfactory Builds the custom service client; defaults to {@see custom_api::from_settings()}.
      */
-    public function __construct(?\Closure $apifactory = null, ?\Closure $customfactory = null) {
-        $this->apifactory = $apifactory ?? static fn(int $timeout): provider_api => new provider_api($timeout);
+    public function __construct(?\Closure $customfactory = null) {
         $this->customfactory = $customfactory ?? static fn(): custom_api => custom_api::from_settings();
     }
 
@@ -99,8 +87,8 @@ class client {
      *        ({@see self::configured_timeout()}), as the web chat and the CLI do.
      * @param float|null $temperature Sampling temperature; null for the model default.
      * @return array{content: string, tool_calls: array, finish_reason: string, reasoning: string}
-     * @throws \moodle_exception Provider errors (component aiprovider_datacurso), custom service errors (custom_error_*,
-     *         ai_error_tools_unsupported), or an answer without choices.
+     * @throws \moodle_exception Custom service errors (custom_error_*, ai_error_tools_unsupported), or an answer without
+     *         choices.
      */
     public function complete(
         array $messages,
@@ -109,7 +97,6 @@ class client {
         ?int $timeout = null,
         ?float $temperature = null
     ): array {
-        $service = ai_service::get_active();
         $model = model_settings::get_model();
         $payload = [
             'model' => $model,
@@ -128,7 +115,7 @@ class client {
         }
 
         \local_jedomi_log('AI_REQUEST', [
-            'service' => $service,
+            'service' => ai_service::CUSTOM,
             'model' => $model,
             'messages_count' => count($messages),
             'tools_count' => count($tools),
@@ -137,12 +124,7 @@ class client {
         $timeout = $timeout ?? self::configured_timeout();
         $start = microtime(true);
         try {
-            if ($service === ai_service::CUSTOM) {
-                $response = ($this->customfactory)()->chat($payload, $timeout);
-            } else {
-                $api = ($this->apifactory)($timeout);
-                $response = $api->request('POST', self::PATH, $payload);
-            }
+            $response = ($this->customfactory)()->chat($payload, $timeout);
         } catch (\moodle_exception $e) {
             \local_jedomi_log('AI_ERROR', [
                 'code' => $e->errorcode,
@@ -169,7 +151,7 @@ class client {
     }
 
     /**
-     * AI request timeout of the settings (ai_timeout), shared by both services.
+     * AI request timeout of the settings (ai_timeout).
      *
      * Proxies in front of the site (Cloudflare closes a request after 100 seconds) and the max_execution_time of PHP
      * can end a request earlier.

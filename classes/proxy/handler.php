@@ -96,7 +96,7 @@ class handler {
         $context['channel'] = 'chat';
         $context['output'] = 'web';
 
-        // Disabled in the Datacurso AI provider: answer its message and make no AI call.
+        // Jedomi is disabled: answer with that message and make no AI call.
         $disabled = \local_jedomi_plugin_disabled_error();
         if ($disabled !== null) {
             self::send_error($disabled);

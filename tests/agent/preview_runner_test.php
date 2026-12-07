@@ -16,16 +16,18 @@
 
 namespace local_jedomi\agent;
 
+use local_jedomi\ai\ai_service;
 use local_jedomi\ai\client;
+use local_jedomi\ai\custom_api;
+use local_jedomi\ai\docservice_client;
 use local_jedomi\ai\fake_ai_client;
 use local_jedomi\ai\fake_curl;
-use local_jedomi\ai\testable_provider_api;
 
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_ai_client.php');
-require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
 
 /**
  * Tests for the agent preview over the AI client.
@@ -42,6 +44,8 @@ final class preview_runner_test extends \advanced_testcase {
     #[\Override]
     protected function tearDown(): void {
         client::set_instance_for_testing(null);
+        custom_api::set_curl_factory_for_testing(null);
+        docservice_client::set_curl_factory_for_testing(null);
         parent::tearDown();
     }
 
@@ -50,15 +54,27 @@ final class preview_runner_test extends \advanced_testcase {
      * a literal placeholder, so the answer gives it back as written and never as the real value of [person_1].
      */
     public function test_placeholders_in_a_read_document_are_not_restored(): void {
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the provider client cannot be built.');
-        }
         $this->resetAfterTest();
         $this->setAdminUser();
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
+        set_config('curlsecurityblockedhosts', '');
+        set_config('curlsecurityallowedport', '');
         $curl = new fake_curl();
-        \local_jedomi\local\service\upload_service::set_api_for_testing(new testable_provider_api(30, $curl));
+        $doccurl = new fake_curl();
+        custom_api::set_curl_factory_for_testing(fn(bool $bypass): \curl => $curl);
+        docservice_client::set_curl_factory_for_testing(fn(bool $bypass): \curl => $doccurl);
+        $settings = [
+            'ai_service' => ai_service::CUSTOM,
+            'custom_gateway_url' => 'https://api.example.com',
+            'custom_api_key' => 'sk-test',
+            'custom_model' => 'chat-model',
+            'custom_vision_model' => 'vision-model',
+            'custom_files_enabled' => 1,
+            'custom_documents_enabled' => 1,
+            'custom_docservice_url' => 'https://docs.example.com',
+        ];
+        foreach ($settings as $name => $value) {
+            set_config($name, $value, 'local_jedomi');
+        }
         $this->getDataGenerator()->create_user(['firstname' => 'Bruno', 'lastname' => 'Valderrama']);
         $course = $this->getDataGenerator()->create_course();
         $page = $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
@@ -66,8 +82,10 @@ final class preview_runner_test extends \advanced_testcase {
             'contextid' => \context_module::instance($page->cmid)->id, 'component' => 'mod_page', 'filearea' => 'content',
             'itemid' => 0, 'filepath' => '/', 'filename' => 'syllabus.pdf',
         ], '%PDF-1.4 fake');
-        $curl->enqueue(json_encode(['text' => 'Bruno signed for person_1 and Person 1.', 'model' => 'm',
-            'pages_total' => 1, 'pages_vision' => [], 'pages_skipped' => []]));
+        $doccurl->enqueue(json_encode(['total_pages' => 1, 'dpi' => 150,
+            'pages' => [['page' => 1, 'format' => 'JPEG', 'image' => base64_encode('PAGE1')]]]));
+        $curl->enqueue(json_encode(['choices' => [['message' => ['content' => 'Bruno signed for person_1 and Person 1.'],
+            'finish_reason' => 'stop']]]));
         $fake = new fake_ai_client();
         $fake->enqueue_tool_calls([
             ['id' => 'call_1', 'type' => 'function', 'function' => ['name' => 'document_read',
@@ -76,13 +94,9 @@ final class preview_runner_test extends \advanced_testcase {
         $fake->enqueue_text('[person_1] signed for [literal_1] and [literal_2].');
         client::set_instance_for_testing($fake);
 
-        try {
-            $result = preview_runner::run('Who signed the syllabus?', (int) get_admin()->id);
-        } finally {
-            \local_jedomi\local\service\upload_service::set_api_for_testing(null);
-        }
+        $result = preview_runner::run('Who signed the syllabus?', (int) get_admin()->id);
 
-        $this->assertCount(1, $curl->calls, 'The document was read');
+        $this->assertCount(1, $curl->calls, 'The document was read by the vision model');
         $tool = json_encode($fake->calls[1]['messages']);
         $this->assertStringContainsString('[person_1] signed for [literal_1] and [literal_2].', $tool);
         $this->assertSame('Bruno signed for person_1 and Person 1.', $result['answer']);
@@ -144,7 +158,7 @@ final class preview_runner_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $fake = new fake_ai_client();
-        $fake->enqueue_exception(new \moodle_exception('httperror', 'aiprovider_datacurso', '', 503));
+        $fake->enqueue_exception(new \moodle_exception('custom_error_http', 'local_jedomi', '', 503));
         client::set_instance_for_testing($fake);
 
         $result = preview_runner::run('List the users', (int) get_admin()->id);
@@ -154,28 +168,6 @@ final class preview_runner_test extends \advanced_testcase {
         $this->assertSame(get_string('ai_error_unavailable', 'local_jedomi'), $result['error']);
     }
 
-    /**
-     * MDL-INT-003: with the provider disabled the preview shows its message and sends nothing.
-     * I6: with the provider disabled the preview shows the provider's message and nothing is sent.
-     */
-    public function test_preview_with_the_provider_disabled_shows_the_provider_message(): void {
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the provider client cannot be built.');
-        }
-        $this->resetAfterTest();
-        $this->setAdminUser();
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 0);
-        $curl = new fake_curl();
-        client::set_instance_for_testing(testable_provider_api::make_client($curl));
-
-        $result = preview_runner::run('List the users', (int) get_admin()->id);
-
-        $this->assertFalse($result['ok']);
-        $this->assertSame('provider_disabled', $result['error_code']);
-        $this->assertSame(get_string('providerdisabled', 'aiprovider_datacurso'), $result['error']);
-        $this->assertSame([], $curl->calls);
-    }
     /**
      * A cached preview returns the cache key of the prompt, so the page can clear that entry.
      *

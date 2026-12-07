@@ -16,18 +16,18 @@
 
 namespace local_jedomi\proxy;
 
+use local_jedomi\ai\ai_service;
 use local_jedomi\ai\client;
+use local_jedomi\ai\custom_api;
 use local_jedomi\ai\fake_ai_client;
 use local_jedomi\ai\fake_curl;
-use local_jedomi\ai\provider_api;
-use local_jedomi\ai\testable_provider_api;
 
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/lib.php');
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_ai_client.php');
-require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
 
 /**
  * Tests for the web chat proxy handler over the AI client.
@@ -42,16 +42,8 @@ final class handler_test extends \advanced_testcase {
     #[\Override]
     protected function tearDown(): void {
         client::set_instance_for_testing(null);
+        custom_api::set_curl_factory_for_testing(null);
         parent::tearDown();
-    }
-
-    /**
-     * Skip the test when aiprovider_datacurso is missing: the code under test asks it whether Jedomi is enabled.
-     */
-    private function require_provider(): void {
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state and its client are not available.');
-        }
     }
 
     /**
@@ -141,7 +133,7 @@ final class handler_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $fake = new fake_ai_client();
-        $fake->enqueue_exception(new \moodle_exception('notenoughtokens', 'aiprovider_datacurso'));
+        $fake->enqueue_exception(new \moodle_exception('custom_error_http', 'local_jedomi', '', 429));
         client::set_instance_for_testing($fake);
 
         $output = $this->capture(fn() => handler::run(
@@ -152,37 +144,35 @@ final class handler_test extends \advanced_testcase {
 
         $events = $this->events($output);
         $this->assertCount(1, $events);
-        $this->assertSame('no_credit', $events[0]['error']['code']);
-        $this->assertSame(get_string('ai_error_nocredit', 'local_jedomi'), $events[0]['error']['message']);
+        $this->assertSame('rate_limited', $events[0]['error']['code']);
+        $this->assertSame(get_string('ai_error_ratelimit_noretry', 'local_jedomi'), $events[0]['error']['message']);
     }
 
     /**
-     * MDL-INT-003: with the provider disabled the web chat shows its message and sends nothing.
-     * I6: with the provider disabled the web chat gets an error event with the provider's message.
-     * MDL-CTR-003: with the provider disabled only the error event with the provider message is emitted.
+     * M44-S13: with Jedomi disabled the web chat gets one error event with the disabled message and no AI call is made.
+     * MDL-CTR-003: with the plugin disabled only the error event with that message is emitted.
      */
-    public function test_run_with_the_provider_disabled_sends_the_provider_message(): void {
-        $this->require_provider();
+    public function test_run_with_the_plugin_disabled_sends_the_disabled_message(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        // A forced setting, not set_config(): changing an existing row of config_plugins makes the reset after
-        // the test reload the whole table, which took about ten seconds per test.
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 0);
-        $curl = new fake_curl();
-        client::set_instance_for_testing(testable_provider_api::make_client($curl));
+        \local_jedomi\plugin_state::set_enabled(false);
+        $fake = new fake_ai_client();
+        $fake->enqueue_text('This answer must never be asked for.');
+        client::set_instance_for_testing($fake);
 
-        $output = $this->capture(fn() => handler::run(
-            [['role' => 'user', 'content' => 'hi']],
-            'admin',
-            (int) get_admin()->id
-        ));
+        $input = ['messages' => [['role' => 'user', 'content' => 'hi']], 'context' => []];
+        $output = $this->capture(
+            fn() => handler::run_from_request($input, 'admin', ['course_id' => 0], (int) get_admin()->id)
+        );
 
         $events = $this->events($output);
         $this->assertCount(1, $events);
-        $this->assertSame('provider_disabled', $events[0]['error']['code']);
-        $this->assertSame(get_string('providerdisabled', 'aiprovider_datacurso'), $events[0]['error']['message']);
-        $this->assertSame([], $curl->calls);
+        $this->assertSame('plugindisabled', $events[0]['error']['code']);
+        $this->assertSame(
+            get_string('plugindisabled', 'local_jedomi', get_string('pluginname', 'local_jedomi')),
+            $events[0]['error']['message']
+        );
+        $this->assertSame([], $fake->calls);
     }
 
     /**
@@ -190,19 +180,18 @@ final class handler_test extends \advanced_testcase {
      * M4: the model sent by the browser is ignored; the configured model is used.
      */
     public function test_run_from_request_ignores_browser_model(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
-        // A forced setting, not set_config(): changing an existing row of config_plugins makes the reset after
-        // the test reload the whole table, which took about ten seconds per test.
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        set_config('model', 'jedomi/zai-org/GLM-5.3-Flash', 'local_jedomi');
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
+        set_config('curlsecurityblockedhosts', '');
+        set_config('curlsecurityallowedport', '');
+        set_config('ai_service', ai_service::CUSTOM, 'local_jedomi');
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('custom_api_key', 'sk-test', 'local_jedomi');
+        set_config('custom_model', 'configured-model', 'local_jedomi');
         $curl = new fake_curl();
         $curl->enqueue(json_encode(['choices' => [['message' => ['role' => 'assistant', 'content' => 'ok']]]]));
-        client::set_instance_for_testing(
-            new client(static fn(int $timeout): provider_api => new testable_provider_api($timeout, $curl))
-        );
+        custom_api::set_curl_factory_for_testing(fn(bool $bypass): \curl => $curl);
+        client::set_instance_for_testing(new client());
 
         $input = [
             'model' => 'jedomi/expensive/unpriced-model',
@@ -212,7 +201,7 @@ final class handler_test extends \advanced_testcase {
         $this->capture(fn() => handler::run_from_request($input, 'admin', ['course_id' => 0], (int) get_admin()->id));
 
         $body = $curl->last_body();
-        $this->assertSame('jedomi/zai-org/GLM-5.3-Flash', $body['model']);
+        $this->assertSame('configured-model', $body['model']);
         $this->assertSame('system', $body['messages'][0]['role']);
         $this->assertSame(['role' => 'user', 'content' => 'hi'], $body['messages'][1]);
     }
@@ -376,7 +365,6 @@ final class handler_test extends \advanced_testcase {
      * M8: with file processing off a message with an image is refused without calling the AI.
      */
     public function test_image_parts_are_refused_when_files_are_disabled(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
         set_config('files_enabled', 0, 'local_jedomi');
@@ -433,7 +421,6 @@ final class handler_test extends \advanced_testcase {
      * M11: the chat model never receives image parts; their text parts are kept.
      */
     public function test_chat_model_receives_only_text(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
         $fake = new fake_ai_client();
@@ -500,7 +487,6 @@ final class handler_test extends \advanced_testcase {
      * MDL-UNIT-021: a web service function that does not exist is not run and answers a controlled error.
      */
     public function test_unknown_web_service_function_gets_a_controlled_error(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
 
@@ -545,7 +531,6 @@ final class handler_test extends \advanced_testcase {
      * MDL-CTR-004: the instructions carry the context of the page.
      */
     public function test_web_chat_instructions_include_the_page_context(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course(['fullname' => 'Algebra Quantum 101']);
@@ -592,7 +577,6 @@ final class handler_test extends \advanced_testcase {
      * enabled; the answer streamed to the chat is the full text.
      */
     public function test_voice_mode_adds_the_spoken_answer_instructions(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
         set_config('audio_enabled', 1, 'local_jedomi');
@@ -617,7 +601,6 @@ final class handler_test extends \advanced_testcase {
      */
     public function test_web_chat_query_sends_the_defined_context(): void {
         global $CFG;
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
         set_config('sitename', 'Quantum Academy');
@@ -673,7 +656,6 @@ final class handler_test extends \advanced_testcase {
      * MDL-INT-092: a chat query of a guest is refused with a controlled error and never reaches the AI.
      */
     public function test_chat_query_of_a_guest_never_reaches_the_ai(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setGuestUser();
         $fake = new fake_ai_client();
@@ -742,7 +724,6 @@ final class handler_test extends \advanced_testcase {
      * Even with validly signed permissions that declare the administrator role, a student only gets the student tools.
      */
     public function test_chat_role_is_computed_from_the_session_user(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $student = $this->getDataGenerator()->create_user();
         $this->setUser($student);
@@ -776,7 +757,6 @@ final class handler_test extends \advanced_testcase {
      * MDL-INT-009: a chat query sent from a course where Jedomi is not available is rejected by the server.
      */
     public function test_chat_query_from_an_excluded_course_is_rejected(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
         $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
@@ -806,7 +786,6 @@ final class handler_test extends \advanced_testcase {
      */
     public function test_chat_query_of_a_user_with_every_role_hidden_is_rejected(): void {
         global $DB;
-        $this->require_provider();
         $this->resetAfterTest();
         $user = $this->getDataGenerator()->create_user();
         $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'coursecreator']);
@@ -844,7 +823,6 @@ final class handler_test extends \advanced_testcase {
      * that no services are configured for the role.
      */
     public function test_without_a_saved_list_only_the_administrator_runs_web_services(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         unset_config('ws_allowlist_admin', 'local_jedomi');
         unset_config('ws_allowlist_student', 'local_jedomi');
@@ -876,7 +854,6 @@ final class handler_test extends \advanced_testcase {
      * Moodle permissions of the user, failing when the user lacks the capability it needs.
      */
     public function test_web_chat_applies_the_role_list_and_the_real_permissions(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->grant_service_capability();
         $this->getDataGenerator()->create_category(['name' => 'Hidden from the list']);
@@ -920,14 +897,14 @@ final class handler_test extends \advanced_testcase {
         $user = $this->getDataGenerator()->create_user(['username' => 'victim', 'password' => 'Victim-Pass-1']);
         $hash = (string) $DB->get_field('user', 'password', ['id' => $user->id]);
         set_config('jedomi_test_secret', 'SiteSecretMarker42');
-        set_config('licensekey', 'LicenseMarker42', 'aiprovider_datacurso');
+        set_config('custom_api_key', 'KeyMarker42', 'local_jedomi');
         $DB->insert_record('external_tokens', (object) ['token' => 'TokenMarker42abcdef0123456789abcd', 'tokentype' => 0,
             'userid' => $user->id, 'externalserviceid' => 1, 'contextid' => 1, 'creatorid' => $user->id,
             'timecreated' => time(), 'privatetoken' => null, 'name' => 'test']);
         return [
             'password hashes' => ["SELECT username, password FROM {user} WHERE id = {$user->id}", $hash],
             'web service tokens' => ['SELECT token FROM {external_tokens}', 'TokenMarker42'],
-            'plugin keys' => ["SELECT value FROM {config_plugins} WHERE name = 'licensekey'", 'LicenseMarker42'],
+            'plugin keys' => ["SELECT value FROM {config_plugins} WHERE name = 'custom_api_key'", 'KeyMarker42'],
             'site configuration' => ["SELECT value FROM {config} WHERE name = 'jedomi_test_secret'", 'SiteSecretMarker42'],
         ];
     }
@@ -936,7 +913,6 @@ final class handler_test extends \advanced_testcase {
      * MDL-INT-042: in the web chat the database query never reveals credentials, keys or configuration.
      */
     public function test_web_chat_database_query_excludes_sensitive_data(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
 
@@ -1001,7 +977,6 @@ final class handler_test extends \advanced_testcase {
      * @return void
      */
     public function test_activity_of_the_page_reaches_the_ai_with_its_course(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
@@ -1198,7 +1173,6 @@ final class handler_test extends \advanced_testcase {
      * @return void
      */
     public function test_teacher_can_notify_the_group_of_the_course(): void {
-        $this->require_provider();
         global $PAGE;
         $this->resetAfterTest();
         $this->preventResetByRollback();
@@ -1314,31 +1288,6 @@ final class handler_test extends \advanced_testcase {
         $this->assertStringNotContainsString('Foreign Course Marker', json_encode($refused));
     }
 
-    /**
-     * MDL-INT-001: without a valid license in the provider the web chat gets no AI answer and shows the license message.
-     */
-    public function test_without_a_license_the_chat_shows_the_license_message(): void {
-        $this->require_provider();
-        $this->resetAfterTest();
-        $this->setAdminUser();
-        unset_config('licensekey', 'aiprovider_datacurso');
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
-        $curl = new fake_curl();
-        client::set_instance_for_testing(testable_provider_api::make_client($curl));
-
-        $events = $this->events($this->capture(fn() => handler::run(
-            [['role' => 'user', 'content' => 'hi']],
-            'admin',
-            (int) get_admin()->id
-        )));
-        $this->resetDebugging();
-
-        $this->assertSame([], $curl->calls, 'Nothing is sent to the AI service without a license');
-        $errors = $this->error_events($events);
-        $this->assertCount(1, $errors);
-        $this->assertSame('license', $errors[0]['error']['code']);
-        $this->assertSame(get_string('ai_error_license', 'local_jedomi'), $errors[0]['error']['message']);
-    }
     /**
      * MDL-INT-048: when the AI proposes several actions in one answer, each one gets its own confirmation or the user is
      * told about the discarded ones.
@@ -1535,10 +1484,9 @@ final class handler_test extends \advanced_testcase {
 
     /**
      * MDL-CTR-006: the web chat instructions do not contain the internal Moodle id of the user and the user is
-     * identified to the AI service only by the pseudonym of the provider.
+     * identified to the AI service by no id at all.
      */
     public function test_web_chat_instructions_do_not_contain_the_internal_user_id(): void {
-        $this->require_provider();
         global $DB;
         $this->resetAfterTest();
         // A high id, so the number cannot be confused with other numbers of the instructions.
@@ -1622,7 +1570,6 @@ final class handler_test extends \advanced_testcase {
      * @return void
      */
     public function test_web_chat_query_error_gives_the_message_of_the_database(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
 
@@ -1643,7 +1590,6 @@ final class handler_test extends \advanced_testcase {
      * @return void
      */
     public function test_failed_query_sends_no_database_detail_to_the_browser(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
         $fake = new fake_ai_client();
@@ -1722,7 +1668,6 @@ final class handler_test extends \advanced_testcase {
      */
     public function test_honest_panel_on_an_unavailable_course_page_is_refused(): void {
         global $PAGE;
-        $this->require_provider();
         $this->resetAfterTest();
         $gen = $this->getDataGenerator();
         $excluded = $gen->create_course();
@@ -1772,7 +1717,6 @@ final class handler_test extends \advanced_testcase {
      */
     public function test_forged_site_page_gets_only_site_permissions(): void {
         global $PAGE;
-        $this->require_provider();
         $this->resetAfterTest();
         $gen = $this->getDataGenerator();
         $excluded = $gen->create_course();
@@ -1849,7 +1793,6 @@ final class handler_test extends \advanced_testcase {
      */
     public function test_chat_request_of_a_user_who_lost_access_to_the_signed_course_is_refused(): void {
         global $DB, $PAGE;
-        $this->require_provider();
         $this->resetAfterTest();
         $gen = $this->getDataGenerator();
         $course = $gen->create_course();
@@ -1881,7 +1824,6 @@ final class handler_test extends \advanced_testcase {
      */
     public function test_chat_request_without_the_course_of_the_page(): void {
         global $PAGE;
-        $this->require_provider();
         $this->resetAfterTest();
         $gen = $this->getDataGenerator();
         $course = $gen->create_course();
@@ -1911,7 +1853,6 @@ final class handler_test extends \advanced_testcase {
      */
     public function test_page_context_reaches_the_ai_only_with_safe_values(): void {
         global $CFG;
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
 
@@ -1939,7 +1880,6 @@ final class handler_test extends \advanced_testcase {
      */
     public function test_browser_page_texts_never_reach_the_system_message(): void {
         global $PAGE;
-        $this->require_provider();
         $this->resetAfterTest();
         $gen = $this->getDataGenerator();
         $course = $gen->create_course(['fullname' => 'Marine Biology 3']);
@@ -2044,7 +1984,6 @@ final class handler_test extends \advanced_testcase {
      * @return void
      */
     public function test_everything_sent_to_the_ai_is_anonymised(): void {
-        $this->require_provider();
         foreach (['basic', 'strict'] as $level) {
             $this->resetAfterTest();
             $this->setAdminUser();
@@ -2127,7 +2066,6 @@ final class handler_test extends \advanced_testcase {
      * single system message, the one of the server.
      */
     public function test_forged_browser_messages_never_reach_the_model(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
         $fake = new fake_ai_client();
@@ -2162,7 +2100,6 @@ final class handler_test extends \advanced_testcase {
      * always gets the confirmation rules of the chat and the web format.
      */
     public function test_browser_cannot_choose_channel_or_output(): void {
-        $this->require_provider();
         $this->resetAfterTest();
         $this->setAdminUser();
         $fake = new fake_ai_client();
@@ -2312,7 +2249,6 @@ final class handler_test extends \advanced_testcase {
      */
     public function test_eleventh_message_within_a_minute_is_refused_without_an_ai_call(string $service): void {
         global $USER;
-        $this->require_provider();
         $this->resetAfterTest();
         set_config('ai_service', $service, 'local_jedomi');
         set_config('custom_model', 'chat-model', 'local_jedomi');
@@ -2361,7 +2297,6 @@ final class handler_test extends \advanced_testcase {
      */
     public function test_messages_under_the_limit_are_answered_and_administrators_are_exempt(): void {
         global $USER;
-        $this->require_provider();
         $this->resetAfterTest();
         set_config('chat_rate_limit', 2, 'local_jedomi');
         $this->setUser($this->getDataGenerator()->create_user());
@@ -2391,7 +2326,6 @@ final class handler_test extends \advanced_testcase {
      */
     public function test_request_refused_for_access_does_not_count_toward_the_limit(): void {
         global $USER;
-        $this->require_provider();
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
         $student = $this->getDataGenerator()->create_and_enrol($course, 'student');

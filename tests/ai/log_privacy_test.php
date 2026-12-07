@@ -20,12 +20,12 @@ defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/lib.php');
-require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_ai_client.php');
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_telegram_api_client.php');
 
 /**
- * Tests that the Jedomi log never holds the license key nor AI response bodies.
+ * Tests that the Jedomi log never holds the API key of the AI service nor AI response bodies.
  *
  * @package    local_jedomi
  * @category   test
@@ -36,8 +36,8 @@ require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_telegram_api_cli
  * @covers     \local_jedomi\task\agent_runner
  */
 final class log_privacy_test extends \advanced_testcase {
-    /** @var string License key value that must never be logged. */
-    private const LICENSE = 'LICENSE-VALUE-THAT-MUST-NOT-BE-LOGGED';
+    /** @var string API key value that must never be logged. */
+    private const APIKEY = 'APIKEY-VALUE-THAT-MUST-NOT-BE-LOGGED';
 
     /** @var string Answer text that must never be logged. */
     private const ANSWER = 'ANSWER-CONTENT-THAT-MUST-NOT-BE-LOGGED';
@@ -48,6 +48,7 @@ final class log_privacy_test extends \advanced_testcase {
     #[\Override]
     protected function tearDown(): void {
         client::set_instance_for_testing(null);
+        custom_api::set_curl_factory_for_testing(null);
         parent::tearDown();
     }
 
@@ -67,17 +68,18 @@ final class log_privacy_test extends \advanced_testcase {
      * @param array $responses List of [body, http code].
      */
     private function install_client(array $responses): void {
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the provider client cannot be built.');
-        }
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
+        set_config('curlsecurityblockedhosts', '');
+        set_config('curlsecurityallowedport', '');
+        set_config('ai_service', ai_service::CUSTOM, 'local_jedomi');
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('custom_api_key', self::APIKEY, 'local_jedomi');
+        set_config('custom_model', 'chat-model', 'local_jedomi');
         $curl = new fake_curl();
         foreach ($responses as [$body, $code]) {
             $curl->enqueue($body, $code);
         }
-        client::set_instance_for_testing(
-            new client(static fn(int $timeout): provider_api => new testable_provider_api($timeout, $curl))
-        );
+        custom_api::set_curl_factory_for_testing(static fn(bool $bypass): \curl => $curl);
+        client::set_instance_for_testing(new client());
     }
 
     /**
@@ -90,14 +92,13 @@ final class log_privacy_test extends \advanced_testcase {
     }
 
     /**
-     * M11: after web chat, agent and error calls, the log has neither the license nor response bodies.
-     * MDL-INT-082: the technical log keeps neither the license nor the text of the AI answers.
+     * M11: after web chat, agent and error calls, the log has neither the API key nor response bodies.
+     * MDL-INT-082: the technical log keeps neither the API key nor the text of the AI answers.
      */
-    public function test_log_has_no_license_or_response_bodies(): void {
+    public function test_log_has_no_api_key_or_response_bodies(): void {
         global $DB;
         $this->resetAfterTest();
         $this->setAdminUser();
-        set_config('licensekey', self::LICENSE, 'aiprovider_datacurso');
         @unlink($this->log_path());
 
         // Web chat: success.
@@ -128,7 +129,7 @@ final class log_privacy_test extends \advanced_testcase {
         $log = (string) file_get_contents($this->log_path());
         $this->assertStringContainsString('AI_REQUEST', $log, 'The calls must be logged');
         $this->assertStringContainsString('AI_ERROR', $log);
-        $this->assertStringNotContainsString(self::LICENSE, $log);
+        $this->assertStringNotContainsString(self::APIKEY, $log);
         $this->assertStringNotContainsString(self::ANSWER, $log);
         $this->assertStringNotContainsString(self::ERRORBODY, $log);
     }
@@ -151,12 +152,8 @@ final class log_privacy_test extends \advanced_testcase {
      */
     public function test_log_has_no_question_text(): void {
         global $DB;
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; Telegram asks it whether Jedomi is enabled.');
-        }
         $this->resetAfterTest();
         $this->setAdminUser();
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
         @unlink($this->log_path());
         $question = 'QUESTION-TEXT-THAT-MUST-NOT-BE-LOGGED';
 
