@@ -367,7 +367,7 @@ final class handler_test extends \advanced_testcase {
     public function test_image_parts_are_refused_when_files_are_disabled(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        set_config('files_enabled', 0, 'local_jedomi');
+        set_config('custom_files_enabled', 0, 'local_jedomi');
         $fake = new fake_ai_client();
         client::set_instance_for_testing($fake);
 
@@ -423,6 +423,7 @@ final class handler_test extends \advanced_testcase {
     public function test_chat_model_receives_only_text(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
+        set_config('custom_vision_model', 'vision-model', 'local_jedomi');
         $fake = new fake_ai_client();
         $fake->enqueue_text('A photo.');
         client::set_instance_for_testing($fake);
@@ -579,14 +580,17 @@ final class handler_test extends \advanced_testcase {
     public function test_voice_mode_adds_the_spoken_answer_instructions(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        set_config('audio_enabled', 1, 'local_jedomi');
-        set_config('voice_enabled', 1, 'local_jedomi');
+        set_config('custom_audio_model', 'audio-model', 'local_jedomi');
+        set_config('custom_speech_model', 'speech-model', 'local_jedomi');
+        set_config('custom_speech_voice', 'alloy', 'local_jedomi');
+        set_config('custom_audio_enabled', 1, 'local_jedomi');
+        set_config('custom_voice_enabled', 1, 'local_jedomi');
 
         $this->assertStringContainsString('VOICE CONVERSATION:', $this->system_message_for(['voice_mode' => true]));
         $this->assertStringNotContainsString('VOICE CONVERSATION:', $this->system_message_for([]));
         $this->assertStringNotContainsString('VOICE CONVERSATION:', $this->system_message_for(['voice_mode' => false]));
 
-        set_config('voice_enabled', 0, 'local_jedomi');
+        set_config('custom_voice_enabled', 0, 'local_jedomi');
         $this->assertStringNotContainsString(
             'VOICE CONVERSATION:',
             $this->system_message_for(['voice_mode' => true]),
@@ -1241,7 +1245,10 @@ final class handler_test extends \advanced_testcase {
     public function test_teacher_uses_the_assistant_with_the_role_and_context_of_the_course(): void {
         global $PAGE;
         [$teacher, $own, $other] = $this->editing_teacher();
-        set_config('files_enabled', 1, 'local_jedomi');
+        set_config('custom_vision_model', 'vision-model', 'local_jedomi');
+        set_config('custom_files_enabled', 1, 'local_jedomi');
+        set_config('custom_documents_enabled', 1, 'local_jedomi');
+        set_config('custom_docservice_url', 'https://docs.example.com', 'local_jedomi');
         // The enrolments of the fixture already prepared a page for their welcome e-mails: the chat runs on a new page.
         $PAGE = new \moodle_page();
         $PAGE->set_course($own);
@@ -2188,8 +2195,8 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
-     * With the custom service and a known context window, the oldest history is dropped before each AI call so the
-     * request fits; the system message and the latest question always stay, and the trimming is logged without content.
+     * With a known context window, the oldest history is dropped before each AI call so the request fits; the system
+     * message and the latest question always stay, and the trimming is logged without content.
      */
     public function test_custom_service_history_is_trimmed_to_the_context_window(): void {
         $this->resetAfterTest();
@@ -2213,17 +2220,6 @@ final class handler_test extends \advanced_testcase {
         $this->assertSame(['system', 'user'], array_column($sent, 'role'));
         $this->assertSame('You are Jedomi.', $sent[0]['content']);
         $this->assertSame('Latest question', $sent[1]['content']);
-
-        // The Datacurso service sends the whole history.
-        set_config('ai_service', \local_jedomi\ai\ai_service::DATACURSO, 'local_jedomi');
-        $fake->enqueue_text('Answer');
-        $this->capture(fn() => handler::run([
-            ['role' => 'system', 'content' => 'You are Jedomi.'],
-            ['role' => 'user', 'content' => 'Old question ' . str_repeat('q', 20000)],
-            ['role' => 'assistant', 'content' => 'Old answer'],
-            ['role' => 'user', 'content' => 'Latest question'],
-        ], 'student', (int) get_admin()->id));
-        $this->assertCount(4, $fake->calls[1]['messages']);
     }
 
     /**
@@ -2241,16 +2237,11 @@ final class handler_test extends \advanced_testcase {
 
     /**
      * JEDOMI-SEC-006: with the default of 10 messages per minute, the 11th message of a user within a minute gets a clear
-     * message with the seconds to wait and no AI call, with the Datacurso service and with the custom service; the refusal
-     * is logged without the question.
-     *
-     * @dataProvider ai_service_provider
-     * @param string $service AI service of the site.
+     * message with the seconds to wait and no AI call; the refusal is logged without the question.
      */
-    public function test_eleventh_message_within_a_minute_is_refused_without_an_ai_call(string $service): void {
+    public function test_eleventh_message_within_a_minute_is_refused_without_an_ai_call(): void {
         global $USER;
         $this->resetAfterTest();
-        set_config('ai_service', $service, 'local_jedomi');
         set_config('custom_model', 'chat-model', 'local_jedomi');
         $this->setUser($this->getDataGenerator()->create_user());
         $spt = $this->sign_with_site_secret(\local_jedomi_generate_spt('student'));
@@ -2278,18 +2269,6 @@ final class handler_test extends \advanced_testcase {
         $this->assertStringContainsString('RATE_LIMITED', $log);
         $this->assertStringNotContainsString('secret-content', $log);
         $this->assertStringNotContainsString('"userid":' . $USER->id, $log);
-    }
-
-    /**
-     * AI services of the site.
-     *
-     * @return array
-     */
-    public static function ai_service_provider(): array {
-        return [
-            'datacurso' => [\local_jedomi\ai\ai_service::DATACURSO],
-            'custom' => [\local_jedomi\ai\ai_service::CUSTOM],
-        ];
     }
 
     /**

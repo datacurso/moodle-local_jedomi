@@ -204,20 +204,17 @@ final class vision_service_test extends \advanced_testcase {
         fclose($handle);
         $curl = $this->curl;
 
-        foreach ([\local_jedomi\ai\ai_service::DATACURSO, \local_jedomi\ai\ai_service::CUSTOM] as $service) {
-            set_config('ai_service', $service, 'local_jedomi');
-            foreach (['chart.png', 'scan.pdf'] as $filename) {
-                try {
-                    vision_service::read_upload($userid, $path, $filename, '');
-                    $this->fail("A file above the cap must be refused ({$service}, {$filename})");
-                } catch (\moodle_exception $e) {
-                    $this->assertSame('file_error_upload_too_large', $e->errorcode);
-                    $this->assertSame(
-                        ['code' => 'file_too_large',
-                            'message' => get_string('file_error_upload_too_large', 'local_jedomi', 20)],
-                        vision_service::error_for($e)
-                    );
-                }
+        foreach (['chart.png', 'scan.pdf'] as $filename) {
+            try {
+                vision_service::read_upload($userid, $path, $filename, '');
+                $this->fail("A file above the cap must be refused ({$filename})");
+            } catch (\moodle_exception $e) {
+                $this->assertSame('file_error_upload_too_large', $e->errorcode);
+                $this->assertSame(
+                    ['code' => 'file_too_large',
+                        'message' => get_string('file_error_upload_too_large', 'local_jedomi', 20)],
+                    vision_service::error_for($e)
+                );
             }
         }
         $this->assertSame([], $curl->calls);

@@ -59,12 +59,16 @@ final class system_message_test extends \advanced_testcase {
      */
     public function test_document_read_instructions_follow_the_files_switch(): void {
         $this->resetAfterTest();
+        set_config('custom_vision_model', 'vision-model', 'local_jedomi');
+        set_config('custom_files_enabled', 1, 'local_jedomi');
+        set_config('custom_documents_enabled', 1, 'local_jedomi');
+        set_config('custom_docservice_url', 'https://docs.example.com', 'local_jedomi');
 
         $content = system_message::build('admin', [])['content'];
         $this->assertStringContainsString('document_read(cmid)', $content);
         $this->assertStringNotContainsString('base64', $content);
 
-        set_config('files_enabled', 0, 'local_jedomi');
+        set_config('custom_files_enabled', 0, 'local_jedomi');
         $this->assertStringNotContainsString('document_read', system_message::build('admin', [])['content']);
     }
 

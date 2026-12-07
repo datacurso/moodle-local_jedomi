@@ -17,7 +17,7 @@
 namespace local_jedomi\ai;
 
 /**
- * Tests for the AI model settings and the migration of the legacy gateway settings.
+ * Tests for the AI model settings of the custom service and the upgrade steps that used to save the old defaults.
  *
  * @package    local_jedomi
  * @category   test
@@ -26,20 +26,6 @@ namespace local_jedomi\ai;
  * @covers     \local_jedomi\ai\model_settings
  */
 final class model_settings_test extends \advanced_testcase {
-    /**
-     * Seed the settings an old site has.
-     *
-     * @param string $model Model value to seed.
-     */
-    private function seed_legacy_settings(string $model): void {
-        set_config('gateway_url', 'http://localhost:8765', 'local_jedomi');
-        set_config('api_key', 'legacy-key-value', 'local_jedomi');
-        set_config('model', $model, 'local_jedomi');
-        set_config('max_tokens', 4096, 'local_jedomi');
-        set_config('spt_secret', 'spt-secret-value', 'local_jedomi');
-        set_config('enabled', 1, 'local_jedomi');
-    }
-
     /**
      * Load the plugin upgrade function and the upgrade library it uses.
      */
@@ -50,136 +36,187 @@ final class model_settings_test extends \advanced_testcase {
     }
 
     /**
-     * Assert the settings the migration must not touch are unchanged.
+     * Save the models of the custom service.
      */
-    private function assert_other_settings_unchanged(): void {
-        $this->assertSame('4096', get_config('local_jedomi', 'max_tokens'));
-        $this->assertSame('spt-secret-value', \local_jedomi\local\secret_store::get('spt_secret'));
-        $this->assertSame('1', get_config('local_jedomi', 'enabled'));
+    private function configure_custom(): void {
+        set_config('custom_model', 'chat-model', 'local_jedomi');
+        set_config('custom_vision_model', 'vision-model', 'local_jedomi');
+        set_config('custom_audio_model', 'audio-model', 'local_jedomi');
+        set_config('custom_speech_model', 'speech-model', 'local_jedomi');
+        set_config('custom_speech_voice', 'alloy', 'local_jedomi');
     }
 
     /**
-     * MDL-INT-001: the old connection settings of the plugin are removed.
-     * MDL-INT-086: the update removes the obsolete gateway settings.
-     * M8: the gateway URL and key are removed and a legacy model becomes the default model.
+     * M44-R5: the catalogue of models of the retired service, its defaults, voices and legacy helpers are gone; only the
+     * settings of the custom service remain.
      */
-    public function test_migration_removes_gateway_settings_and_replaces_legacy_model(): void {
-        $this->resetAfterTest();
-        $this->seed_legacy_settings('jedomi-e4b');
-
-        model_settings::migrate_legacy_settings();
-
-        $this->assertFalse(get_config('local_jedomi', 'gateway_url'));
-        $this->assertFalse(get_config('local_jedomi', 'api_key'));
-        $this->assertSame(model_settings::DEFAULT_MODEL, get_config('local_jedomi', 'model'));
-        $this->assert_other_settings_unchanged();
-    }
-
-    /**
-     * M8: a model that already uses the jedomi/ route is kept as is.
-     */
-    public function test_migration_keeps_model_with_jedomi_prefix(): void {
-        $this->resetAfterTest();
-        $this->seed_legacy_settings('jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017');
-
-        model_settings::migrate_legacy_settings();
-
-        $this->assertSame('jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017', get_config('local_jedomi', 'model'));
-        $this->assertFalse(get_config('local_jedomi', 'gateway_url'));
-        $this->assertFalse(get_config('local_jedomi', 'api_key'));
-        $this->assert_other_settings_unchanged();
-    }
-
-    /**
-     * M8: a site that never set a model gets the default one.
-     */
-    public function test_migration_sets_default_model_when_missing(): void {
-        $this->resetAfterTest();
-        unset_config('model', 'local_jedomi');
-
-        model_settings::migrate_legacy_settings();
-
-        $this->assertSame(model_settings::DEFAULT_MODEL, get_config('local_jedomi', 'model'));
-    }
-
-    /**
-     * V7: the selector offers exactly the phase 7 list, with the default model first.
-     */
-    public function test_available_models_are_the_final_list_with_default_first(): void {
-        $models = model_settings::get_available_models();
-
-        $this->assertSame('jedomi/google/gemma-4-26B-A4B-it', model_settings::DEFAULT_MODEL);
-        $this->assertSame([
-            'jedomi/google/gemma-4-26B-A4B-it',
-            'jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017',
-            'jedomi/zai-org/GLM-5.3-Flash',
-            'jedomi/XiaomiMiMo/MiMo-V2.6-Flash',
-            'jedomi/moonshotai/Kimi-K3.1-Pro',
-        ], array_keys($models));
-        $this->assertSame(model_settings::DEFAULT_MODEL, array_key_first($models));
-        foreach ($models as $model => $name) {
-            $this->assertTrue(model_settings::is_routable($model));
-            $this->assertNotEmpty($name);
+    public function test_the_model_catalogue_is_gone(): void {
+        foreach (
+            ['get_catalogue', 'get_available_models', 'get_default_model', 'is_available', 'is_routable', 'get_configured_model',
+                'get_configured_voice', 'get_configured_max_tokens', 'get_voices', 'get_default_voice', 'voice_field',
+                'migrate_legacy_settings', 'reset_unlisted_model', 'apply_media_defaults', 'apply_voice_defaults'] as $method
+        ) {
+            $this->assertFalse(method_exists(model_settings::class, $method), $method);
         }
-    }
-
-    /**
-     * MDL-UNIT-003: every listed model is used as saved.
-     */
-    public function test_get_model_returns_saved_listed_model(): void {
-        $this->resetAfterTest();
-
-        foreach (array_keys(model_settings::get_available_models()) as $model) {
-            set_config('model', $model, 'local_jedomi');
-            $this->assertSame($model, model_settings::get_model());
+        foreach (
+            ['MODEL_PREFIX', 'DEFAULT_MODEL', 'DEFAULT_VISION_MODEL', 'DEFAULT_AUDIO_MODEL', 'DEFAULT_SPEECH_MODEL',
+                'MODEL_SETTINGS', 'VOICE_FIELD_PREFIX'] as $constant
+        ) {
+            $this->assertFalse(defined(model_settings::class . '::' . $constant), $constant);
         }
+        $this->assertSame(['chat', 'vision', 'audio', 'speech'], model_settings::CAPABILITIES);
     }
 
     /**
-     * MDL-UNIT-003: a saved model outside the list, including a removed one or another case, falls back to the default.
-     *
-     * @dataProvider unlisted_model_provider
-     * @param string $model Saved model.
+     * The models and the voice are the ones saved for the custom service, empty when none is saved.
      */
-    public function test_get_model_falls_back_to_default_for_unlisted_model(string $model): void {
+    public function test_models_and_voice_are_the_custom_ones(): void {
         $this->resetAfterTest();
-        set_config('model', $model, 'local_jedomi');
+        foreach (['custom_model', 'custom_vision_model', 'custom_audio_model', 'custom_speech_model', 'custom_speech_voice'] as $name) {
+            unset_config($name, 'local_jedomi');
+        }
+        $this->assertSame('', model_settings::get_model());
+        $this->assertSame('', model_settings::get_vision_model());
+        $this->assertSame('', model_settings::get_audio_model());
+        $this->assertSame('', model_settings::get_speech_model());
+        $this->assertSame('', model_settings::get_speech_voice());
 
-        $this->assertSame(model_settings::DEFAULT_MODEL, model_settings::get_model());
+        $this->configure_custom();
+        // The settings of the retired service never matter.
+        set_config('model', 'jedomi/google/gemma-4-26B-A4B-it', 'local_jedomi');
+        set_config('ai_service', 'datacurso', 'local_jedomi');
+
+        $this->assertSame('chat-model', model_settings::get_model());
+        $this->assertSame('vision-model', model_settings::get_vision_model());
+        $this->assertSame('audio-model', model_settings::get_audio_model());
+        $this->assertSame('speech-model', model_settings::get_speech_model());
+        $this->assertSame('alloy', model_settings::get_speech_voice());
     }
 
     /**
-     * Saved models that are not in the list.
-     *
-     * @return array<string, array{0: string}>
+     * The answer size limit is the one of the custom service: the saved value, or the default when it is unset or too
+     * small.
      */
-    public static function unlisted_model_provider(): array {
-        return [
-            'removed mistral' => ['jedomi/mistralai/Mistral-Small-3.2-24B-Instruct-2506'],
-            'other case' => ['jedomi/google/gemma-4-26b-a4b-it'],
-            'unknown routable' => ['jedomi/acme/unknown-model'],
-            'legacy' => ['jedomi-e4b'],
-            'empty' => [''],
-        ];
-    }
-
-    /**
-     * A saved model outside the list is replaced with the default; a listed one is kept.
-     */
-    public function test_reset_unlisted_model(): void {
+    public function test_max_tokens_is_the_custom_one_with_a_safe_default(): void {
         $this->resetAfterTest();
 
-        set_config('model', 'jedomi/mistralai/Mistral-Small-3.2-24B-Instruct-2506', 'local_jedomi');
-        model_settings::reset_unlisted_model();
-        $this->assertSame(model_settings::DEFAULT_MODEL, get_config('local_jedomi', 'model'));
+        unset_config('custom_max_tokens', 'local_jedomi');
+        $this->assertSame(model_settings::DEFAULT_MAX_TOKENS, model_settings::get_max_tokens());
 
-        set_config('model', 'jedomi/zai-org/GLM-5.3-Flash', 'local_jedomi');
-        model_settings::reset_unlisted_model();
-        $this->assertSame('jedomi/zai-org/GLM-5.3-Flash', get_config('local_jedomi', 'model'));
+        set_config('custom_max_tokens', 100, 'local_jedomi');
+        $this->assertSame(model_settings::DEFAULT_MAX_TOKENS, model_settings::get_max_tokens());
+
+        set_config('custom_max_tokens', 8000, 'local_jedomi');
+        $this->assertSame(8000, model_settings::get_max_tokens());
+
+        set_config('max_tokens', 4096, 'local_jedomi');
+        $this->assertSame(8000, model_settings::get_max_tokens(), 'The old setting is ignored');
     }
 
     /**
-     * The 2026102801 upgrade step replaces a saved model outside the list with the default one.
+     * Each feature needs its switch and its model: a model saved before the switches existed counts as switched on, a
+     * switch that is off turns the feature off, and a switch on without a model is off too.
+     *
+     * @return void
+     */
+    public function test_custom_features_need_their_switch_and_their_model(): void {
+        $this->resetAfterTest();
+        $this->configure_custom();
+
+        // Saved before 1.6.3: no switches yet.
+        $this->assertTrue(model_settings::is_files_enabled());
+        $this->assertTrue(model_settings::is_audio_enabled());
+        $this->assertTrue(model_settings::is_voice_enabled());
+
+        set_config('custom_files_enabled', 0, 'local_jedomi');
+        set_config('custom_voice_enabled', 0, 'local_jedomi');
+        $this->assertFalse(model_settings::is_files_enabled());
+        $this->assertFalse(model_settings::is_voice_enabled());
+        $this->assertTrue(model_settings::is_audio_enabled());
+
+        set_config('custom_audio_enabled', 1, 'local_jedomi');
+        set_config('custom_audio_model', '', 'local_jedomi');
+        $this->assertFalse(model_settings::is_audio_enabled(), 'A switch on without a model never breaks the runtime');
+        $this->assertFalse(model_settings::is_voice_enabled(), 'The voice conversation needs the audio model');
+    }
+
+    /**
+     * The switches of the retired service never turn a feature on.
+     */
+    public function test_the_old_switches_are_ignored(): void {
+        $this->resetAfterTest();
+        foreach (['custom_vision_model', 'custom_audio_model', 'custom_speech_model'] as $name) {
+            unset_config($name, 'local_jedomi');
+        }
+        set_config('files_enabled', 1, 'local_jedomi');
+        set_config('audio_enabled', 1, 'local_jedomi');
+        set_config('voice_enabled', 1, 'local_jedomi');
+
+        $this->assertFalse(model_settings::is_files_enabled());
+        $this->assertFalse(model_settings::is_documents_enabled());
+        $this->assertFalse(model_settings::is_audio_enabled());
+        $this->assertFalse(model_settings::is_voice_enabled());
+    }
+
+    /**
+     * Documents need the documents switch, the address of the document service and image processing (the pages are read
+     * by the vision model); they are off until switched on.
+     *
+     * @return void
+     */
+    public function test_custom_documents_need_the_document_service_and_images(): void {
+        $this->resetAfterTest();
+        set_config('custom_vision_model', 'vl', 'local_jedomi');
+        set_config('custom_files_enabled', 1, 'local_jedomi');
+
+        $this->assertFalse(model_settings::is_documents_enabled(), 'Off until switched on');
+        set_config('custom_documents_enabled', 1, 'local_jedomi');
+        $this->assertFalse(model_settings::is_documents_enabled(), 'Off without the address of the document service');
+        set_config('custom_docservice_url', 'https://docs.example.com', 'local_jedomi');
+        $this->assertTrue(model_settings::is_documents_enabled());
+        set_config('custom_files_enabled', 0, 'local_jedomi');
+        $this->assertFalse(model_settings::is_documents_enabled(), 'Off without image processing');
+    }
+
+    /**
+     * READ-005: one rule for the switches: a switch never saved is on while its model (and the voice, for the voice
+     * conversation) is saved; the documents switch is off until saved; a saved value wins.
+     *
+     * @return void
+     */
+    public function test_custom_switch_rule(): void {
+        $this->resetAfterTest();
+        foreach (['custom_files_enabled', 'custom_documents_enabled', 'custom_audio_enabled', 'custom_voice_enabled'] as $switch) {
+            $this->assertFalse(model_settings::is_custom_switch_on($switch), $switch);
+        }
+        set_config('custom_vision_model', 'vl', 'local_jedomi');
+        set_config('custom_speech_model', 'tts', 'local_jedomi');
+        $this->assertTrue(model_settings::is_custom_switch_on('custom_files_enabled'));
+        $this->assertFalse(model_settings::is_custom_switch_on('custom_voice_enabled'), 'No voice yet');
+        set_config('custom_speech_voice', 'alloy', 'local_jedomi');
+        $this->assertTrue(model_settings::is_custom_switch_on('custom_voice_enabled'));
+        $this->assertFalse(model_settings::is_custom_switch_on('custom_documents_enabled'));
+
+        set_config('custom_files_enabled', '0', 'local_jedomi');
+        set_config('custom_documents_enabled', '1', 'local_jedomi');
+        $this->assertFalse(model_settings::is_custom_switch_on('custom_files_enabled'));
+        $this->assertTrue(model_settings::is_custom_switch_on('custom_documents_enabled'));
+    }
+
+    /**
+     * READ-006: one range of the max tokens for saving.
+     *
+     * @return void
+     */
+    public function test_clamp_max_tokens(): void {
+        $this->assertSame(model_settings::MIN_MAX_TOKENS, model_settings::clamp_max_tokens(-5));
+        $this->assertSame(4096, model_settings::clamp_max_tokens(4096));
+        $this->assertSame(model_settings::MAX_MAX_TOKENS, model_settings::clamp_max_tokens(999999));
+    }
+
+    /**
+     * The 2026102801 upgrade step replaces a saved model outside the five listed then with the default one, with the
+     * frozen helper of upgradelib.
      * MDL-INT-086: an invalid model is replaced by the default model.
      */
     public function test_upgrade_replaces_unlisted_model_with_default(): void {
@@ -191,14 +228,14 @@ final class model_settings_test extends \advanced_testcase {
 
         $this->assertTrue(xmldb_local_jedomi_upgrade(2026102800));
 
-        $this->assertSame(model_settings::DEFAULT_MODEL, get_config('local_jedomi', 'model'));
+        $this->assertSame('jedomi/google/gemma-4-26B-A4B-it', get_config('local_jedomi', 'model'));
         $this->assertSame('4096', get_config('local_jedomi', 'max_tokens'));
         // Later upgrade steps run too, so the stored version is at least the one of this step.
         $this->assertGreaterThanOrEqual(2026102801, (int) get_config('local_jedomi', 'version'));
     }
 
     /**
-     * The 2026102801 upgrade step keeps a saved model that is in the list.
+     * The 2026102801 upgrade step keeps a saved model that was listed.
      * MDL-INT-086: a valid model is kept.
      */
     public function test_upgrade_keeps_listed_model(): void {
@@ -210,118 +247,6 @@ final class model_settings_test extends \advanced_testcase {
         $this->assertTrue(xmldb_local_jedomi_upgrade(2026102800));
 
         $this->assertSame('jedomi/XiaomiMiMo/MiMo-V2.6-Flash', get_config('local_jedomi', 'model'));
-    }
-
-    /**
-     * The max tokens setting is used, with the default when unset or too small.
-     */
-    public function test_max_tokens_uses_setting_with_safe_default(): void {
-        $this->resetAfterTest();
-
-        unset_config('max_tokens', 'local_jedomi');
-        $this->assertSame(model_settings::DEFAULT_MAX_TOKENS, model_settings::get_max_tokens());
-
-        set_config('max_tokens', 100, 'local_jedomi');
-        $this->assertSame(model_settings::DEFAULT_MAX_TOKENS, model_settings::get_max_tokens());
-
-        set_config('max_tokens', 8000, 'local_jedomi');
-        $this->assertSame(8000, model_settings::get_max_tokens());
-    }
-
-    /**
-     * MDL-UNIT-003: each selector lists only the models with its capability, with its default model first.
-     */
-    public function test_each_capability_lists_only_its_models_with_default_first(): void {
-        $this->assertSame('jedomi/Qwen/Qwen3-VL-30B-A3B-Instruct', model_settings::DEFAULT_VISION_MODEL);
-        $this->assertSame('jedomi/openai/whisper-large-v3-turbo', model_settings::DEFAULT_AUDIO_MODEL);
-
-        $this->assertSame([
-            'jedomi/google/gemma-4-26B-A4B-it',
-            'jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017',
-            'jedomi/zai-org/GLM-5.3-Flash',
-            'jedomi/XiaomiMiMo/MiMo-V2.6-Flash',
-            'jedomi/moonshotai/Kimi-K3.1-Pro',
-        ], array_keys(model_settings::get_available_models(model_settings::CAPABILITY_CHAT)));
-        $this->assertSame([
-            'jedomi/Qwen/Qwen3-VL-30B-A3B-Instruct',
-            'jedomi/Qwen/Qwen3-VL-235B-A22B-Instruct',
-            'jedomi/google/gemma-4-26B-A4B-it',
-            'jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017',
-            'jedomi/zai-org/GLM-5.3-Flash',
-            'jedomi/XiaomiMiMo/MiMo-V2.6-Flash',
-            'jedomi/moonshotai/Kimi-K3.1-Pro',
-        ], array_keys(model_settings::get_available_models(model_settings::CAPABILITY_VISION)));
-        $this->assertSame([
-            'jedomi/openai/whisper-large-v3-turbo',
-            'jedomi/Qwen/Qwen3-ASR-1.7B',
-            'jedomi/mistralai/Voxtral-Mini-3B-2507',
-        ], array_keys(model_settings::get_available_models(model_settings::CAPABILITY_AUDIO)));
-
-        $this->assertSame(
-            'Qwen3-VL 30B A3B',
-            model_settings::get_available_models(model_settings::CAPABILITY_VISION)[model_settings::DEFAULT_VISION_MODEL]
-        );
-        $this->assertSame(
-            'Whisper large-v3 turbo',
-            model_settings::get_available_models(model_settings::CAPABILITY_AUDIO)[model_settings::DEFAULT_AUDIO_MODEL]
-        );
-        foreach (array_keys(model_settings::get_catalogue()) as $model) {
-            $this->assertTrue(model_settings::is_routable($model));
-        }
-    }
-
-    /**
-     * MDL-UNIT-003: a multimodal model is available for each of its capabilities and not for the others.
-     */
-    public function test_availability_depends_on_the_capability(): void {
-        $gemma = 'jedomi/google/gemma-4-26B-A4B-it';
-        $this->assertTrue(model_settings::is_available($gemma));
-        $this->assertTrue(model_settings::is_available($gemma, model_settings::CAPABILITY_VISION));
-        $this->assertFalse(model_settings::is_available($gemma, model_settings::CAPABILITY_AUDIO));
-        $this->assertFalse(model_settings::is_available(model_settings::DEFAULT_VISION_MODEL));
-        $this->assertFalse(model_settings::is_available(
-            model_settings::DEFAULT_AUDIO_MODEL,
-            model_settings::CAPABILITY_VISION
-        ));
-    }
-
-    /**
-     * MDL-UNIT-003: the vision and audio models fall back to their own defaults when empty or not in their list.
-     */
-    public function test_vision_and_audio_models_fall_back_to_their_defaults(): void {
-        $this->resetAfterTest();
-
-        unset_config('vision_model', 'local_jedomi');
-        unset_config('audio_model', 'local_jedomi');
-        $this->assertSame(model_settings::DEFAULT_VISION_MODEL, model_settings::get_vision_model());
-        $this->assertSame(model_settings::DEFAULT_AUDIO_MODEL, model_settings::get_audio_model());
-
-        set_config('vision_model', 'jedomi/Qwen/Qwen3-ASR-1.7B', 'local_jedomi');
-        set_config('audio_model', '', 'local_jedomi');
-        $this->assertSame(model_settings::DEFAULT_VISION_MODEL, model_settings::get_vision_model());
-        $this->assertSame(model_settings::DEFAULT_AUDIO_MODEL, model_settings::get_audio_model());
-
-        set_config('vision_model', 'jedomi/zai-org/GLM-5.3-Flash', 'local_jedomi');
-        set_config('audio_model', 'jedomi/Qwen/Qwen3-ASR-1.7B', 'local_jedomi');
-        $this->assertSame('jedomi/zai-org/GLM-5.3-Flash', model_settings::get_vision_model());
-        $this->assertSame('jedomi/Qwen/Qwen3-ASR-1.7B', model_settings::get_audio_model());
-    }
-
-    /**
-     * MDL-UNIT-004: file processing is on and audio processing is off until they are saved.
-     */
-    public function test_feature_switches_have_their_defaults(): void {
-        $this->resetAfterTest();
-
-        unset_config('files_enabled', 'local_jedomi');
-        unset_config('audio_enabled', 'local_jedomi');
-        $this->assertTrue(model_settings::is_files_enabled());
-        $this->assertFalse(model_settings::is_audio_enabled());
-
-        set_config('files_enabled', 0, 'local_jedomi');
-        set_config('audio_enabled', 1, 'local_jedomi');
-        $this->assertFalse(model_settings::is_files_enabled());
-        $this->assertTrue(model_settings::is_audio_enabled());
     }
 
     /**
@@ -342,8 +267,8 @@ final class model_settings_test extends \advanced_testcase {
 
         $this->assertSame('1', get_config('local_jedomi', 'files_enabled'));
         $this->assertSame('0', get_config('local_jedomi', 'audio_enabled'));
-        $this->assertSame(model_settings::DEFAULT_VISION_MODEL, get_config('local_jedomi', 'vision_model'));
-        $this->assertSame(model_settings::DEFAULT_AUDIO_MODEL, get_config('local_jedomi', 'audio_model'));
+        $this->assertSame('jedomi/Qwen/Qwen3-VL-30B-A3B-Instruct', get_config('local_jedomi', 'vision_model'));
+        $this->assertSame('jedomi/openai/whisper-large-v3-turbo', get_config('local_jedomi', 'audio_model'));
         $this->assertFalse(get_config('local_jedomi', 'docservice_url'));
     }
 
@@ -369,102 +294,6 @@ final class model_settings_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-UNIT-105: the speech selector lists only speech models with the default first, each with its own voices.
-     * V6: the speech selector lists the text-to-speech models with the default one first, each with its voices.
-     */
-    public function test_speech_catalogue_lists_its_models_and_voices(): void {
-        $this->assertSame('jedomi/inworld-ai/inworld-tts-1.5-mini', model_settings::DEFAULT_SPEECH_MODEL);
-        $inworld = model_settings::DEFAULT_SPEECH_MODEL;
-        $qwen = 'jedomi/Qwen/Qwen3-TTS';
-
-        $models = model_settings::get_available_models(model_settings::CAPABILITY_SPEECH);
-
-        $this->assertSame([$inworld => 'Inworld TTS 1.5 mini', $qwen => 'Qwen3-TTS'], $models);
-        $this->assertContains(model_settings::CAPABILITY_SPEECH, model_settings::CAPABILITIES);
-        $this->assertSame('speech_model', model_settings::MODEL_SETTINGS[model_settings::CAPABILITY_SPEECH]);
-        $this->assertSame(
-            ['Vivian', 'Serena', 'Uncle_Fu', 'Dylan', 'Eric', 'Ryan', 'Aiden', 'Ono_Anna', 'Sohee'],
-            model_settings::get_voices($qwen)
-        );
-        $this->assertSame(['Rafael', 'Diego', 'Lupita', 'Miguel'], model_settings::get_voices($inworld));
-        $this->assertSame('Vivian', model_settings::get_default_voice($qwen));
-        $this->assertSame('Rafael', model_settings::get_default_voice($inworld));
-        $this->assertSame([], model_settings::get_voices(model_settings::DEFAULT_MODEL));
-        $this->assertSame('', model_settings::get_default_voice(model_settings::DEFAULT_MODEL));
-        $this->assertSame('speech_voice_qwen_qwen3_tts', model_settings::voice_field($qwen));
-        $this->assertSame('speech_voice_inworld_ai_inworld_tts_1_5_mini', model_settings::voice_field($inworld));
-        foreach (array_keys($models) as $model) {
-            $this->assertTrue(model_settings::is_routable($model));
-        }
-    }
-
-    /**
-     * MDL-UNIT-105: speech models never appear in the chat, file and image, or audio selectors.
-     * V6: a speech model never appears in the chat, vision or audio selectors, and no other model in the speech one.
-     */
-    public function test_speech_models_are_only_in_the_speech_selector(): void {
-        $speech = array_keys(model_settings::get_available_models(model_settings::CAPABILITY_SPEECH));
-        foreach ([model_settings::CAPABILITY_CHAT, model_settings::CAPABILITY_VISION, model_settings::CAPABILITY_AUDIO] as $other) {
-            $models = array_keys(model_settings::get_available_models($other));
-            $this->assertSame([], array_intersect($speech, $models), "No speech model in the {$other} selector");
-            foreach ($speech as $model) {
-                $this->assertFalse(model_settings::is_available($model, $other));
-            }
-        }
-        $this->assertFalse(model_settings::is_available(model_settings::DEFAULT_MODEL, model_settings::CAPABILITY_SPEECH));
-        $this->assertFalse(model_settings::is_available(model_settings::DEFAULT_AUDIO_MODEL, model_settings::CAPABILITY_SPEECH));
-    }
-
-    /**
-     * MDL-UNIT-105: a saved model or voice no longer listed is replaced by the default, so an unlisted value never reaches the
-     * service.
-     * V5: the speech model and voice fall back to the defaults when empty or not in their list, and a voice of
-     * another model falls back to the default voice of the configured model.
-     */
-    public function test_speech_model_and_voice_fall_back_to_their_defaults(): void {
-        $this->resetAfterTest();
-        $qwen = 'jedomi/Qwen/Qwen3-TTS';
-
-        unset_config('speech_model', 'local_jedomi');
-        unset_config('speech_voice', 'local_jedomi');
-        $this->assertSame(model_settings::DEFAULT_SPEECH_MODEL, model_settings::get_speech_model());
-        $this->assertSame('Rafael', model_settings::get_speech_voice());
-
-        set_config('speech_model', model_settings::DEFAULT_AUDIO_MODEL, 'local_jedomi');
-        set_config('speech_voice', 'Lupita', 'local_jedomi');
-        $this->assertSame(model_settings::DEFAULT_SPEECH_MODEL, model_settings::get_speech_model());
-        $this->assertSame('Lupita', model_settings::get_speech_voice());
-
-        set_config('speech_model', $qwen, 'local_jedomi');
-        $this->assertSame($qwen, model_settings::get_speech_model());
-        $this->assertSame('Vivian', model_settings::get_speech_voice(), 'A voice of another model uses the default voice');
-
-        set_config('speech_voice', 'Serena', 'local_jedomi');
-        $this->assertSame('Serena', model_settings::get_speech_voice());
-
-        set_config('speech_voice', 'serena', 'local_jedomi');
-        $this->assertSame('Vivian', model_settings::get_speech_voice(), 'Voices are case-sensitive');
-    }
-
-    /**
-     * MDL-UNIT-105: on a site without configuration the voice conversation is off.
-     * V5: the voice conversation is off until it is saved, and also off while audio processing is off.
-     */
-    public function test_voice_conversation_is_off_by_default_and_needs_audio(): void {
-        $this->resetAfterTest();
-
-        unset_config('voice_enabled', 'local_jedomi');
-        set_config('audio_enabled', 1, 'local_jedomi');
-        $this->assertFalse(model_settings::is_voice_enabled());
-
-        set_config('voice_enabled', 1, 'local_jedomi');
-        $this->assertTrue(model_settings::is_voice_enabled());
-
-        set_config('audio_enabled', 0, 'local_jedomi');
-        $this->assertFalse(model_settings::is_voice_enabled(), 'Without audio processing nothing can be transcribed');
-    }
-
-    /**
      * MDL-INT-086: the upgrade leaves the voice conversation off with the default model and voice.
      * V5: the 2026111100 upgrade step leaves the voice conversation off, with the default model and its default voice.
      */
@@ -479,7 +308,7 @@ final class model_settings_test extends \advanced_testcase {
         $this->assertTrue(xmldb_local_jedomi_upgrade(2026111000));
 
         $this->assertSame('0', get_config('local_jedomi', 'voice_enabled'));
-        $this->assertSame(model_settings::DEFAULT_SPEECH_MODEL, get_config('local_jedomi', 'speech_model'));
+        $this->assertSame('jedomi/inworld-ai/inworld-tts-1.5-mini', get_config('local_jedomi', 'speech_model'));
         $this->assertSame('Rafael', get_config('local_jedomi', 'speech_voice'));
         $this->assertGreaterThanOrEqual(2026111100, (int) get_config('local_jedomi', 'version'));
     }
@@ -501,98 +330,5 @@ final class model_settings_test extends \advanced_testcase {
         $this->assertSame('1', get_config('local_jedomi', 'voice_enabled'));
         $this->assertSame('jedomi/Qwen/Qwen3-TTS', get_config('local_jedomi', 'speech_model'));
         $this->assertSame('Serena', get_config('local_jedomi', 'speech_voice'));
-    }
-
-    /**
-     * With the custom service each feature needs its switch and its model: a model saved before the switches existed
-     * counts as switched on, a switch that is off turns the feature off, and a switch on without a model is off too.
-     *
-     * @return void
-     */
-    public function test_custom_features_need_their_switch_and_their_model(): void {
-        $this->resetAfterTest();
-        set_config('ai_service', ai_service::CUSTOM, 'local_jedomi');
-        set_config('custom_vision_model', 'vl', 'local_jedomi');
-        set_config('custom_audio_model', 'whisper', 'local_jedomi');
-        set_config('custom_speech_model', 'tts', 'local_jedomi');
-        set_config('custom_speech_voice', 'alloy', 'local_jedomi');
-
-        // Saved before 1.6.3: no switches yet.
-        $this->assertTrue(model_settings::is_files_enabled());
-        $this->assertTrue(model_settings::is_audio_enabled());
-        $this->assertTrue(model_settings::is_voice_enabled());
-
-        set_config('custom_files_enabled', 0, 'local_jedomi');
-        set_config('custom_voice_enabled', 0, 'local_jedomi');
-        $this->assertFalse(model_settings::is_files_enabled());
-        $this->assertFalse(model_settings::is_voice_enabled());
-        $this->assertTrue(model_settings::is_audio_enabled());
-
-        set_config('custom_audio_enabled', 1, 'local_jedomi');
-        set_config('custom_audio_model', '', 'local_jedomi');
-        $this->assertFalse(model_settings::is_audio_enabled(), 'A switch on without a model never breaks the runtime');
-
-        // The Datacurso switches never affect the custom service, and the other way round.
-        set_config('files_enabled', 1, 'local_jedomi');
-        $this->assertFalse(model_settings::is_files_enabled());
-        set_config('ai_service', ai_service::DATACURSO, 'local_jedomi');
-        $this->assertTrue(model_settings::is_files_enabled());
-    }
-
-    /**
-     * Documents with the custom service need the documents switch, the address of the document service and image
-     * processing (the pages are read by the vision model); they are off until switched on.
-     *
-     * @return void
-     */
-    public function test_custom_documents_need_the_document_service_and_images(): void {
-        $this->resetAfterTest();
-        set_config('ai_service', ai_service::CUSTOM, 'local_jedomi');
-        set_config('custom_vision_model', 'vl', 'local_jedomi');
-        set_config('custom_files_enabled', 1, 'local_jedomi');
-
-        $this->assertFalse(model_settings::is_documents_enabled(), 'Off until switched on');
-        set_config('custom_documents_enabled', 1, 'local_jedomi');
-        $this->assertFalse(model_settings::is_documents_enabled(), 'Off without the address of the document service');
-        set_config('custom_docservice_url', 'https://docs.example.com', 'local_jedomi');
-        $this->assertTrue(model_settings::is_documents_enabled());
-        set_config('custom_files_enabled', 0, 'local_jedomi');
-        $this->assertFalse(model_settings::is_documents_enabled(), 'Off without image processing');
-    }
-
-    /**
-     * READ-005: one rule for the switches of the custom service: a switch never saved is on while its model (and the
-     * voice, for the voice conversation) is saved; the documents switch is off until saved; a saved value wins.
-     *
-     * @return void
-     */
-    public function test_custom_switch_rule(): void {
-        $this->resetAfterTest();
-        foreach (['custom_files_enabled', 'custom_documents_enabled', 'custom_audio_enabled', 'custom_voice_enabled'] as $switch) {
-            $this->assertFalse(model_settings::is_custom_switch_on($switch), $switch);
-        }
-        set_config('custom_vision_model', 'vl', 'local_jedomi');
-        set_config('custom_speech_model', 'tts', 'local_jedomi');
-        $this->assertTrue(model_settings::is_custom_switch_on('custom_files_enabled'));
-        $this->assertFalse(model_settings::is_custom_switch_on('custom_voice_enabled'), 'No voice yet');
-        set_config('custom_speech_voice', 'alloy', 'local_jedomi');
-        $this->assertTrue(model_settings::is_custom_switch_on('custom_voice_enabled'));
-        $this->assertFalse(model_settings::is_custom_switch_on('custom_documents_enabled'));
-
-        set_config('custom_files_enabled', '0', 'local_jedomi');
-        set_config('custom_documents_enabled', '1', 'local_jedomi');
-        $this->assertFalse(model_settings::is_custom_switch_on('custom_files_enabled'));
-        $this->assertTrue(model_settings::is_custom_switch_on('custom_documents_enabled'));
-    }
-
-    /**
-     * READ-006: one range of the max tokens for saving both services.
-     *
-     * @return void
-     */
-    public function test_clamp_max_tokens(): void {
-        $this->assertSame(model_settings::MIN_MAX_TOKENS, model_settings::clamp_max_tokens(-5));
-        $this->assertSame(4096, model_settings::clamp_max_tokens(4096));
-        $this->assertSame(model_settings::MAX_MAX_TOKENS, model_settings::clamp_max_tokens(999999));
     }
 }

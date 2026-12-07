@@ -725,7 +725,10 @@ final class lib_test extends \advanced_testcase {
      */
     public function test_each_role_receives_exactly_its_tools(string $role, array $expected): void {
         $this->resetAfterTest();
-        set_config('files_enabled', 1, 'local_jedomi');
+        set_config('custom_vision_model', 'vision-model', 'local_jedomi');
+        set_config('custom_files_enabled', 1, 'local_jedomi');
+        set_config('custom_documents_enabled', 1, 'local_jedomi');
+        set_config('custom_docservice_url', 'https://docs.example.com', 'local_jedomi');
         // The administration operations are offered only to who can run them; the administrator can.
         $this->setAdminUser();
 
@@ -744,7 +747,7 @@ final class lib_test extends \advanced_testcase {
      */
     public function test_pdf_reader_needs_file_processing_and_shared_tools_never_send_messages(): void {
         $this->resetAfterTest();
-        set_config('files_enabled', 0, 'local_jedomi');
+        set_config('custom_files_enabled', 0, 'local_jedomi');
 
         foreach (['admin', 'manager', 'teacher', 'student'] as $role) {
             $names = array_map(

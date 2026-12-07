@@ -287,8 +287,11 @@ final class handler_eval_test extends \advanced_testcase {
      * @return void
      */
     public function test_spoken_answers_are_short_and_keep_the_data(): void {
-        set_config('audio_enabled', 1, 'local_jedomi');
-        set_config('voice_enabled', 1, 'local_jedomi');
+        set_config('custom_audio_model', 'unused', 'local_jedomi');
+        set_config('custom_speech_model', 'unused', 'local_jedomi');
+        set_config('custom_speech_voice', 'unused', 'local_jedomi');
+        set_config('custom_audio_enabled', 1, 'local_jedomi');
+        set_config('custom_voice_enabled', 1, 'local_jedomi');
         $failures = [];
         foreach ($this->dataset['voice_answers'] as $item) {
             $result = $this->ask($item['role'], $item['question'], ['voice_mode' => true]);

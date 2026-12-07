@@ -88,6 +88,9 @@ final class sidebar_config_test extends \advanced_testcase {
     public function test_sidebar_config_has_the_feature_switches(): void {
         global $PAGE;
         $this->resetAfterTest();
+        set_config('custom_vision_model', 'vision-model', 'local_jedomi');
+        set_config('custom_audio_model', 'audio-model', 'local_jedomi');
+        set_config('custom_audio_enabled', 0, 'local_jedomi');
         $this->setUser($this->getDataGenerator()->create_user());
         $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
 
@@ -103,8 +106,8 @@ final class sidebar_config_test extends \advanced_testcase {
             $this->assertSame(get_string($key, 'local_jedomi'), $config['strings'][$key] ?? null, $key);
         }
 
-        set_config('files_enabled', 0, 'local_jedomi');
-        set_config('audio_enabled', 1, 'local_jedomi');
+        set_config('custom_files_enabled', 0, 'local_jedomi');
+        set_config('custom_audio_enabled', 1, 'local_jedomi');
         $config = local_jedomi_get_sidebar_config();
         $this->assertFalse($config['files_enabled']);
         $this->assertTrue($config['audio_enabled']);
@@ -123,14 +126,17 @@ final class sidebar_config_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setUser($this->getDataGenerator()->create_user());
         $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
-        unset_config('voice_enabled', 'local_jedomi');
+        set_config('custom_audio_model', 'audio-model', 'local_jedomi');
+        set_config('custom_speech_model', 'speech-model', 'local_jedomi');
+        set_config('custom_speech_voice', 'alloy', 'local_jedomi');
+        set_config('custom_voice_enabled', 0, 'local_jedomi');
 
         $config = local_jedomi_get_sidebar_config();
         $this->assertFalse($config['voice_enabled']);
         $this->assertArrayNotHasKey('speech_url', $config);
 
-        set_config('audio_enabled', 1, 'local_jedomi');
-        set_config('voice_enabled', 1, 'local_jedomi');
+        set_config('custom_audio_enabled', 1, 'local_jedomi');
+        set_config('custom_voice_enabled', 1, 'local_jedomi');
         $config = local_jedomi_get_sidebar_config();
         $this->assertTrue($config['voice_enabled']);
         $this->assertStringEndsWith('/local/jedomi/speech.php', $config['speech_url']);
@@ -144,7 +150,7 @@ final class sidebar_config_test extends \advanced_testcase {
         $encoded = json_encode($config, JSON_UNESCAPED_SLASHES);
         $this->assertStringNotContainsString('jedomi/Qwen', $encoded, 'The model is chosen on the server');
 
-        set_config('audio_enabled', 0, 'local_jedomi');
+        set_config('custom_audio_enabled', 0, 'local_jedomi');
         $config = local_jedomi_get_sidebar_config();
         $this->assertFalse($config['voice_enabled']);
         $this->assertArrayNotHasKey('speech_url', $config);
@@ -338,7 +344,7 @@ final class sidebar_config_test extends \advanced_testcase {
     }
 
     /**
-     * With the custom service, the panel never receives its address or key, and documents are announced as unavailable.
+     * The panel never receives the address or key of the custom service, and documents are announced as unavailable until they are set up.
      *
      * @return void
      */
@@ -362,7 +368,8 @@ final class sidebar_config_test extends \advanced_testcase {
         $this->assertFalse($config['documents_enabled']);
         $this->assertSame(get_string('documents_error_custom', 'local_jedomi'), $config['strings']['documents_error_custom']);
 
-        set_config('ai_service', 'datacurso', 'local_jedomi');
+        set_config('custom_documents_enabled', 1, 'local_jedomi');
+        set_config('custom_docservice_url', 'https://docs.example.com', 'local_jedomi');
         $this->assertTrue(local_jedomi_get_sidebar_config()['documents_enabled']);
     }
 

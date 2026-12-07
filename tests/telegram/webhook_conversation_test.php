@@ -527,7 +527,10 @@ final class webhook_conversation_test extends \advanced_testcase {
      * the role.
      */
     public function test_offered_tools_are_really_available(): void {
-        set_config('files_enabled', 1, 'local_jedomi');
+        set_config('custom_vision_model', 'vision-model', 'local_jedomi');
+        set_config('custom_files_enabled', 1, 'local_jedomi');
+        set_config('custom_documents_enabled', 1, 'local_jedomi');
+        set_config('custom_docservice_url', 'https://docs.example.com', 'local_jedomi');
         $course = $this->getDataGenerator()->create_course();
         $student = $this->fresh_user();
         $this->getDataGenerator()->enrol_user($student->id, $course->id, 'student');

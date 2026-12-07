@@ -77,6 +77,22 @@ function local_jedomi_upgrade_ai_service(): void {
 }
 
 /**
+ * Leave every site on the custom AI service: the Datacurso service is retired, so a saved "datacurso", the retired
+ * "none", an unknown value or no choice at all becomes "custom".
+ *
+ * Only the ai_service setting is written, and only when it is not "custom" already: the rows of the retired provider
+ * and the other settings of the plugin are left untouched, and a second run changes nothing. A site that used the
+ * Datacurso service has no working AI until the custom service is set up in the AI service tab.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_force_custom_service(): void {
+    if (get_config('local_jedomi', 'ai_service') !== 'custom') {
+        set_config('ai_service', 'custom', 'local_jedomi');
+    }
+}
+
+/**
  * Copy the Enabled flag that the retired Datacurso AI provider kept for Jedomi to the local_jedomi/enabled setting.
  *
  * Only when local_jedomi/enabled is not set yet and the provider flag exists; an unset provider flag leaves the

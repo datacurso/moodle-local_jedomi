@@ -36,6 +36,7 @@ namespace local_jedomi;
  * @covers     ::local_jedomi_upgrade_reset_unlisted_model
  * @covers     ::local_jedomi_upgrade_media_defaults
  * @covers     ::local_jedomi_upgrade_voice_defaults
+ * @covers     ::local_jedomi_upgrade_force_custom_service
  */
 final class upgradelib_test extends \advanced_testcase {
     #[\Override]
@@ -892,5 +893,85 @@ final class upgradelib_test extends \advanced_testcase {
         ) {
             $this->assertStringContainsString('local_jedomi_upgrade_' . $helper . '();', $source, $helper);
         }
+    }
+
+    /**
+     * Saved choices of the AI service before the step and the one after it.
+     *
+     * @return array
+     */
+    public static function force_custom_provider(): array {
+        return [
+            'datacurso' => ['datacurso'],
+            'retired none' => ['none'],
+            'unknown value' => ['other'],
+            'unset' => [null],
+            'custom is kept' => ['custom'],
+        ];
+    }
+
+    /**
+     * M44-S8: the step leaves every site on the custom service, whatever it had saved.
+     *
+     * @dataProvider force_custom_provider
+     * @param string|null $saved Saved ai_service before the step (null = unset).
+     */
+    public function test_force_custom_service_always_ends_on_custom(?string $saved): void {
+        unset_config('ai_service', 'local_jedomi');
+        if ($saved !== null) {
+            set_config('ai_service', $saved, 'local_jedomi');
+        }
+
+        local_jedomi_upgrade_force_custom_service();
+
+        $this->assertSame('custom', get_config('local_jedomi', 'ai_service'));
+    }
+
+    /**
+     * M44-S8: a second run changes nothing and writes no extra config_log rows.
+     */
+    public function test_force_custom_service_is_idempotent(): void {
+        global $DB;
+        set_config('ai_service', 'datacurso', 'local_jedomi');
+
+        local_jedomi_upgrade_force_custom_service();
+        $rows = $DB->count_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'ai_service']);
+        local_jedomi_upgrade_force_custom_service();
+
+        $this->assertSame('custom', get_config('local_jedomi', 'ai_service'));
+        $this->assertSame($rows, $DB->count_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'ai_service']));
+    }
+
+    /**
+     * M44-S8: the rows of the retired provider and the other settings of the plugin are left untouched.
+     */
+    public function test_force_custom_service_leaves_other_settings_alone(): void {
+        set_config('ai_service', 'datacurso', 'local_jedomi');
+        set_config('licensekey', 'provider-key-left-alone', 'aiprovider_datacurso');
+        set_config('plugin_enabled_local_jedomi', '1', 'aiprovider_datacurso');
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('enabled', '0', 'local_jedomi');
+
+        local_jedomi_upgrade_force_custom_service();
+
+        $this->assertSame('provider-key-left-alone', get_config('aiprovider_datacurso', 'licensekey'));
+        $this->assertSame('1', get_config('aiprovider_datacurso', 'plugin_enabled_local_jedomi'));
+        $this->assertSame('https://api.example.com', get_config('local_jedomi', 'custom_gateway_url'));
+        $this->assertSame('0', get_config('local_jedomi', 'enabled'));
+    }
+
+    /**
+     * M44-S8: the upgrade step 2026120401 runs the helper, after the released steps.
+     */
+    public function test_upgrade_step_forces_the_custom_service(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/local/jedomi/db/upgrade.php');
+        set_config('version', 2026120400, 'local_jedomi');
+        set_config('ai_service', 'datacurso', 'local_jedomi');
+
+        $this->assertTrue(xmldb_local_jedomi_upgrade(2026120400));
+
+        $this->assertSame('custom', get_config('local_jedomi', 'ai_service'));
     }
 }

@@ -17,12 +17,10 @@
 namespace local_jedomi\ai;
 
 /**
- * AI service Jedomi uses (Datacurso or a custom OpenAI-compatible service) and the custom service settings.
+ * AI service Jedomi uses: a custom OpenAI-compatible service, and its settings (custom_*).
  *
- * The service is chosen with the "AI service" select of the Jedomi page in the Datacurso AI provider, and stored in
- * the single ai_service setting. A site that never chose, or any other saved value, uses the Datacurso service, as
- * before the setting existed. The custom service has its own settings (custom_*), so
- * switching services never overwrites the Datacurso ones. The custom API key is a secret: it is only read on the
+ * The custom service is the only one: the ai_service setting is kept only as the name written in the logs, and
+ * whatever it holds the service in use is the custom one. The custom API key is a secret: it is only read on the
  * server to call the service, and never sent back to a browser, written to a log or put in an event.
  *
  * @package    local_jedomi
@@ -30,13 +28,10 @@ namespace local_jedomi\ai;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class ai_service {
-    /** @var string Service: Datacurso, through the Datacurso AI provider. */
-    public const DATACURSO = 'datacurso';
-
     /** @var string Service: a custom OpenAI-compatible service. */
     public const CUSTOM = 'custom';
 
-    /** @var string Config name of the service in use. */
+    /** @var string Config name of the service choice, kept for the sites that saved it. */
     public const CONFIG = 'ai_service';
 
     /** @var array Config name of the custom model of each capability. */
@@ -53,19 +48,10 @@ class ai_service {
     /**
      * Service in use.
      *
-     * @return string CUSTOM or DATACURSO; DATACURSO when nothing (or any other value) is saved.
+     * @return string Always CUSTOM, the only service.
      */
     public static function get_active(): string {
-        return get_config(self::COMPONENT, self::CONFIG) === self::CUSTOM ? self::CUSTOM : self::DATACURSO;
-    }
-
-    /**
-     * Whether the custom service is in use.
-     *
-     * @return bool
-     */
-    public static function is_custom(): bool {
-        return self::get_active() === self::CUSTOM;
+        return self::CUSTOM;
     }
 
     /**

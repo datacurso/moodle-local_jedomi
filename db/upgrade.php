@@ -629,5 +629,12 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026120400, 'local', 'jedomi');
     }
 
+    if ($oldversion < 2026120401) {
+        // The Datacurso service is retired: every site is left on the custom AI service.
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_force_custom_service();
+        upgrade_plugin_savepoint(true, 2026120401, 'local', 'jedomi');
+    }
+
     return true;
 }

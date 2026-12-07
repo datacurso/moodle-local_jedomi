@@ -120,7 +120,7 @@ class context_window {
     }
 
     /**
-     * Fit the messages of a chat call in the context window of the custom service, when it is in use and known.
+     * Fit the messages of a chat call in the context window of the custom service, when it is known.
      *
      * The budget is the window minus the max tokens of the answer and minus the tool definitions. A trimming is written
      * to the technical log with counts only, never content.
@@ -130,9 +130,6 @@ class context_window {
      * @return array The messages to send.
      */
     public static function fit_for_custom_service(array $messages, array $tools): array {
-        if (!ai_service::is_custom()) {
-            return $messages;
-        }
         $window = ai_service::get_custom_context_window();
         if ($window <= 0) {
             return $messages;
@@ -166,7 +163,7 @@ class context_window {
      * the conversation without room.
      *
      * @param int $window Context window, in tokens.
-     * @param int|null $maxtokens Max tokens of the answer; null for those of the service in use.
+     * @param int|null $maxtokens Max tokens of the answer; null for those of the custom service.
      * @return int
      */
     public static function answer_reservation(int $window, ?int $maxtokens = null): int {
@@ -174,15 +171,15 @@ class context_window {
     }
 
     /**
-     * Max tokens sent with a chat request: with the custom service and a known context window, the answer reservation
+     * Max tokens sent with a chat request: with a known context window, the answer reservation
      * ({@see self::answer_reservation()}), so a saved max tokens larger than half the window is never sent; otherwise
-     * the max tokens of the service in use.
+     * the max tokens of the custom service.
      *
      * @return int
      */
     public static function answer_tokens(): int {
         $maxtokens = model_settings::get_max_tokens();
-        $window = ai_service::is_custom() ? ai_service::get_custom_context_window() : 0;
+        $window = ai_service::get_custom_context_window();
         return $window > 0 ? self::answer_reservation($window, $maxtokens) : $maxtokens;
     }
 
