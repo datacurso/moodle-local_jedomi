@@ -32,6 +32,10 @@ namespace local_jedomi;
  * @covers     ::local_jedomi_upgrade_agentwrites_email_default
  * @covers     ::local_jedomi_upgrade_encrypt_secrets
  * @covers     ::local_jedomi_upgrade_enabled_flag
+ * @covers     ::local_jedomi_upgrade_legacy_model_settings
+ * @covers     ::local_jedomi_upgrade_reset_unlisted_model
+ * @covers     ::local_jedomi_upgrade_media_defaults
+ * @covers     ::local_jedomi_upgrade_voice_defaults
  */
 final class upgradelib_test extends \advanced_testcase {
     #[\Override]
@@ -740,5 +744,153 @@ final class upgradelib_test extends \advanced_testcase {
 
         $this->assertSame('0', get_config('local_jedomi', 'enabled'));
         $this->assertSame($rows, $DB->count_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'enabled']));
+    }
+
+    /**
+     * M44-R6: the frozen helper of step 2026102700 removes the legacy gateway URL and key and resets an unlisted chat
+     * model, with literal values and no model catalogue.
+     */
+    public function test_frozen_legacy_model_settings_drop_the_gateway_and_reset_an_unlisted_model(): void {
+        set_config('gateway_url', 'https://old.example.com', 'local_jedomi');
+        set_config('api_key', 'old-key', 'local_jedomi');
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('model', 'jedomi/mistralai/Mistral-Small-3.2', 'local_jedomi');
+
+        local_jedomi_upgrade_legacy_model_settings();
+
+        $this->assertFalse(get_config('local_jedomi', 'gateway_url'));
+        $this->assertFalse(get_config('local_jedomi', 'api_key'));
+        $this->assertSame('https://api.example.com', get_config('local_jedomi', 'custom_gateway_url'));
+        $this->assertSame('jedomi/google/gemma-4-26B-A4B-it', get_config('local_jedomi', 'model'));
+    }
+
+    /**
+     * Chat models the legacy step kept, and others it replaced.
+     *
+     * @return array
+     */
+    public static function legacy_chat_model_provider(): array {
+        return [
+            'default' => ['jedomi/google/gemma-4-26B-A4B-it', 'jedomi/google/gemma-4-26B-A4B-it'],
+            'deepseek' => ['jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017', 'jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017'],
+            'glm' => ['jedomi/zai-org/GLM-5.3-Flash', 'jedomi/zai-org/GLM-5.3-Flash'],
+            'mimo' => ['jedomi/XiaomiMiMo/MiMo-V2.6-Flash', 'jedomi/XiaomiMiMo/MiMo-V2.6-Flash'],
+            'kimi' => ['jedomi/moonshotai/Kimi-K3.1-Pro', 'jedomi/moonshotai/Kimi-K3.1-Pro'],
+            'vision only model' => ['jedomi/Qwen/Qwen3-VL-30B-A3B-Instruct', 'jedomi/google/gemma-4-26B-A4B-it'],
+            'case differs' => ['jedomi/google/GEMMA-4-26B-A4B-it', 'jedomi/google/gemma-4-26B-A4B-it'],
+            'unknown' => ['gpt-4o', 'jedomi/google/gemma-4-26B-A4B-it'],
+            'empty' => ['', 'jedomi/google/gemma-4-26B-A4B-it'],
+        ];
+    }
+
+    /**
+     * M44-R6: the frozen helper of step 2026102801 keeps the five chat models and replaces any other value.
+     *
+     * @dataProvider legacy_chat_model_provider
+     * @param string $saved Saved model.
+     * @param string $expected Model after the step.
+     */
+    public function test_frozen_reset_unlisted_model(string $saved, string $expected): void {
+        set_config('model', $saved, 'local_jedomi');
+
+        local_jedomi_upgrade_reset_unlisted_model();
+
+        $this->assertSame($expected, get_config('local_jedomi', 'model'));
+    }
+
+    /**
+     * M44-R6: a missing model is also replaced, and running the helper again changes nothing.
+     */
+    public function test_frozen_reset_unlisted_model_sets_a_missing_model_once(): void {
+        unset_config('model', 'local_jedomi');
+
+        local_jedomi_upgrade_reset_unlisted_model();
+        local_jedomi_upgrade_reset_unlisted_model();
+
+        $this->assertSame('jedomi/google/gemma-4-26B-A4B-it', get_config('local_jedomi', 'model'));
+    }
+
+    /**
+     * M44-S9: the frozen helper of step 2026110301 saves the media defaults that are not set and removes the document
+     * service URL; saved values are kept.
+     */
+    public function test_frozen_media_defaults_fill_only_what_is_unset(): void {
+        foreach (['files_enabled', 'audio_enabled', 'vision_model', 'audio_model'] as $name) {
+            unset_config($name, 'local_jedomi');
+        }
+        set_config('audio_enabled', '1', 'local_jedomi');
+        set_config('docservice_url', 'https://docs.example.com', 'local_jedomi');
+
+        local_jedomi_upgrade_media_defaults();
+
+        $this->assertSame('1', get_config('local_jedomi', 'files_enabled'));
+        $this->assertSame('1', get_config('local_jedomi', 'audio_enabled'), 'A saved value is kept');
+        $this->assertSame('jedomi/Qwen/Qwen3-VL-30B-A3B-Instruct', get_config('local_jedomi', 'vision_model'));
+        $this->assertSame('jedomi/openai/whisper-large-v3-turbo', get_config('local_jedomi', 'audio_model'));
+        $this->assertFalse(get_config('local_jedomi', 'docservice_url'));
+    }
+
+    /**
+     * M44-S9: audio stays off until it is saved, and a second run changes nothing.
+     */
+    public function test_frozen_media_defaults_leave_audio_off_and_are_idempotent(): void {
+        foreach (['files_enabled', 'audio_enabled', 'vision_model', 'audio_model'] as $name) {
+            unset_config($name, 'local_jedomi');
+        }
+
+        local_jedomi_upgrade_media_defaults();
+        set_config('vision_model', 'custom-choice', 'local_jedomi');
+        local_jedomi_upgrade_media_defaults();
+
+        $this->assertSame('0', get_config('local_jedomi', 'audio_enabled'));
+        $this->assertSame('custom-choice', get_config('local_jedomi', 'vision_model'));
+    }
+
+    /**
+     * M44-S9: the frozen helper of step 2026111100 saves the voice defaults that are not set (off, the default speech
+     * model and its first voice, Rafael) and keeps what is saved.
+     */
+    public function test_frozen_voice_defaults_fill_only_what_is_unset(): void {
+        foreach (['voice_enabled', 'speech_model', 'speech_voice'] as $name) {
+            unset_config($name, 'local_jedomi');
+        }
+        set_config('speech_voice', 'Diego', 'local_jedomi');
+
+        local_jedomi_upgrade_voice_defaults();
+
+        $this->assertSame('0', get_config('local_jedomi', 'voice_enabled'));
+        $this->assertSame('jedomi/inworld-ai/inworld-tts-1.5-mini', get_config('local_jedomi', 'speech_model'));
+        $this->assertSame('Diego', get_config('local_jedomi', 'speech_voice'), 'A saved voice is kept');
+    }
+
+    /**
+     * M44-S9: an empty site gets the default speech model with the voice Rafael.
+     */
+    public function test_frozen_voice_defaults_use_rafael_on_an_empty_site(): void {
+        foreach (['voice_enabled', 'speech_model', 'speech_voice'] as $name) {
+            unset_config($name, 'local_jedomi');
+        }
+
+        local_jedomi_upgrade_voice_defaults();
+
+        $this->assertSame('Rafael', get_config('local_jedomi', 'speech_voice'));
+    }
+
+    /**
+     * M44-R6: the old steps call the frozen helpers of upgradelib, not the model settings class, so pruning it cannot
+     * change what they do.
+     */
+    public function test_old_upgrade_steps_call_the_frozen_helpers(): void {
+        global $CFG;
+        $source = file_get_contents($CFG->dirroot . '/local/jedomi/db/upgrade.php');
+
+        foreach (['migrate_legacy_settings', 'reset_unlisted_model', 'apply_media_defaults', 'apply_voice_defaults'] as $method) {
+            $this->assertStringNotContainsString('model_settings::' . $method, $source, $method);
+        }
+        foreach (
+            ['legacy_model_settings', 'reset_unlisted_model', 'media_defaults', 'voice_defaults'] as $helper
+        ) {
+            $this->assertStringContainsString('local_jedomi_upgrade_' . $helper . '();', $source, $helper);
+        }
     }
 }

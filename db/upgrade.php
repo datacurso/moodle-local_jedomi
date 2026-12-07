@@ -299,7 +299,8 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
     if ($oldversion < 2026102700) {
         // AI calls now go through the Datacurso AI provider: drop the legacy gateway URL and key,
         // and replace a model that the provider route cannot use with the default one.
-        \local_jedomi\ai\model_settings::migrate_legacy_settings();
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_legacy_model_settings();
 
         // Answer ratings, previously sent to the legacy gateway, are now stored in Moodle.
         $table = new xmldb_table('local_jedomi_feedback');
@@ -321,7 +322,8 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
     if ($oldversion < 2026102801) {
         // The model list changed after the model evaluation: a saved model that is no longer
         // listed (for example Mistral Small 3.2) is replaced with the default one.
-        \local_jedomi\ai\model_settings::reset_unlisted_model();
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_reset_unlisted_model();
         upgrade_plugin_savepoint(true, 2026102801, 'local', 'jedomi');
     }
 
@@ -379,7 +381,8 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
     if ($oldversion < 2026110301) {
         // Files and images keep working (now through the vision model), audio stays off until an
         // administrator turns it on, and the vision model replaces the document-to-image service.
-        \local_jedomi\ai\model_settings::apply_media_defaults();
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_media_defaults();
         upgrade_plugin_savepoint(true, 2026110301, 'local', 'jedomi');
     }
 
@@ -403,7 +406,8 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
     if ($oldversion < 2026111100) {
         // The voice conversation is new and has its own cost: it stays off until an administrator turns it on,
         // with the default speech model and voice already chosen.
-        \local_jedomi\ai\model_settings::apply_voice_defaults();
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_voice_defaults();
         upgrade_plugin_savepoint(true, 2026111100, 'local', 'jedomi');
     }
 

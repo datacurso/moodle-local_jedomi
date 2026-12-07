@@ -96,6 +96,82 @@ function local_jedomi_upgrade_enabled_flag(): void {
 }
 
 /**
+ * Frozen helper of the step 2026102700: remove the legacy gateway URL and key, and replace a chat model that is not
+ * one of the five listed then with the default one.
+ *
+ * Frozen with literal values: the model catalogue it used no longer exists, and an old step must not change when the
+ * live settings class does. Every other setting is left untouched. Safe to run more than once.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_legacy_model_settings(): void {
+    foreach (['gateway_url', 'api_key'] as $name) {
+        unset_config($name, 'local_jedomi');
+    }
+    local_jedomi_upgrade_reset_unlisted_model();
+}
+
+/**
+ * Frozen helper of the step 2026102801: replace a saved chat model that is missing or not one of the five listed then
+ * with the default one (case-sensitive match). Safe to run more than once.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_reset_unlisted_model(): void {
+    $listed = [
+        'jedomi/google/gemma-4-26B-A4B-it',
+        'jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017',
+        'jedomi/zai-org/GLM-5.3-Flash',
+        'jedomi/XiaomiMiMo/MiMo-V2.6-Flash',
+        'jedomi/moonshotai/Kimi-K3.1-Pro',
+    ];
+    $model = trim((string) get_config('local_jedomi', 'model'));
+    if (!in_array($model, $listed, true)) {
+        set_config('model', 'jedomi/google/gemma-4-26B-A4B-it', 'local_jedomi');
+    }
+}
+
+/**
+ * Frozen helper of the step 2026110301: save the file and audio defaults that are not set yet and remove the address of
+ * the document-to-image service. Saved values are kept. Safe to run more than once.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_media_defaults(): void {
+    $defaults = [
+        'files_enabled' => '1',
+        'audio_enabled' => '0',
+        'vision_model' => 'jedomi/Qwen/Qwen3-VL-30B-A3B-Instruct',
+        'audio_model' => 'jedomi/openai/whisper-large-v3-turbo',
+    ];
+    foreach ($defaults as $name => $value) {
+        if (get_config('local_jedomi', $name) === false) {
+            set_config($name, $value, 'local_jedomi');
+        }
+    }
+    unset_config('docservice_url', 'local_jedomi');
+}
+
+/**
+ * Frozen helper of the step 2026111100: save the voice conversation defaults that are not set yet (off, the default
+ * speech model and its first voice). Saved values are kept. Safe to run more than once.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_voice_defaults(): void {
+    $defaults = [
+        'voice_enabled' => '0',
+        'speech_model' => 'jedomi/inworld-ai/inworld-tts-1.5-mini',
+        'speech_voice' => 'Rafael',
+    ];
+    foreach ($defaults as $name => $value) {
+        if (get_config('local_jedomi', $name) === false) {
+            set_config($name, $value, 'local_jedomi');
+        }
+    }
+}
+
+/**
  * Keep one rating for repeated clicks on the same answer, from before ratings had a message id.
  *
  * Ratings of the same user, chat session and answer excerpt are the same answer rated several times: only the newest
