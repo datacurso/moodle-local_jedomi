@@ -34,8 +34,8 @@ final class safe_error_test extends \advanced_testcase {
 
         $context = safe_error::log_context($e);
 
-        // Moodle 4.5 aliases \moodle_exception to its namespaced class, which get_class() reports.
-        $class = \core\exception\moodle_exception::class;
+        // Moodle 4.4 reports the global class name; 4.5 aliases it to a namespaced class.
+        $class = \moodle_exception::class;
         $this->assertSame(['class' => $class, 'errorcode' => 'generalexceptionmessage'], $context);
         $this->assertSame($class . ' errorcode=generalexceptionmessage', safe_error::describe($e));
         $this->assertSame('RuntimeException', safe_error::describe(new \RuntimeException('Raw marker')));

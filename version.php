@@ -25,11 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_jedomi';
-$plugin->version   = 2026120300;
-$plugin->requires = 2024100700; // Moodle 4.5.
-$plugin->supported = [405, 405];
+$plugin->version   = 2026120301;
+$plugin->requires = 2024042200; // Moodle 4.4.
+$plugin->supported = [404, 404];
 $plugin->maturity  = MATURITY_STABLE;
 $plugin->release   = '1.0.1';
-$plugin->dependencies = [
-    'aiprovider_datacurso' => 2026111900,
-];
