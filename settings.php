@@ -32,9 +32,10 @@ if ($hassiteconfig) {
         'moodle/site:config'
     ));
 } else {
-    // Managers who cannot configure the site but can manage agents reach the Agents tab from the AI category.
+    // Managers who cannot configure the site but can manage agents reach the Agents tab from the plugins category
+    // (Moodle 4.4 has no AI category).
     // Site administrators already get the full settings page above, so the link is not duplicated for them.
-    $ADMIN->add('ai', new admin_externalpage(
+    $ADMIN->add('modules', new admin_externalpage(
         'local_jedomi_agents',
         new lang_string('agents_menu_link', 'local_jedomi'),
         new moodle_url('/local/jedomi/admin_settings.php', ['tab' => 'agents']),

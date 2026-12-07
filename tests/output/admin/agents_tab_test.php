@@ -291,7 +291,11 @@ final class agents_tab_test extends \advanced_testcase {
         $this->assertInstanceOf(\admin_externalpage::class, $page, 'Managers get a link to the Agents tab');
         $this->assertTrue($page->check_access(), 'The link is shown to managers who manage agents');
         $this->assertStringContainsString('/local/jedomi/admin_settings.php?tab=agents', (string) $page->url);
-        $this->assertSame('ai', $page->path[1] ?? '', 'The link is in the AI category of the administration menu');
+        $this->assertSame(
+            'modules',
+            $page->path[1] ?? '',
+            'The link is in the plugins category of the administration menu (Moodle 4.4 has no AI category)'
+        );
 
         $this->setUser($student);
         $page = admin_get_root(true, false)->locate('local_jedomi_agents');
