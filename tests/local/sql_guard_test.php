@@ -294,20 +294,163 @@ final class sql_guard_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-UNIT-108: administrators and managers keep reading every non sensitive table.
-     * MDL-INT-042: administrators and managers keep reading every course without filters.
+     * MDL-UNIT-108: site administrators keep reading every non sensitive table.
+     * MDL-INT-042: site administrators keep reading every course without filters.
      */
-    public function test_administrator_and_manager_are_not_limited(): void {
+    public function test_administrator_is_not_limited(): void {
         $this->resetAfterTest();
-        $manager = $this->getDataGenerator()->create_user();
-        $this->getDataGenerator()->role_assign('manager', $manager->id);
+        $admin = (int) get_admin()->id;
 
-        foreach ([(int) get_admin()->id, (int) $manager->id] as $userid) {
-            $this->assertNull(sql_guard::rejection_reason('SELECT fullname FROM {course}', $userid));
-            $this->assertNull(sql_guard::rejection_reason('SELECT * FROM {enrol} WHERE courseid = 1 OR 1 = 1', $userid));
-            $this->assertNull(sql_guard::rejection_reason('SELECT id, email FROM {user}', $userid));
-            $this->assertNull(sql_guard::rejection_reason('SELECT id, useridfrom FROM {messages}', $userid));
+        $this->assertNull(sql_guard::rejection_reason('SELECT fullname FROM {course}', $admin));
+        $this->assertNull(sql_guard::rejection_reason('SELECT * FROM {enrol} WHERE courseid = 1 OR 1 = 1', $admin));
+        $this->assertNull(sql_guard::rejection_reason('SELECT id, email FROM {user}', $admin));
+        $this->assertNull(sql_guard::rejection_reason('SELECT id, useridfrom FROM {messages}', $admin));
+        $this->assertNull(sql_guard::rejection_reason('SELECT * FROM {user}', $admin));
+        $this->assertNull(sql_guard::rejection_reason('SELECT * FROM {message}', $admin));
+        $this->assertNull(sql_guard::rejection_reason('SELECT * FROM {user_preferences}', $admin));
+        $this->assertSame('sql_sensitive_rejected', sql_guard::rejection_reason('SELECT * FROM {config}', $admin));
+    }
+
+    /**
+     * Users who are not site administrators but hold course or site management permissions at the site level: a role
+     * that only adds moodle/course:update in the system context, and the manager role.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function site_level_non_admin_provider(): array {
+        return [
+            'site-level course editor' => ['courseeditor'],
+            'manager' => ['manager'],
+        ];
+    }
+
+    /**
+     * Create a user who is not a site administrator with a site-level role.
+     *
+     * @param string $kind courseeditor (a role that only adds moodle/course:update in the system context) or manager.
+     * @return int User id.
+     */
+    private function site_level_user(string $kind): int {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $system = \context_system::instance();
+        if ($kind === 'manager') {
+            $this->getDataGenerator()->role_assign('manager', $user->id);
+        } else {
+            $roleid = create_role('Site course editor', 'sitecourseeditor', '');
+            assign_capability('moodle/course:update', CAP_ALLOW, $roleid, $system->id, true);
+            role_assign($roleid, $user->id, $system->id);
         }
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertFalse(is_siteadmin($user->id));
+        $this->assertTrue(has_capability('moodle/course:update', $system, $user->id));
+        return (int) $user->id;
+    }
+
+    /**
+     * SEC-JD-REVIEW (plugins directory): a user who is not a site administrator never runs unrestricted SQL, also with
+     * moodle/course:update at the site level: every column of the user, message and user_preferences tables and
+     * unfiltered course data are rejected by the table allowlist, the column limits and the course check.
+     *
+     * @dataProvider site_level_non_admin_provider
+     * @param string $kind Kind of site-level user.
+     */
+    public function test_site_level_non_admin_cannot_read_private_tables(string $kind): void {
+        $userid = $this->site_level_user($kind);
+
+        foreach (
+            ['SELECT * FROM {user}', 'SELECT id, email FROM {user}', 'SELECT * FROM {message}', 'SELECT * FROM {messages}',
+                'SELECT * FROM {user_preferences}', 'SELECT id, useridfrom FROM {messages}',
+                'SELECT * FROM {enrol} WHERE courseid = 1 OR 1 = 1', 'SELECT fullname FROM {course}'] as $sql
+        ) {
+            $this->assertNotNull(sql_guard::rejection_reason($sql, $userid), $sql);
+        }
+        $this->assertSame('sql_table_not_allowed', sql_guard::rejection_reason('SELECT * FROM {message}', $userid));
+        $this->assertSame('sql_table_not_allowed', sql_guard::rejection_reason('SELECT * FROM {user_preferences}', $userid));
+        $this->assertSame('sql_sensitive_rejected', sql_guard::rejection_reason('SELECT * FROM {config}', $userid));
+    }
+
+    /**
+     * SEC-JD-REVIEW (plugins directory): a site-level course editor or manager still runs the allowlisted queries limited
+     * to a course, as a teacher of that course does.
+     *
+     * @dataProvider site_level_non_admin_provider
+     * @param string $kind Kind of site-level user.
+     */
+    public function test_site_level_non_admin_runs_course_limited_queries(string $kind): void {
+        $userid = $this->site_level_user($kind);
+        $course = (int) $this->getDataGenerator()->create_course()->id;
+
+        foreach (self::filtered_query_provider() as $name => [$sql, $params]) {
+            $params = array_map(static fn($param) => self::with_ids($param, $course, $course), $params);
+            // The course editor role holds no grade book capability, so the grades are refused as to a teacher without it.
+            $expected = $kind === 'courseeditor' && $name === 'grades of the own course' ? 'sql_activity_rejected' : null;
+            $this->assertSame(
+                $expected,
+                sql_guard::rejection_reason(self::with_ids($sql, $course, $course), $userid, $params),
+                $name
+            );
+        }
+        $this->assertSame(
+            'sql_user_column_rejected',
+            sql_guard::rejection_reason("SELECT u.email FROM {user_enrolments} ue JOIN {enrol} e ON e.id = ue.enrolid "
+                . "JOIN {user} u ON u.id = ue.userid WHERE e.courseid = {$course}", $userid),
+            'The column limits of the user table apply'
+        );
+    }
+
+    /**
+     * Representative queries for the manager quick actions of the panel (qa_manager_inactive_users,
+     * qa_manager_no_teacher, qa_manager_global_risk), with the reason the guard gives a manager who is not a site
+     * administrator (null when the query runs). C1 and C2 stand for two courses of the site.
+     *
+     * @return array<string, array{0: string, 1: string|null}>
+     */
+    public static function manager_quick_action_query_provider(): array {
+        return [
+            'inactive users: site-wide list' => ['SELECT id, firstname, lastname, lastaccess FROM {user} '
+                . 'WHERE deleted = 0 AND lastaccess < 1700000000', 'sql_user_column_rejected'],
+            'inactive users: site-wide list without lastaccess' => ['SELECT id, firstname, lastname FROM {user} '
+                . 'WHERE deleted = 0 AND lastaccess < 1700000000', 'sql_user_column_rejected'],
+            'inactive users: per-course last access table' => ['SELECT ula.userid, ula.timeaccess FROM {user_lastaccess} ula '
+                . 'WHERE ula.courseid IN (C1, C2) AND ula.timeaccess < 1700000000', 'sql_table_not_allowed'],
+            'inactive users: enrolled users of listed courses by last access' => ['SELECT u.id, u.firstname, u.lastname '
+                . 'FROM {user_enrolments} ue JOIN {enrol} e ON e.id = ue.enrolid JOIN {user} u ON u.id = ue.userid '
+                . 'WHERE e.courseid IN (C1, C2) AND u.lastaccess < 1700000000', 'sql_user_column_rejected'],
+            'no teacher: every course' => ['SELECT c.id, c.fullname FROM {course} c JOIN {context} ctx '
+                . 'ON ctx.instanceid = c.id AND ctx.contextlevel = 50 LEFT JOIN {role_assignments} ra '
+                . 'ON ra.contextid = ctx.id AND ra.roleid = 3 WHERE ra.id IS NULL', 'sql_course_unfiltered_rejected'],
+            'no teacher: listed courses' => ['SELECT c.id, c.fullname FROM {course} c JOIN {context} ctx '
+                . 'ON ctx.instanceid = c.id AND ctx.contextlevel = 50 LEFT JOIN {role_assignments} ra '
+                . 'ON ra.contextid = ctx.id AND ra.roleid = 3 WHERE c.id IN (C1, C2) AND ra.id IS NULL', null],
+            'global risk: every course' => ['SELECT gi.courseid, gg.userid, gg.finalgrade FROM {grade_grades} gg '
+                . 'JOIN {grade_items} gi ON gi.id = gg.itemid WHERE gi.itemtype = \'course\' AND gg.finalgrade < 60',
+                'sql_course_unfiltered_rejected'],
+            'global risk: listed courses' => ['SELECT gi.courseid, u.firstname, u.lastname, gg.finalgrade '
+                . 'FROM {grade_grades} gg JOIN {grade_items} gi ON gi.id = gg.itemid JOIN {user} u ON u.id = gg.userid '
+                . 'WHERE gi.courseid IN (C1, C2) AND gi.itemtype = \'course\' AND gg.finalgrade < 60', null],
+            'course ids to list: every course' => ['SELECT id, fullname FROM {course}', 'sql_course_unfiltered_rejected'],
+        ];
+    }
+
+    /**
+     * REL-003: a manager who is not a site administrator goes through the table allowlist and the column limits. The
+     * quick actions that ask about the whole site are refused as site-wide queries; only queries that list the courses
+     * by id run. This records the current outcome; it does not widen the allowlist.
+     *
+     * @dataProvider manager_quick_action_query_provider
+     * @param string $sql Query, with C1 and C2 for two courses.
+     * @param string|null $reason Expected rejection reason, or null when the query runs.
+     */
+    public function test_manager_quick_action_queries(string $sql, ?string $reason): void {
+        $userid = $this->site_level_user('manager');
+        $first = (int) $this->getDataGenerator()->create_course()->id;
+        $second = (int) $this->getDataGenerator()->create_course()->id;
+
+        $this->assertSame($reason, sql_guard::rejection_reason(
+            str_replace(['C1', 'C2'], [(string) $first, (string) $second], $sql),
+            $userid
+        ));
     }
 
     /**

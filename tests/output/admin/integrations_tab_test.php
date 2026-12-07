@@ -191,30 +191,143 @@ final class integrations_tab_test extends \advanced_testcase {
     }
 
     /**
-     * The Telegram card is the shared card of the settings: icon, title, badge and subtitle, with the switch on the
-     * right of the header and no collapse arrow; the switch alone shows or hides the body.
+     * The Telegram card is a collapsible accordion card: a heading with a button that shows the icon, the name, the
+     * badge, the subtitle and the on/off state, wired to the body with the Bootstrap collapse attributes; the switch is
+     * on the right of the header, outside the button, and the switch alone shows or hides the body.
      *
      * @return void
      */
-    public function test_telegram_card_uses_the_shared_card_with_the_switch_in_its_header(): void {
+    public function test_telegram_card_is_collapsible_with_the_switch_in_its_header(): void {
         $this->resetAfterTest();
 
         $html = $this->render_with([]);
 
+        $id = 'local_jedomi-integrations-telegram';
         $this->assertMatchesRegularExpression(
-            '~<div class="card local_jedomi-admin-card mb-4"\s+data-region="local_jedomi/admin/integrations/telegram">\s*'
+            '~<div class="card local_jedomi-admin-card local_jedomi-admin-accordion mb-4"\s+'
+                . 'data-region="local_jedomi/admin/integrations/telegram">\s*'
                 . '<div class="card-header local_jedomi-admin-card-header">\s*'
+                . '<h5 class="local_jedomi-admin-accordion-heading mb-0">\s*'
+                . '<button type="button" id="' . $id . '-toggler" '
+                . 'class="btn btn-link local_jedomi-admin-accordion-toggler collapsed"\s+'
+                . 'data-toggle="collapse" data-target="#' . $id . '" aria-expanded="false" aria-controls="' . $id . '">\s*'
                 . '<span class="local_jedomi-admin-card-icon local_jedomi-admin-card-icon-sky">.*?</span>\s*'
-                . '<div>\s*<h5 class="mb-0">' . get_string('telegram_heading', 'local_jedomi')
-                . '\s*<span class="local_jedomi-admin-int-badge ml-2">@jedomibot</span></h5>\s*'
+                . '<span class="local_jedomi-admin-accordion-title">\s*<span class="d-block">'
+                . get_string('telegram_heading', 'local_jedomi')
+                . '\s*<span class="local_jedomi-admin-int-badge ml-2">@jedomibot</span></span>\s*'
                 . '<small class="text-muted d-block">' . preg_quote(get_string('telegram_heading_help', 'local_jedomi'), '~')
-                . '</small>\s*</div>\s*<div class="local_jedomi-admin-card-actions">.*?'
-                . 'data-action="local_jedomi/admin/integrations/toggle-telegram".*?</div>\s*</div>~s',
+                . '</small>\s*</span>\s*'
+                . '<span class="badge badge-success local_jedomi-admin-accordion-status" '
+                . 'data-region="local_jedomi/admin/integrations/status">' . get_string('integration_status_on', 'local_jedomi')
+                . '</span>.*?</button>\s*</h5>\s*<div class="local_jedomi-admin-card-actions">.*?'
+                . 'data-action="local_jedomi/admin/integrations/toggle-telegram".*?</div>\s*</div>\s*'
+                . '<div id="' . $id . '" class="collapse" role="region" aria-labelledby="' . $id . '-toggler"\s+'
+                . 'data-region="local_jedomi/admin/integrations/collapse">\s*<div class="card-body~s',
             $html
         );
         $this->assertStringNotContainsString('local_jedomi/admin/integrations/expand', $html);
         $this->assertStringNotContainsString('local_jedomi-admin-int-arrow', $html);
         $this->assertStringNotContainsString('local_jedomi-admin-int-item', $html);
+
+        $off = $this->render_with(['enabled' => 0]);
+        $this->assertStringContainsString('<span class="badge badge-secondary local_jedomi-admin-accordion-status" '
+            . 'data-region="local_jedomi/admin/integrations/status">' . get_string('integration_status_off', 'local_jedomi'), $off);
+    }
+
+    /**
+     * Both sections are collapsed by default; the one just saved, or whose form has errors, is shown expanded so the
+     * administrator sees the result.
+     *
+     * @return void
+     */
+    public function test_sections_are_expanded_only_after_saving_or_with_errors(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
+        $whatsapp = admin_settings_service::get_whatsapp_settings();
+        $renderer = $PAGE->get_renderer('local_jedomi');
+        $expanded = static fn(string $html, string $name): bool => (bool) preg_match(
+            '~aria-expanded="true" aria-controls="local_jedomi-integrations-' . $name . '">.*?'
+                . '<div id="local_jedomi-integrations-' . $name . '" class="collapse show"~s',
+            $html
+        );
+        $collapsed = static fn(string $html, string $name): bool => (bool) preg_match(
+            '~class="btn btn-link local_jedomi-admin-accordion-toggler collapsed"\s+data-toggle="collapse" '
+                . 'data-target="#local_jedomi-integrations-' . $name . '" aria-expanded="false".*?'
+                . '<div id="local_jedomi-integrations-' . $name . '" class="collapse" ~s',
+            $html
+        );
+
+        $html = $renderer->render(new integrations_tab($this->telegram_settings(), '', $whatsapp, ''));
+        $this->assertTrue($collapsed($html, 'telegram'));
+        $this->assertTrue($collapsed($html, 'whatsapp'));
+
+        $html = $renderer->render(new integrations_tab($this->telegram_settings(), '', $whatsapp, '', ['whatsapp']));
+        $this->assertTrue($collapsed($html, 'telegram'));
+        $this->assertTrue($expanded($html, 'whatsapp'));
+
+        $html = $renderer->render(new integrations_tab($this->telegram_settings(), '', $whatsapp, '', ['telegram']));
+        $this->assertTrue($expanded($html, 'telegram'));
+        $this->assertTrue($collapsed($html, 'whatsapp'));
+    }
+
+    /**
+     * The expanded sections follow the page: the section named in the "open" parameter after a save, and a section whose
+     * form was sent with errors.
+     *
+     * @return void
+     */
+    public function test_expanded_sections_follow_the_saved_section_and_the_errors(): void {
+        $this->assertSame([], integrations_tab::expanded_sections('', false, false));
+        $this->assertSame(['telegram'], integrations_tab::expanded_sections('telegram', false, false));
+        $this->assertSame(['whatsapp'], integrations_tab::expanded_sections('whatsapp', false, false));
+        $this->assertSame([], integrations_tab::expanded_sections('other', false, false));
+        $this->assertSame(['telegram'], integrations_tab::expanded_sections('', true, false));
+        $this->assertSame(['telegram', 'whatsapp'], integrations_tab::expanded_sections('whatsapp', true, false));
+        $this->assertSame(['whatsapp'], integrations_tab::expanded_sections('', false, true));
+    }
+
+    /**
+     * WhatsApp is turned on and off with the same switch as Telegram, in the header of its card, outside the collapse
+     * button; the header shows the on/off state and the body keeps both status lines for the switch to show.
+     *
+     * @return void
+     */
+    public function test_whatsapp_has_the_telegram_switch_in_its_header(): void {
+        $this->resetAfterTest();
+
+        $on = $this->render_whatsapp(['is_configured' => true, 'enabled' => true]);
+        $off = $this->render_whatsapp(['is_configured' => true, 'enabled' => false]);
+        $notconfigured = $this->render_whatsapp(['is_configured' => false, 'enabled' => false]);
+
+        $switch = '~<div class="local_jedomi-admin-card-actions">\s*<div class="custom-control custom-switch[^"]*">\s*'
+            . '<input type="checkbox" class="custom-control-input" id="[^"]*-whatsapp-enabled"\s+'
+            . 'data-action="local_jedomi/admin/integrations/toggle-whatsapp"(?<checked> checked)?\s*>\s*'
+            . '<label class="custom-control-label" for="[^"]*-whatsapp-enabled"\s*>\s*<span class="sr-only visually-hidden">'
+            . preg_quote(get_string('whatsapp_enabled', 'local_jedomi'), '~') . '~';
+        $this->assertSame(1, preg_match($switch, $on, $match));
+        $this->assertSame(' checked', $match['checked'] ?? '');
+        $this->assertSame(1, preg_match($switch, $off, $match));
+        $this->assertSame('', $match['checked'] ?? '');
+        $this->assertSame(1, preg_match($switch, $notconfigured, $match));
+        $this->assertSame('', $match['checked'] ?? '');
+
+        $status = '~data-target="#local_jedomi-integrations-whatsapp".*?<span class="badge badge-(?<class>\w+) '
+            . 'local_jedomi-admin-accordion-status" data-region="local_jedomi/admin/integrations/status">(?<text>[^<]+)<~s';
+        preg_match($status, $on, $match);
+        $this->assertSame(['success', get_string('integration_status_on', 'local_jedomi')], [$match['class'], $match['text']]);
+        preg_match($status, $off, $match);
+        $this->assertSame(['secondary', get_string('integration_status_off', 'local_jedomi')], [$match['class'], $match['text']]);
+
+        // Configured: both lines are rendered and the switch shows the one of its state.
+        $line = static fn(string $state, bool $hidden): string => '~<div class="local_jedomi-admin-status '
+            . ($hidden ? '[^"]* d-none' : '(?![^"]*d-none)[^"]*') . '" data-region="local_jedomi/admin/integrations/whatsapp-'
+            . $state . '">~';
+        $this->assertMatchesRegularExpression($line('enabled', false), $on);
+        $this->assertMatchesRegularExpression($line('disabled', true), $on);
+        $this->assertMatchesRegularExpression($line('enabled', true), $off);
+        $this->assertMatchesRegularExpression($line('disabled', false), $off);
+        $this->assertStringNotContainsString('data-region="local_jedomi/admin/integrations/whatsapp-enabled"', $notconfigured);
     }
 
     /**
@@ -296,7 +409,7 @@ final class integrations_tab_test extends \advanced_testcase {
             $this->assertStringContainsString(get_string($heading, 'local_jedomi'), $html);
             $this->assertStringContainsString('Telegram', $strings->get_string($heading, 'local_jedomi', null, 'en'));
         }
-        $this->assertStringNotContainsString(get_string('security_heading', 'local_jedomi'), $html);
+        $this->assertStringNotContainsString('spt_secret', $html);
         $this->assertNotSame(
             $strings->get_string('telegram_cooldown', 'local_jedomi', null, 'en'),
             $strings->get_string('telegram_gateway_timeout', 'local_jedomi', null, 'en')
@@ -453,5 +566,135 @@ final class integrations_tab_test extends \advanced_testcase {
         $this->assertStringContainsString($warning, $this->render_with(['bot_token_unreadable' => true]));
         $this->assertStringNotContainsString($warning, $this->render_with(['bot_token_unreadable' => false]));
         $this->assertStringNotContainsString($warning, $this->render_with([]));
+    }
+
+    /**
+     * Render the tab with the WhatsApp card of the saved settings, overridden by the given values.
+     *
+     * @param array $overrides WhatsApp settings to override.
+     * @return string
+     */
+    private function render_whatsapp(array $overrides = []): string {
+        global $PAGE;
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
+        $whatsapp = $overrides + admin_settings_service::get_whatsapp_settings();
+        $tab = new integrations_tab($this->telegram_settings(), '', $whatsapp, '<form data-test="wa"></form>');
+        return $PAGE->get_renderer('local_jedomi')->render($tab);
+    }
+
+    /**
+     * The WhatsApp card shows its form, the read-only webhook URL to copy into Meta and the verify token instructions.
+     *
+     * @return void
+     */
+    public function test_whatsapp_card_shows_the_webhook_url_and_the_form(): void {
+        global $CFG;
+        $this->resetAfterTest();
+
+        $html = $this->render_whatsapp();
+
+        $this->assertStringContainsString('data-region="local_jedomi/admin/integrations/whatsapp"', $html);
+        $this->assertStringContainsString('data-test="wa"', $html);
+        $this->assertMatchesRegularExpression(
+            '~<input[^>]*readonly[^>]*value="' . preg_quote($CFG->wwwroot . '/local/jedomi/whatsapp_webhook.php', '~') . '"~',
+            $html
+        );
+        $this->assertStringContainsString(get_string('whatsapp_webhook_url_help', 'local_jedomi'), $html);
+        $this->assertStringContainsString(get_string('whatsapp_setup_guide', 'local_jedomi'), $html);
+        foreach (range(1, 9) as $step) {
+            $this->assertStringContainsString(get_string('whatsapp_step' . $step . '_title', 'local_jedomi'), $html);
+        }
+    }
+
+    /**
+     * The WhatsApp guide, as the Telegram one, has the administrator steps and, after them, the steps each student
+     * follows once: open the profile section, accept the consent to get the code, send JEDOMI and the code, chat with
+     * the commands and unlink.
+     *
+     * @return void
+     */
+    public function test_whatsapp_guide_has_admin_and_user_steps(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
+        $tab = new integrations_tab(
+            $this->telegram_settings(),
+            '',
+            admin_settings_service::get_whatsapp_settings(),
+            '<form data-test="wa"></form>'
+        );
+
+        $data = $tab->export_for_template($PAGE->get_renderer('local_jedomi'))['whatsapp'];
+        $full = $this->render_whatsapp();
+        $html = substr($full, (int) strpos($full, 'data-region="local_jedomi/admin/integrations/whatsapp"'));
+
+        $this->assertArrayNotHasKey('steps', $data);
+        $this->assertCount(9, $data['adminsteps']);
+        $this->assertCount(5, $data['usersteps']);
+        $this->assertSame(['U1', 'U2', 'U3', 'U4', 'U5'], array_column($data['usersteps'], 'number'));
+        $this->assertStringContainsString(get_string('whatsapp_link_title', 'local_jedomi'), $data['usersteps'][0]['desc']);
+        $this->assertStringContainsString('JEDOMI', $data['usersteps'][2]['desc']);
+        $this->assertStringContainsString(get_string('whatsapp_step_admin_title', 'local_jedomi'), $html);
+        $this->assertStringContainsString(get_string('whatsapp_step_user_title', 'local_jedomi'), $html);
+        $this->assertSame(5, substr_count($html, 'local_jedomi-admin-step-number-user'));
+        foreach (range(1, 5) as $step) {
+            $this->assertStringContainsString(get_string('whatsapp_stepU' . $step . '_title', 'local_jedomi'), $html);
+        }
+    }
+
+    /**
+     * The status of the WhatsApp card follows the settings: not configured, configured but off, or on.
+     *
+     * @return void
+     */
+    public function test_whatsapp_status_follows_the_settings(): void {
+        $this->resetAfterTest();
+
+        $this->assertStringContainsString(
+            get_string('whatsapp_status_not_configured', 'local_jedomi'),
+            $this->render_whatsapp(['is_configured' => false, 'enabled' => false])
+        );
+        $this->assertStringContainsString(
+            get_string('whatsapp_status_disabled', 'local_jedomi'),
+            $this->render_whatsapp(['is_configured' => true, 'enabled' => false])
+        );
+        $this->assertStringContainsString(
+            get_string('whatsapp_status_enabled', 'local_jedomi'),
+            $this->render_whatsapp(['is_configured' => true, 'enabled' => true])
+        );
+    }
+
+    /**
+     * The WhatsApp card shows the messages of each month (received, service replies, templates and media), so the
+     * administrator can follow the cost; without usage it says so.
+     *
+     * @return void
+     */
+    public function test_whatsapp_card_shows_the_usage_per_month(): void {
+        $this->resetAfterTest();
+        $usage = [['period' => 202701, 'inbound' => 61, 'outservice' => 52, 'outtemplate' => 43, 'media' => 34]];
+
+        $html = $this->render_whatsapp(['usage' => $usage]);
+        $empty = $this->render_whatsapp(['usage' => []]);
+
+        $this->assertStringContainsString(get_string('whatsapp_usage_heading', 'local_jedomi'), $html);
+        $month = userdate(make_timestamp(2027, 1, 1), get_string('strftimemonthyear', 'langconfig'));
+        $this->assertMatchesRegularExpression('~<td[^>]*>' . preg_quote($month, '~') . '</td>\\s*<td[^>]*>61</td>\\s*'
+            . '<td[^>]*>52</td>\\s*<td[^>]*>43</td>\\s*<td[^>]*>34</td>~', $html);
+        foreach (['inbound', 'outservice', 'outtemplate', 'media'] as $counter) {
+            $this->assertStringContainsString(get_string('whatsapp_usage_' . $counter, 'local_jedomi'), $html);
+        }
+        $this->assertStringContainsString(get_string('whatsapp_usage_none', 'local_jedomi'), $empty);
+    }
+
+    /**
+     * Without WhatsApp settings the tab shows only the Telegram card, as before.
+     *
+     * @return void
+     */
+    public function test_without_whatsapp_settings_no_whatsapp_card_is_shown(): void {
+        $this->resetAfterTest();
+
+        $this->assertStringNotContainsString('local_jedomi/admin/integrations/whatsapp', $this->render_with([]));
     }
 }

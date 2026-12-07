@@ -2212,6 +2212,45 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * MDL-INT-104: in the web chat a teacher is offered and runs my_courses, which lists only the courses of the
+     * teacher with the teacher role in each one; my_grades is not offered to a teacher and does not run.
+     */
+    public function test_teacher_is_offered_and_runs_my_courses(): void {
+        $this->resetAfterTest();
+        $taught = $this->getDataGenerator()->create_course(['fullname' => 'Taught Course Marker']);
+        $other = $this->getDataGenerator()->create_course(['fullname' => 'Not Enrolled Marker']);
+        $teacher = $this->getDataGenerator()->create_and_enrol($taught, 'editingteacher');
+        $this->getDataGenerator()->create_and_enrol($other, 'editingteacher');
+        $this->setUser($teacher);
+        $fake = new fake_ai_client();
+        $fake->enqueue_tool_calls([
+            ['id' => 'call_1', 'type' => 'function', 'function' => ['name' => 'my_courses', 'arguments' => '{}']],
+            ['id' => 'call_2', 'type' => 'function', 'function' => ['name' => 'my_grades', 'arguments' => '{}']],
+        ]);
+        $fake->enqueue_text('Final answer.');
+        client::set_instance_for_testing($fake);
+
+        $this->capture(fn() => handler::run(
+            [['role' => 'user', 'content' => get_string('qa_teacher_my_courses_msg', 'local_jedomi')]],
+            'teacher',
+            (int) $teacher->id
+        ));
+
+        $offered = array_map(static fn(array $tool): string => $tool['function']['name'], $fake->calls[0]['tools']);
+        $this->assertContains('my_courses', $offered);
+        $this->assertNotContains('my_grades', $offered);
+        $results = array_values(array_filter($fake->calls[1]['messages'], static fn(array $m): bool => $m['role'] === 'tool'));
+        $courses = json_decode($this->untrusted_payload($results[0]['content']), true);
+        $this->assertSame(['Taught Course Marker'], array_column($courses, 'fullname'));
+        $this->assertContains('editingteacher', array_column($courses[0]['roles'], 'shortname'));
+        $this->assertTrue($courses[0]['is_teacher']);
+        $this->assertSame(
+            ['error' => get_string('error_unknown_tool', 'local_jedomi', 'my_grades')],
+            json_decode($this->untrusted_payload($results[1]['content']), true)
+        );
+    }
+
+    /**
      * With the custom service and a known context window, the oldest history is dropped before each AI call so the
      * request fits; the system message and the latest question always stay, and the trimming is logged without content.
      */

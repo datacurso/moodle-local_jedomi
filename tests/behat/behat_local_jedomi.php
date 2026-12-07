@@ -48,6 +48,9 @@ class behat_local_jedomi extends behat_base {
     /** @var bool Whether the chat requests reach the real AI service in this scenario (no queued answer is given). */
     protected bool $realai = false;
 
+    /** @var string WhatsApp link code remembered from the page, to compare it with a new one. */
+    protected string $whatsappcode = '';
+
     /**
      * Script that answers the chat requests of the panel with the queued answers and captures the export.
      *
@@ -581,11 +584,14 @@ JS;
                 . " x.send(JSON.stringify({sesskey: M.cfg.sesskey, spt: spt, context: named ? {course_id: named} : {},"
                 . " messages: [{role: 'user', content: 'Show me the courses'}]})); done(x);";
         } else if ($what === 'conversation history') {
+            // A web service answers HTTP 200 also when it refuses: the refusal is the error of the answer.
             $script = $common . $config
-                . " var body = new URLSearchParams({action: 'get', sesskey: M.cfg.sesskey, spt: JSON.stringify(spt)});"
-                . " if (named) { body.append('courseid', named); }"
-                . " x.open('POST', M.cfg.wwwroot + '/local/jedomi/conversation.php', false);"
-                . " x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded'); x.send(body.toString()); done(x);";
+                . self::web_service_call_script(
+                    'local_jedomi_get_conversation',
+                    '{spt: JSON.stringify(spt), courseid: named || null}'
+                )
+                . " var refused = true; try { refused = JSON.parse(x.responseText)[0].error !== false; } catch (e) {}"
+                . " window.jedomiLastRequest = {status: (x.status === 200 && !refused) ? 200 : 403, body: x.responseText};";
         } else {
             // A 1x1 transparent PNG.
             $script = $common . $config
@@ -597,6 +603,19 @@ JS;
                 . " x.open('POST', M.cfg.wwwroot + '/local/jedomi/read_file.php', false); x.send(form); done(x);";
         }
         $this->execute_script('(function() {' . $script . '})();');
+    }
+
+    /**
+     * Script that calls a web service of the plugin synchronously through the AJAX layer, as core/ajax does, into "x".
+     *
+     * @param string $methodname Web service function.
+     * @param string $args JavaScript expression of the arguments.
+     * @return string JavaScript statements.
+     */
+    protected static function web_service_call_script(string $methodname, string $args): string {
+        return " var x = new XMLHttpRequest(); x.open('POST', M.cfg.wwwroot + '/lib/ajax/service.php?sesskey='"
+            . " + M.cfg.sesskey + '&info={$methodname}', false); x.setRequestHeader('Content-Type', 'application/json');"
+            . " x.send(JSON.stringify([{index: 0, methodname: '{$methodname}', args: {$args}}]));";
     }
 
     /**
@@ -707,6 +726,191 @@ JS;
                 $this->getSession()
             );
         }
+    }
+
+    /**
+     * Configure and turn on the WhatsApp channel with fake Cloud API values, without contacting Meta.
+     *
+     * @Given /^the Jedomi WhatsApp channel is configured$/
+     * @return void
+     */
+    public function the_jedomi_whatsapp_channel_is_configured(): void {
+        \local_jedomi\whatsapp\manager::set_phone_number_id('100000000000001');
+        \local_jedomi\whatsapp\manager::set_waba_id('200000000000002');
+        \local_jedomi\whatsapp\manager::set_access_token('behat-fake-access-token');
+        \local_jedomi\whatsapp\manager::set_app_secret('behat-fake-app-secret');
+        \local_jedomi\whatsapp\manager::set_verify_token('behat-fake-verify-token');
+        \local_jedomi\whatsapp\manager::set_display_number('+1 555 000 0100');
+        \local_jedomi\whatsapp\manager::set_enabled(true);
+    }
+
+    /**
+     * Link a user to a fake WhatsApp identity whose phone Meta shared, with a conversation stored for its chat.
+     *
+     * @Given /^the user "(?P<username_string>(?:[^"]|\\")*)" is linked to Jedomi WhatsApp with the phone "(?P<phone_number>\d+)"$/
+     * @param string $username User name.
+     * @param string $phone WhatsApp id (digits without +), always a fake number.
+     * @return void
+     */
+    public function the_user_is_linked_to_jedomi_whatsapp_with_the_phone(string $username, string $phone): void {
+        $this->link_whatsapp_behat_user($username, $phone);
+    }
+
+    /**
+     * Link a user to a fake WhatsApp identity without a phone (Meta shared only the BSUID), with a conversation.
+     *
+     * @Given /^the user "(?P<username_string>(?:[^"]|\\")*)" is linked to Jedomi WhatsApp without a phone$/
+     * @param string $username User name.
+     * @return void
+     */
+    public function the_user_is_linked_to_jedomi_whatsapp_without_a_phone(string $username): void {
+        $this->link_whatsapp_behat_user($username, '');
+    }
+
+    /**
+     * Insert the WhatsApp link of a user and a conversation for its chat.
+     *
+     * The BSUID is built from the user name, so the link and its conversation can be checked later.
+     *
+     * @param string $username User name.
+     * @param string $phone WhatsApp id (digits without +); empty without a phone.
+     * @return void
+     */
+    protected function link_whatsapp_behat_user(string $username, string $phone): void {
+        global $DB;
+        $userid = $DB->get_field('user', 'id', ['username' => $username], MUST_EXIST);
+        $bsuid = $this->whatsapp_behat_bsuid($username);
+        $DB->insert_record(\local_jedomi\local\service\whatsapp_link_service::LINKS_TABLE, (object) [
+            'userid' => $userid,
+            'bsuid' => $bsuid,
+            'waid' => $phone !== '' ? $phone : null,
+            'phone' => $phone !== '' ? '+' . $phone : null,
+            'confirmed' => 1,
+            'consentat' => time(),
+            'consentversion' => \local_jedomi\whatsapp\consent::VERSION,
+            'consentcategories' => 'chat,grades',
+            'lastused' => time(),
+            'timecreated' => time(),
+        ]);
+        $DB->insert_record(\local_jedomi\local\service\whatsapp_link_service::SESSIONS_TABLE, (object) [
+            'chatid' => \local_jedomi\local\service\whatsapp_link_service::chatkey($bsuid),
+            'messages' => json_encode([['role' => 'user', 'content' => 'Hello']]),
+            'usercontext' => null,
+            'lastactivity' => time(),
+        ]);
+    }
+
+    /**
+     * Mark the WhatsApp link of a user as stopped (the user sent BAJA).
+     *
+     * @Given /^the user "(?P<username_string>(?:[^"]|\\")*)" has stopped the Jedomi WhatsApp messages$/
+     * @param string $username User name.
+     * @return void
+     */
+    public function the_user_has_stopped_the_jedomi_whatsapp_messages(string $username): void {
+        global $DB;
+        $userid = $DB->get_field('user', 'id', ['username' => $username], MUST_EXIST);
+        $DB->set_field(\local_jedomi\local\service\whatsapp_link_service::LINKS_TABLE, 'optedout', 1, ['userid' => $userid]);
+        $DB->set_field(\local_jedomi\local\service\whatsapp_link_service::LINKS_TABLE, 'optoutat', time(), ['userid' => $userid]);
+    }
+
+    /**
+     * Hide WhatsApp from a role.
+     *
+     * @Given /^the role "(?P<shortname_string>(?:[^"]|\\")*)" is blocked for Jedomi WhatsApp$/
+     * @param string $shortname Role short name.
+     * @return void
+     */
+    public function the_role_is_blocked_for_jedomi_whatsapp(string $shortname): void {
+        global $DB;
+        $roleid = $DB->get_field('role', 'id', ['shortname' => $shortname], MUST_EXIST);
+        set_config('whatsapp_hidden_roles', (string) $roleid, 'local_jedomi');
+    }
+
+    /**
+     * Open the WhatsApp link page of another user.
+     *
+     * @When /^I open the Jedomi WhatsApp page of the user "(?P<username_string>(?:[^"]|\\")*)"$/
+     * @param string $username User name.
+     * @return void
+     */
+    public function i_open_the_jedomi_whatsapp_page_of_the_user(string $username): void {
+        global $DB;
+        $userid = $DB->get_field('user', 'id', ['username' => $username], MUST_EXIST);
+        $this->execute('behat_general::i_visit', ['/local/jedomi/whatsapp_profile.php?userid=' . $userid]);
+    }
+
+    /**
+     * Check that a user has no WhatsApp link and that the conversation of the fake identity of the user is gone.
+     *
+     * @Then /^the user "(?P<username_string>(?:[^"]|\\")*)" should have no Jedomi WhatsApp link and no conversation$/
+     * @param string $username User name.
+     * @return void
+     */
+    public function the_user_should_have_no_jedomi_whatsapp_data(string $username): void {
+        global $DB;
+        $userid = $DB->get_field('user', 'id', ['username' => $username], MUST_EXIST);
+        $chatkey = \local_jedomi\local\service\whatsapp_link_service::chatkey($this->whatsapp_behat_bsuid($username));
+        $links = $DB->count_records(\local_jedomi\local\service\whatsapp_link_service::LINKS_TABLE, ['userid' => $userid]);
+        $sessions = $DB->count_records(\local_jedomi\local\service\whatsapp_link_service::SESSIONS_TABLE, ['chatid' => $chatkey]);
+        if ($links || $sessions) {
+            throw new ExpectationException(
+                "The user still has {$links} WhatsApp link(s) and {$sessions} conversation(s).",
+                $this->getSession()
+            );
+        }
+    }
+
+    /**
+     * Remember the WhatsApp link code shown on the page.
+     *
+     * @Given /^I remember the Jedomi WhatsApp link code shown on the page$/
+     * @return void
+     */
+    public function i_remember_the_jedomi_whatsapp_link_code(): void {
+        $this->whatsappcode = $this->whatsapp_code_on_page();
+    }
+
+    /**
+     * Check that the page shows a new WhatsApp link code and that the remembered one no longer links an account.
+     *
+     * @Then /^the Jedomi WhatsApp link code shown on the page should replace the remembered one$/
+     * @return void
+     */
+    public function the_jedomi_whatsapp_link_code_should_replace_the_remembered_one(): void {
+        $code = $this->whatsapp_code_on_page();
+        if ($this->whatsappcode === '' || $code === $this->whatsappcode) {
+            throw new ExpectationException('The page shows the remembered code, or no code was remembered.', $this->getSession());
+        }
+        if (\local_jedomi\whatsapp\link_codes::resolve($this->whatsappcode) !== null) {
+            throw new ExpectationException('The remembered code is still valid.', $this->getSession());
+        }
+        if (\local_jedomi\whatsapp\link_codes::resolve($code) === null) {
+            throw new ExpectationException('The code shown on the page is not valid.', $this->getSession());
+        }
+    }
+
+    /**
+     * WhatsApp link code shown on the page.
+     *
+     * @return string
+     */
+    protected function whatsapp_code_on_page(): string {
+        $code = trim((string) $this->find('css', '.local_jedomi-whatsapp_profile .local_jedomi-tg-code')->getText());
+        if ($code === '') {
+            throw new ExpectationException('The page shows no link code.', $this->getSession());
+        }
+        return $code;
+    }
+
+    /**
+     * Fake BSUID of a user in the Behat scenarios: a country code, a dot and the user name.
+     *
+     * @param string $username User name.
+     * @return string
+     */
+    protected function whatsapp_behat_bsuid(string $username): string {
+        return 'US.behat-' . $username;
     }
 
     // phpcs:disable moodle.Files.LineLength.TooLong -- Behat step patterns must stay on one line.
@@ -987,10 +1191,9 @@ JS;
     public function i_have_a_jedomi_conversation_of_messages(int $count): void {
         $this->execute_script('(function() { ' . $this->panel_permissions_script()
             . ' for (var i = 1; i <= ' . $count . '; i++) {'
-            . " var body = new URLSearchParams({action: 'append', sesskey: M.cfg.sesskey, spt: JSON.stringify(spt),"
-            . " role: i % 2 ? 'user' : 'assistant', content: 'Message ' + String(i).padStart(3, '0')});"
-            . " var x = new XMLHttpRequest(); x.open('POST', M.cfg.wwwroot + '/local/jedomi/conversation.php', false);"
-            . " x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded'); x.send(body.toString()); } })();");
+            . self::web_service_call_script('local_jedomi_update_conversation', "{action: 'append', spt: JSON.stringify(spt),"
+                . " role: i % 2 ? 'user' : 'assistant', content: 'Message ' + String(i).padStart(3, '0')}")
+            . ' } })();');
         $this->execute('behat_general::reload');
     }
 
@@ -1044,11 +1247,10 @@ JS;
      */
     protected function stored_conversation(): array {
         $json = $this->evaluate_script('return (function() { ' . $this->panel_permissions_script()
-            . " var x = new XMLHttpRequest(); x.open('POST', M.cfg.wwwroot + '/local/jedomi/conversation.php', false);"
-            . " x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');"
-            . " x.send(new URLSearchParams({action: 'get', sesskey: M.cfg.sesskey, spt: JSON.stringify(spt)}).toString());"
+            . self::web_service_call_script('local_jedomi_get_conversation', '{spt: JSON.stringify(spt)}')
             . ' return x.responseText; })();');
-        $data = json_decode((string) $json, true);
+        $answer = json_decode((string) $json, true);
+        $data = is_array($answer) && empty($answer[0]['error']) ? ($answer[0]['data'] ?? null) : null;
         if (!is_array($data) || !isset($data['messages']) || !is_array($data['messages'])) {
             throw new ExpectationException('The stored conversation could not be read: ' . $json, $this->getSession());
         }

@@ -537,7 +537,9 @@ class handler {
 
                 // A tool that changes data does not run now: it waits for the user's confirmation
                 // and the turn ends, so the model cannot act on a result that does not exist yet.
-                $pending = $offered && $unrestored === null ? pending_action_service::hold($userid, $name, $args, 0, $courseid) : null;
+                $pending = $offered && $unrestored === null
+                    ? pending_action_service::hold($userid, $name, $args, 0, $courseid)
+                    : null;
                 if ($pending !== null) {
                     \local_jedomi_log('TOOL_HELD', ['tool' => $name, 'severity' => $pending['severity']]);
                     echo "data: " . json_encode(['_jedomi_pending_action' => $pending], JSON_UNESCAPED_UNICODE) . "\n\n";
@@ -706,6 +708,11 @@ class handler {
         require_once(__DIR__ . '/../../lib.php');
         // Only the argument names: their values can hold personal data (queries, messages, user data).
         \local_jedomi_log('TOOL_CALL', ['tool' => $name, 'arg_names' => array_keys($args), 'role' => $role]);
+
+        if (in_array($name, \local_jedomi\agent\tool\manager_report_tool::names(), true)) {
+            // Read for the session user, course by course with the capability of the report.
+            return \local_jedomi\agent\tool\manager_report_tool::run($name, $args, $role);
+        }
 
         switch ($name) {
             case 'describe_table':

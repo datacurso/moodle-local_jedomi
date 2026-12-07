@@ -17,6 +17,7 @@
 namespace local_jedomi\event;
 
 use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\task\send_grade_notification;
 use local_jedomi\telegram\api_client;
 use local_jedomi\telegram\fake_telegram_api_client;
 
@@ -35,6 +36,7 @@ require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_telegram_api_cli
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \local_jedomi\event\observers
+ * @covers     \local_jedomi\task\send_grade_notification
  */
 final class observers_test extends \advanced_testcase {
     /** @var string Linked Telegram chat id. */
@@ -127,21 +129,83 @@ final class observers_test extends \advanced_testcase {
     }
 
     /**
-     * Fire the graded event for a student, with the given grade when one is given.
+     * Fire the graded event for a student, with the given grade when one is given, without running the queued task.
      *
      * @param \assign $assign Assignment.
      * @param \stdClass $student Student.
-     * @param float|null $value Grade given to the student; null keeps the current one.
-     * @return void
+     * @param float $value Grade given to the student.
+     * @return \stdClass The assign_grades record.
      */
-    private function grade(\assign $assign, \stdClass $student, ?float $value = null): void {
+    private function fire_graded_event(\assign $assign, \stdClass $student, float $value = 50.0): \stdClass {
         global $DB;
         $grade = $assign->get_user_grade((int) $student->id, true);
-        if ($value !== null) {
-            $DB->set_field('assign_grades', 'grade', $value, ['id' => $grade->id]);
-            $grade->grade = $value;
-        }
+        $DB->set_field('assign_grades', 'grade', $value, ['id' => $grade->id]);
+        $grade->grade = $value;
         observers::submission_graded(\mod_assign\event\submission_graded::create_from_grade($assign, $grade));
+        return $grade;
+    }
+
+    /**
+     * Fire the graded event for a student and run the grade notification task it queues, as cron does.
+     *
+     * @param \assign $assign Assignment.
+     * @param \stdClass $student Student.
+     * @param float $value Grade given to the student.
+     * @return void
+     */
+    private function grade(\assign $assign, \stdClass $student, float $value = 50.0): void {
+        $this->fire_graded_event($assign, $student, $value);
+        $this->runAdhocTasks(send_grade_notification::class);
+    }
+
+    /**
+     * Issue #37 (plugins directory): the observer only queues one ad hoc task with the student, the course module and
+     * the grade record; it sends nothing and changes no bookkeeping.
+     *
+     * @return void
+     */
+    public function test_observer_only_queues_the_notification_task(): void {
+        global $DB;
+        [$student, $assign] = $this->linked_student_with_assignment();
+
+        $grade = $this->fire_graded_event($assign, $student, 70.0);
+
+        $this->assertSame([], $this->telegram->sent, 'Nothing is sent from the observer');
+        $this->assertSame(0, (int) $DB->get_field('local_jedomi_telegram_links', 'lastproactivesent', ['chatid' => self::CHATID]));
+        $this->assertNull(get_user_preferences('local_jedomi_grade_notifications', null, $student->id));
+        $tasks = \core\task\manager::get_adhoc_tasks(send_grade_notification::class);
+        $this->assertCount(1, $tasks);
+        $task = reset($tasks);
+        $expected = ['userid' => (int) $student->id, 'cmid' => (int) $assign->get_course_module()->id,
+            'gradeid' => (int) $grade->id];
+        $this->assertEquals((object) $expected, $task->get_custom_data());
+    }
+
+    /**
+     * Issue #37 (plugins directory): running the queued task sends the notification and records the time of the chat
+     * and the grade notified for the assignment.
+     *
+     * @return void
+     */
+    public function test_task_sends_the_notification_and_records_it(): void {
+        global $DB;
+        [$student, $assign] = $this->linked_student_with_assignment();
+        $grade = $assign->get_user_grade((int) $student->id, true);
+        $DB->set_field('assign_grades', 'grade', 64.0, ['id' => $grade->id]);
+        $cmid = (int) $assign->get_course_module()->id;
+
+        $task = new send_grade_notification();
+        $task->set_custom_data(['userid' => (int) $student->id, 'cmid' => $cmid, 'gradeid' => (int) $grade->id]);
+        $task->execute();
+
+        $this->assertCount(1, $this->telegram->sent);
+        $this->assertStringContainsString('Cell essay', $this->telegram->sent[0]['text']);
+        $this->assertGreaterThanOrEqual(
+            time() - 5,
+            (int) $DB->get_field('local_jedomi_telegram_links', 'lastproactivesent', ['chatid' => self::CHATID])
+        );
+        $notified = json_decode((string) get_user_preferences('local_jedomi_grade_notifications', '', $student->id), true);
+        $this->assertSame(format_float(64.0, 5, false), $notified['telegram'][$cmid][1]);
     }
 
     /**
@@ -170,8 +234,8 @@ final class observers_test extends \advanced_testcase {
     public function test_second_grade_notification_respects_the_minimum_interval(): void {
         [$student, $assign] = $this->linked_student_with_assignment();
 
-        $this->grade($assign, $student);
-        $this->grade($assign, $student);
+        $this->grade($assign, $student, 60.0);
+        $this->grade($assign, $student, 65.0);
         $this->assertCount(1, $this->telegram->sent);
 
         $this->set_last_sent(time() - self::INTERVAL * 2);
@@ -499,5 +563,148 @@ final class observers_test extends \advanced_testcase {
         $this->assertSame('hash', $link->pinhash);
         $this->assertSame(12345, (int) $link->lastused);
         $this->assertGreaterThanOrEqual(time() - 5, (int) $link->lastproactivesent);
+    }
+    /**
+     * Build the grade notification task that the observer would queue for a student and an assignment.
+     *
+     * @param \stdClass $student Student.
+     * @param \assign $assign Assignment.
+     * @param int $gradeid Id of the assign_grades record.
+     * @return send_grade_notification
+     */
+    private function notification_task(\stdClass $student, \assign $assign, int $gradeid): send_grade_notification {
+        $task = new send_grade_notification();
+        $task->set_custom_data(['userid' => (int) $student->id, 'cmid' => (int) $assign->get_course_module()->id,
+            'gradeid' => $gradeid]);
+        return $task;
+    }
+
+    /**
+     * Assert that no notification was sent and that no bookkeeping was written for the student.
+     *
+     * @param \stdClass $student Student.
+     * @return void
+     */
+    private function assert_nothing_sent_nor_recorded(\stdClass $student): void {
+        global $DB;
+        $this->assertSame([], $this->telegram->sent);
+        $this->assertSame(0, (int) $DB->get_field('local_jedomi_telegram_links', 'lastproactivesent', ['chatid' => self::CHATID]));
+        $this->assertNull(get_user_preferences('local_jedomi_grade_notifications', null, $student->id));
+    }
+
+    /**
+     * RES-001: when Telegram fails, the task records nothing and fails so the ad hoc task is retried; the retry sends
+     * the notification and records it once.
+     *
+     * @return void
+     */
+    public function test_failed_send_is_retried_and_recorded_once(): void {
+        global $DB;
+        [$student, $assign] = $this->linked_student_with_assignment();
+        $grade = $assign->get_user_grade((int) $student->id, true);
+        $DB->set_field('assign_grades', 'grade', 64.0, ['id' => $grade->id]);
+        $task = $this->notification_task($student, $assign, (int) $grade->id);
+        $this->telegram->sendfails = true;
+
+        try {
+            $task->execute();
+            $this->fail('A failed send must make the task fail so it is retried');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error_telegram_send_failed', $e->errorcode);
+            $this->assertSame('local_jedomi', $e->module);
+        }
+        $this->assert_nothing_sent_nor_recorded($student);
+
+        $this->telegram->sendfails = false;
+        $task->execute();
+        $task->execute();
+
+        $this->assertCount(1, $this->telegram->sent, 'The retry sends it once');
+        $lastsent = (int) $DB->get_field('local_jedomi_telegram_links', 'lastproactivesent', ['chatid' => self::CHATID]);
+        $this->assertGreaterThan(0, $lastsent);
+        $notified = json_decode((string) get_user_preferences('local_jedomi_grade_notifications', '', $student->id), true);
+        $this->assertSame(format_float(64.0, 5, false), $notified['telegram'][(int) $assign->get_course_module()->id][1]);
+    }
+
+    /**
+     * RES-004 / REL-001: a grade record deleted or reset to ungraded before the task runs is not notified.
+     *
+     * @return void
+     */
+    public function test_missing_or_ungraded_grade_is_not_notified(): void {
+        global $DB;
+        [$student, $assign] = $this->linked_student_with_assignment();
+        $grade = $assign->get_user_grade((int) $student->id, true);
+
+        $DB->set_field('assign_grades', 'grade', -1, ['id' => $grade->id]);
+        $this->notification_task($student, $assign, (int) $grade->id)->execute();
+        $this->assert_nothing_sent_nor_recorded($student);
+
+        $DB->set_field('assign_grades', 'grade', null, ['id' => $grade->id]);
+        $this->notification_task($student, $assign, (int) $grade->id)->execute();
+        $this->assert_nothing_sent_nor_recorded($student);
+
+        $DB->delete_records('assign_grades', ['id' => $grade->id]);
+        $this->notification_task($student, $assign, (int) $grade->id)->execute();
+        $this->assert_nothing_sent_nor_recorded($student);
+    }
+
+    /**
+     * A grade in a course excluded from Jedomi is not notified on Telegram: the queued task completes without an
+     * exception (so it is not retried), sends nothing and records nothing.
+     *
+     * @return void
+     */
+    public function test_grade_in_an_excluded_course_is_not_notified(): void {
+        [$student, $assign, $course] = $this->linked_student_with_assignment();
+        set_config('course_mode', 'exclude', 'local_jedomi');
+        set_config('course_list', (string) $course->id, 'local_jedomi');
+
+        $grade = $this->fire_graded_event($assign, $student, 64.0);
+        $this->notification_task($student, $assign, (int) $grade->id)->execute();
+        $this->runAdhocTasks(send_grade_notification::class);
+
+        $this->assert_nothing_sent_nor_recorded($student);
+        $this->assertSame([], \core\task\manager::get_adhoc_tasks(send_grade_notification::class), 'Not retried');
+    }
+
+    /**
+     * RES-004 / REL-001: a course module deleted before the task runs is not notified and the task completes.
+     *
+     * @return void
+     */
+    public function test_deleted_course_module_is_not_notified(): void {
+        global $DB;
+        [$student, $assign] = $this->linked_student_with_assignment();
+        $grade = $assign->get_user_grade((int) $student->id, true);
+        $DB->set_field('assign_grades', 'grade', 64.0, ['id' => $grade->id]);
+        $task = $this->notification_task($student, $assign, (int) $grade->id);
+
+        course_delete_module((int) $assign->get_course_module()->id);
+        $task->execute();
+
+        $this->assert_nothing_sent_nor_recorded($student);
+    }
+
+    /**
+     * RES-004 / REL-001: a student deleted or suspended before the task runs is not notified and the task completes.
+     *
+     * @return void
+     */
+    public function test_deleted_or_suspended_student_is_not_notified(): void {
+        global $DB;
+        [$student, $assign] = $this->linked_student_with_assignment();
+        $grade = $assign->get_user_grade((int) $student->id, true);
+        $DB->set_field('assign_grades', 'grade', 64.0, ['id' => $grade->id]);
+        $task = $this->notification_task($student, $assign, (int) $grade->id);
+
+        $DB->set_field('user', 'suspended', 1, ['id' => $student->id]);
+        $task->execute();
+        $this->assert_nothing_sent_nor_recorded($student);
+
+        $DB->set_field('user', 'suspended', 0, ['id' => $student->id]);
+        delete_user($DB->get_record('user', ['id' => $student->id]));
+        $task->execute();
+        $this->assertSame([], $this->telegram->sent);
     }
 }

@@ -487,8 +487,8 @@ final class sidebar_templates_test extends \advanced_testcase {
             'The reloaded answers keep their Copy and rating buttons'
         );
 
-        $conversation = file_get_contents(__DIR__ . '/../../conversation.php');
-        $this->assertStringContainsString("case 'undolast':", $conversation);
+        $conversation = file_get_contents(__DIR__ . '/../../classes/local/service/conversation_history_service.php');
+        $this->assertStringContainsString('public static function undo_last(', $conversation);
         $this->assertStringContainsString("\$message['display'] = \$display;", $conversation);
     }
 
@@ -544,7 +544,7 @@ final class sidebar_templates_test extends \advanced_testcase {
 
     /**
      * MDL-E2E-014: an action waiting for confirmation can still be confirmed or cancelled after reloading the page.
-     * Behat: panel_conversation.feature. The panel loads the cards with the conversation (conversation.php, action get).
+     * Behat: panel_conversation.feature. The panel loads the cards with the conversation (local_jedomi_get_conversation).
      *
      * @return void
      */
@@ -825,11 +825,11 @@ final class sidebar_templates_test extends \advanced_testcase {
     public function test_images_of_a_question_leave_a_note_after_a_reload(): void {
         $source = self::sidebar_source('chat', 'history', 'messages');
         $this->assertMatchesRegularExpression('/if \(image\) \{\s*userMessage\.images = 1;/', $source);
-        $this->assertStringContainsString('fields.images = String(last.images)', $source);
+        $this->assertStringContainsString('fields.images = Number(last.images)', $source);
         $this->assertMatchesRegularExpression('/msg\.images > 0\) \{\s*addImagePlaceholder\(wrap, msg\.images\)/', $source);
         $this->assertStringContainsString('image_not_kept', $source);
 
-        $endpoint = file_get_contents(__DIR__ . '/../../conversation.php');
+        $endpoint = file_get_contents(__DIR__ . '/../../classes/local/service/conversation_history_service.php');
         $this->assertStringContainsString("\$message['images'] = \$images;", $endpoint);
         $this->assertStringNotContainsString('base64', $endpoint, 'The images themselves are never stored');
 
@@ -953,7 +953,11 @@ final class sidebar_templates_test extends \advanced_testcase {
         $this->assertStringContainsString('new URL(url, cfg.wwwroot).origin === new URL(cfg.wwwroot).origin', $source);
         $this->assertStringContainsString("url.replace(/[\\t\\n\\r]/g, '')", $source, 'TAB, LF and CR removed as browsers do');
         $this->assertSame(2, substr_count($source, 'url = normaliseUrl(url);'), 'Site check and link both normalise');
-        $this->assertStringNotContainsString('url.includes(wwwroot)', self::sidebar_source(), 'An address holding the site address');
+        $this->assertStringNotContainsString(
+            'url.includes(wwwroot)',
+            self::sidebar_source(),
+            'An address holding the site address'
+        );
         $this->assertStringContainsString('\/(?![\/\\\\]))/i.test(url)', $source, '/\ is not a relative path');
 
         $this->setUser($this->getDataGenerator()->create_user());

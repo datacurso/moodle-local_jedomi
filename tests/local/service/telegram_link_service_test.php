@@ -135,7 +135,9 @@ final class telegram_link_service_test extends \advanced_testcase {
 
         telegram_link_service::unlink((int) $student->id);
         $grade = $assign->get_user_grade((int) $student->id, true);
+        $DB->set_field('assign_grades', 'grade', 50.0, ['id' => $grade->id]);
         \local_jedomi\event\observers::submission_graded(\mod_assign\event\submission_graded::create_from_grade($assign, $grade));
+        $this->runAdhocTasks(\local_jedomi\task\send_grade_notification::class);
         \local_jedomi\telegram\api_client::set_instance_for_testing(null);
 
         $this->assertSame([], $telegram->sent);

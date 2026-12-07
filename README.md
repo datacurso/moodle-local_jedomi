@@ -1,6 +1,6 @@
 # Jedomi AI Sidebar
 
-**Jedomi AI Sidebar** (`local_jedomi`) adds an AI assistant to Moodle as a side panel available on every page. Administrators, managers, teachers and students ask questions in natural language and Jedomi answers with real data from the site, according to the role and permissions of each user. It can also run actions that change data after the user confirms them, read attached files, images and audio, answer from Telegram, and run scheduled AI agents that send their results to Telegram.
+**Jedomi AI Sidebar** (`local_jedomi`) adds an AI assistant to Moodle as a side panel available on every page. Administrators, managers, teachers and students ask questions in natural language and Jedomi answers with real data from the site, according to the role and permissions of each user. It can also run actions that change data after the user confirms them, read attached files, images and audio, answer from Telegram and WhatsApp, and run scheduled AI agents that send their results to Telegram.
 
 The AI requests go to one of two AI services, chosen by the administrator:
 
@@ -214,10 +214,20 @@ secret. If Telegram cannot be reached at that moment, the Integrations tab shows
 again. While that warning is shown, "Drop pending updates" registers the webhook with a new secret. An update Telegram
 delivers again (same `update_id`) is acknowledged and not processed twice.
 
+The Telegram card has three buttons, each with its own help icon, that act at once without saving the rest of the form:
+
+- **Regenerate secret**: creates a new secret and registers the webhook with the current address of the site. Telegram
+  discards the messages it was still holding, so they are never answered. Asks for confirmation.
+- **Register the webhook again** (shown with a bot token saved): registers the current address of the site again,
+  keeping the secret and the messages Telegram is still holding. Use it after the address of the site or of the tunnel
+  changes.
+- **Remove the bot token** (shown with a bot token saved): deletes the token and the webhook in Telegram, so the bot
+  stops answering; the links of the users are kept. Asks for confirmation.
+
 The secrets of Jedomi are stored encrypted with the encryption key of the site, kept in dataroot: the bot token, the
 API key of the custom AI service, the webhook secret, the secret that signs the chat permission tokens and the HMAC
-secret of the companion web service. The permission token secret is never shown in the General
-tab: leave the field empty to keep it, or type a new one to replace it.
+secret of the companion web service. The permission token secret is generated automatically when the plugin is
+installed and is not a field of the settings page; it is never shown.
 
 ## Telegram link security
 
@@ -231,6 +241,189 @@ tab: leave the field empty to keep it, or type a new one to replace it.
   runs only after the Confirm button (or the confirmation word for critical writes). Three wrong PINs lock their Telegram
   writes for 15 minutes. Until the PIN is set their writes are refused with a link to set it; queries keep working.
   Relinking the chat, or a revocation, removes the PIN.
+- **Confirmation word**: the word confirms a critical action only when it is the only one waiting in the chat. With
+  two or more waiting, it runs none of them: the user cancels with its button each action not wanted and sends the
+  word again.
+
+## WhatsApp
+
+Students can chat with Jedomi on WhatsApp and receive their grade notifications there. Jedomi talks directly to the
+Meta WhatsApp Cloud API, with no intermediary: each institution owns its Meta app, its WhatsApp Business Account
+(WABA), its number and its tokens, and pays Meta for the messages delivered. Jedomi only connects them to Moodle.
+
+### Requirements
+
+- A Meta business portfolio of the institution, with the business verification started (it can take several days).
+- A Meta app with the WhatsApp use case, linked to that portfolio, and a WhatsApp Business Account with its own
+  number (not in use in the WhatsApp app), an approved display name and a payment method.
+- A system user with a permanent token that has the `whatsapp_business_messaging` and `whatsapp_business_management`
+  permissions, and the App Secret of the app.
+- A Moodle site reachable over HTTPS with a valid certificate.
+
+### Settings
+
+Site administration > Plugins > Local plugins > Jedomi AI Sidebar > Integrations > WhatsApp. Telegram and WhatsApp are
+collapsible cards, collapsed by default, with the on/off state in their header; select the header to show the
+settings. The card just saved, or with errors in its form, opens expanded.
+
+- **Credentials**: phone number ID, WhatsApp Business Account ID, access token, App Secret and a verify token you
+  choose. They are stored encrypted with the encryption key of the site. The access token, the App Secret and the verify
+  token are never shown again: leave the field empty to keep the saved value.
+- **Delete the saved Cloud API data**: a button shown once any of those five values is saved. After a confirmation, it
+  deletes the two IDs and the three secrets (also a secret that can no longer be decrypted) and turns WhatsApp off,
+  without saving the rest of the form; the links and conversations of the users are kept. The deletion is written to
+  the technical log without any value.
+- **Graph API version** (default `v25.0`) and **processing mode**: immediately, after answering Meta (default), or in a
+  background task for sites whose proxies hold the early answer back.
+- **Enable WhatsApp integration**: the switch in the header of the card, saved at once like the Telegram one. It stays
+  off, with a warning, until every credential is saved.
+- **Webhook URL**: `https://<site>/local/jedomi/whatsapp_webhook.php`, shown read-only with a copy button.
+- **Check connection**: reads the number from Meta with the saved settings and shows its verified name, or only the
+  HTTP status and the Meta error code when it fails (never the text Meta answered).
+- **Institution**: the WhatsApp number shown to students (E.164, such as `+57 300 123 4567`) and the contact of a
+  person (email address, phone or office, up to 200 characters) that Jedomi offers when a student needs one.
+- **Templates**: the names of the approved templates and their language code (default: the site language).
+- **Limits and costs**: messages per minute, block time, conversation turns, AI response timeout, monthly message limit
+  per student and opt-out error codes.
+- **Staff**: tools for teachers, managers and administrators, off by default. **Staff tools on WhatsApp** offers the
+  read tools of Telegram (database queries, site overview, web service and admin setting search, agent list, and the
+  manager reports `inactive_users`, `courses_without_teacher` and `students_at_risk` for administrators and managers)
+  with their usual role and permission checks. `my_courses` (the courses of the user, with their role in each one) is
+  offered to teachers, managers and administrators whether the staff tools are on or off. **Staff changes on WhatsApp**: none (default, read only), non-critical (web
+  service functions allowed for the role, admin settings and agents) or all (critical changes too, with the
+  confirmation word). **Days a staff link can go unused**: 1 to 30, default 7 (students: 30). Turning the staff tools
+  on sends data of other users (names, grades, query results) to Meta in the answers and confirmation cards.
+- **Access by role**: the roles whose users can use Jedomi on WhatsApp. Site administrators always have access.
+- **Usage per month** (below the form): the WhatsApp messages of all users in each of the last 12 months, newest
+  first: messages received, service replies, templates and media received. No user is named. Meta bills the
+  templates and the conversations, so check the cost in the billing of the WhatsApp Business Account.
+
+### Institution setup
+
+Do these steps once, in this order. The Jedomi step goes before the webhook, because Meta checks the verify token as
+soon as the webhook is saved.
+
+1. Create the business portfolio at business.facebook.com with the Facebook account of the administrator, and start
+   the business verification (Business settings > Security center > Business verification).
+2. Create the app at developers.facebook.com (My Apps > Create App) with the WhatsApp use case, linked to the
+   portfolio. This creates the WhatsApp Business Account of the institution.
+3. Register the number of the institution (Use cases > Customize (WhatsApp) > API Setup > Add phone number), verify it by SMS or call and
+   request the display name.
+4. Add a payment method to the WhatsApp Business Account (WhatsApp Manager > Settings > Payment methods).
+5. Create a system user (Business settings > Users > System users) and give it full control of three assets, each
+   under Business settings > Accounts > the asset > Assign people:
+   - **Apps**: the Meta app. Without it, the token wizard shows no permissions.
+   - **Messaging accounts**: the WhatsApp Business Account (WABA) that owns the number (for the test number, *Test
+     WhatsApp Business Account*). Without it, every send fails with `code=10 (#10) Viewer cannot access the provided
+     Paid Message Account`. **Check connection** can still pass, because it only reads the number.
+   - **WhatsApp accounts**: the phone number.
+
+   Only a business portfolio admin can assign people, so request the three assignments at once, and check that the
+   system user is listed in the People tab of each asset. Then generate a permanent token (expiration Never) with
+   `whatsapp_business_messaging` and `whatsapp_business_management`. Assets assigned later apply to the same token;
+   generate a new one only if its permissions change or it is revoked. Copy the App Secret from App settings > Basic >
+   App secret (Show).
+6. In Jedomi AI Sidebar > Integrations > WhatsApp, enter the phone number ID, the WhatsApp Business Account ID, the token, the App
+   Secret and a verify token you choose, save, and select **Check connection**.
+7. In the app, go to Use cases > Customize (WhatsApp) > Configuration > Webhook: paste the webhook URL shown by Jedomi as the Callback URL,
+   enter the same verify token and select Verify and save. Then, under Webhook fields, subscribe to `messages`.
+8. In WhatsApp Manager, create the utility templates below and wait for their approval. Enter their names, if you
+   changed them, and their language in Jedomi.
+9. Enter the contact of a person, the roles allowed and the limits, enable the integration and save.
+
+### Confirmations and staff links
+
+A change asked for on WhatsApp is held until the user answers its card, which shows the data of the change, a short
+reference (such as `Action #3FA2`) and that it expires in 15 minutes. A non-critical change has the **Confirm** and
+**Cancel** buttons, and `SÍ`/`NO` also work while it is the only change waiting; a critical change has only **Cancel**
+and runs when the user types the confirmation word (the Confirm label in capitals in the language of the user:
+`CONFIRMAR` in Spanish, `CONFIRM` in English). With two or more critical changes waiting, the word alone runs none of
+them and asks for the reference of the card: `CONFIRMAR #3FA2` (the `#` is optional) runs only that change, and a
+reference no waiting change has runs nothing. With two or more changes waiting, `SÍ`/`NO` answers none of them and the
+user is asked to use the buttons. A card is sent only while the 24-hour window is open: otherwise nothing is held and
+the user asks again. When the number or WhatsApp identity of a member of the staff
+changes, the link is removed and must be created again from the profile; a student's link moves to the new identity.
+
+WhatsApp cannot hold a PIN safely (a message cannot be deleted and stays in the history of Meta), so it has its own
+setting, **Block changes of administrators and managers** (staff section, off by default); the Telegram PIN setting does not
+affect WhatsApp. When it is on, administrators and managers are not offered the write tools on WhatsApp and the AI
+tells them to make changes on Telegram or in the Jedomi web chat; a write called anyway is still refused. When it is
+off, their changes are protected by the verified link, the staff link expiry (7 days by default), the unlinking when
+their number changes, the confirmation card and the `CONFIRMAR` word for critical actions. With the staff tools on,
+the AI calls a write tool directly instead of asking for confirmation in its own words (the card does that), and never
+names internal functions or tools to the user.
+
+Students then link their account from their profile (Jedomi on WhatsApp): they accept the consent text, choose the
+messages they want (chat and grade notifications) and send the one-time code (valid for 10 minutes) from their own
+WhatsApp account: the link of the profile opens WhatsApp with `JEDOMI <code>`. On WhatsApp, `AYUDA`/`HELP` lists the
+commands, `NUEVO`/`NEW` starts a new conversation, `BAJA`/`STOP` stops the messages, `ALTA`/`START` restarts them and
+`DESVINCULAR`/`UNLINK` removes the link and its data (the link can also be removed from the profile). Commands are
+read in any case, with or without a leading `/`.
+
+### Voice notes, photos and documents
+
+A voice note or an audio file is transcribed and answered; it needs audio processing on in the AI service settings,
+otherwise the student is asked for text. Photos (JPG, PNG, WEBP) are read by the vision model, and documents (PDF,
+Word and PowerPoint) are read like the files of the web chat, with their caption as the question. Each file is
+downloaded from Meta in two steps with the access token, up to 16 MB, under the same type and size rules as the other
+channels, and the temporary file is removed after it is read. A type Jedomi cannot read is refused before it is
+downloaded; a video or a sticker gets a request for text. WhatsApp sends one file per message, so several photos sent
+together are answered one by one. Jedomi always answers in text on WhatsApp: it does not send spoken answers.
+
+### Templates to approve in Meta
+
+Both templates use the utility category and the language set in Jedomi. The variables must be exactly these:
+
+| Template | Variables of the body | Sent when |
+|---|---|---|
+| `grade_posted` | `{{1}}` course, `{{2}}` activity, `{{3}}` grade | A grade is posted and the student accepted grade notifications |
+| `reply_ready` | none | An answer is ready while the 24-hour window of the student is closed |
+
+### Local development with the Meta test number
+
+1. Create a test app with the WhatsApp use case. Meta assigns a test number (free messages for 90 days, according to
+   its console) and the pre-approved `hello_world` template.
+2. Add up to five recipient numbers in Use cases > Customize (WhatsApp) > API Setup and confirm each one with the code Meta sends. Sending to
+   any other number fails with error 131030.
+3. Copy the temporary access token (it expires within a few hours; use it only for a quick test, then create the permanent system-user token) and the App Secret.
+4. Open an HTTPS tunnel (for example a Cloudflare tunnel) to the local Moodle and set it as `wwwroot`.
+5. Enter the settings in Jedomi AI Sidebar > Integrations > WhatsApp, then configure the webhook in the app with the tunnel URL and
+   the verify token, and subscribe to `messages`.
+6. Send `hello_world` to your phone from API Setup to open the conversation, then write to the test number.
+
+There is no sandbox: the test number is the development environment. The tunnel URL changes on every start, so
+update the webhook in the app each time.
+
+### Limits
+
+- **Tools**: students get the tools of students (their courses, grades and assignments). Teachers, managers and
+  administrators get the staff tools only when they are turned on (see Settings).
+- **Messages per minute**: a student over the limit is blocked for the block time set in the limits section.
+- **24-hour window**: Meta allows free-form messages only within 24 hours of the last message of the student. A reply
+  that finds the window closed is held, and the `reply_ready` template tells the student to write any message to see
+  it. Outside the window only approved templates are sent.
+- **Monthly limit**: messages Jedomi sends to each student per month (answers, notices and templates); 0 means no
+  limit. At the limit the student gets a single notice (sent while the 24-hour window is open) and Jedomi stops
+  answering until the next month. The answers to `AYUDA`, `BAJA`, `ALTA` and `DESVINCULAR` are not limited, so a
+  student can always stop the messages or unlink.
+- **Templates**: a template is sent only to a user who may get that kind of message now: WhatsApp on, active account,
+  role allowed, consent for that category (grade notifications for `grade_posted`, chat for `reply_ready`), link not
+  expired, messages not stopped and monthly limit not reached. A template not sent is logged with its reason only.
+  Grade notifications are sent for assignment grades the student can see, once per grade, from a background task
+  (cron must run).
+- **Opt-out error codes**: a failed delivery with one of these codes marks the student as opted out. Meta documents only
+  `131050`; confirm the list with your number before relying on it.
+- **Grade notifications**: enable them in only one plugin, Message Hub or Jedomi, so students do not get the same
+  notification twice.
+
+### Privacy
+
+Messages, the answers of Jedomi and the course data needed to answer them go through WhatsApp, a service of Meta, and
+are processed by Meta under its terms. Students accept this in the consent text before linking. Jedomi logs WhatsApp
+users only by a pseudonym, never by their number, profile name or the text of their messages. Unlinking removes the
+link and the conversation data of the student. To disconnect the site from Meta, use **Delete the saved Cloud API
+data** (see Settings); the data kept by Meta is managed in the Meta app and the WhatsApp Business Account of the
+institution.
 
 ## Anonymisation
 
@@ -289,13 +482,62 @@ is set in the General tab too ("Maximum rows per query (web chat)", `sql_row_lim
 fixed limits.
 
 Row locking clauses (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`, `NOWAIT`, `SKIP LOCKED`) are rejected for every
-user, site administrators included. A user who does not manage every course writes a single `SELECT` with `FROM`,
+user, site administrators included. A user who is not a site administrator (managers and site-level course editors
+included) writes a single `SELECT` with `FROM`,
 `[LEFT] JOIN ... ON`, `WHERE` conditions joined by `AND`, `GROUP BY`, `HAVING`, `ORDER BY` and `LIMIT`, and only the
 functions `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`, `ROUND` and `COALESCE`; the course filter must be in `WHERE` or in a join,
 never only in `HAVING`.
 
 A course backup asked to the AI by an administrator can only be copied to an existing folder inside dataroot (given
 relative to dataroot or absolute); any other folder, `..` or a symbolic link leading out of dataroot is refused.
+
+## Manager reports
+
+Administrators and managers get three read-only report tools in the web chat, Telegram, WhatsApp (only while
+**Staff tools on WhatsApp** is on, as the other staff read tools) and the scheduled agents. They answer the manager
+quick actions "Inactive users", "No teacher" and "Global risk" with Moodle APIs instead of SQL, so they work for
+managers who are not site administrators (whose SQL goes through the teacher rules). Teachers and students are not
+offered them.
+
+| Tool | Arguments | Capability checked in each course | Returns |
+| --- | --- | --- | --- |
+| `inactive_users` | `days` (1-365, default 30), `courseid`, `limit` | `moodle/course:viewparticipants` | Users with an active enrolment whose last access to the site is older than `days` (never logged in included; suspended users left out): user id, full name, course, last access |
+| `courses_without_teacher` | `courseid`, `limit` | `moodle/course:viewparticipants` | Courses without a teacher (see below): id, short name, name, visible |
+| `students_at_risk` | `threshold` (0-100, default 50), `days` (1-365, default 30), `courseid`, `limit` | `moodle/grade:viewall` | Students whose course total is below `threshold` percent or who have not accessed the course in `days`: user id, full name, course, course total percentage, last course access, reasons; and the count per course |
+
+Each tool reads at most 200 courses (`truncated` says when there were more) and returns at most `limit` rows (1-100,
+default 20) with the `total` of matches. The site course, hidden courses the user cannot see and excluded courses are
+never read. Only the user id and full name of people are returned, and the full name is anonymised like the other tool
+results.
+
+- **Groups**: in a course whose group mode is separate groups, a user without `moodle/site:accessallgroups` in the
+  course only gets the members of the groups they belong to (all of them when they are in several, nobody when they
+  are in none), as on the participants page and in the grader report. Applies to `inactive_users` and
+  `students_at_risk`.
+- **Hidden grades**: `students_at_risk` reads the course total as the gradebook last computed it (courses waiting for a
+  regrade are listed in `courses_pending_regrade`; the report never regrades). A course total hidden from the user
+  (the course total item, or the grade of one student) is only used with `moodle/grade:viewhidden` in the course;
+  without it that student gets no percentage and no `low_grade` reason, and can only be at risk for inactivity.
+- **New enrolments**: in `students_at_risk`, a student whose earliest active enrolment in the course started within
+  the last `days` days (its start date, or its creation date when it has none) is not `inactive`. A course total
+  strictly below `threshold` is `low_grade`; a course total without a usable range gives no percentage.
+- **Inherited teachers**: `courses_without_teacher` counts a teacher when an active user (neither suspended nor
+  deleted) holds a role of the teacher or editing teacher archetype in a parent category of the course (with or
+  without an enrolment), or in the course itself with an active enrolment in it. A course teacher whose enrolment is
+  suspended, ended or missing does not count; assignments in the system context are not counted.
+- **Partial results**: each course is read apart from the others. A course that fails is skipped, its id is listed in
+  `courses_failed` and the technical log keeps the course id with the class of the error (never its message). A call
+  stops between two courses after 20 seconds (`manager_report_tool::TIME_BUDGET`): `stopped_early` and `truncated` are
+  then true and the result holds the courses read so far (`courses_read`).
+
+## Own data tools
+
+The own data tools (web chat, Telegram, WhatsApp and scheduled agents) always read the user of the channel, never
+another user.
+Students get `my_courses`, `my_grades` and `my_assignments`; teachers, managers and administrators get `my_courses`,
+whose courses give the roles of the user in each one and `is_teacher`. The instructions of every channel tell the AI to
+use these tools for questions about the current user and never to guess the id, username or email of the current user
+in SQL or web service calls.
 
 ## Course exclusion
 
@@ -307,10 +549,12 @@ An excluded course is outside Jedomi, not only without the panel:
 - **Role outside a course** (site home, dashboard, Telegram, scheduled agents, companion web service): computed
   ignoring excluded courses. A teacher whose taught courses are all excluded is a student there.
 - **Web chat**: the panel is not shown in an excluded course, and the server refuses any request whose signed course is
-  excluded (`course_unavailable`) in `chatproxy.php`, `conversation.php`, `extract_file.php` and `read_file.php`, not
+  excluded (`course_unavailable`) in `chatproxy.php`, the conversation history web services
+  (`local_jedomi_get_conversation`, `local_jedomi_update_conversation`), `extract_file.php` and `read_file.php`, not
   only in the page.
 - **Teacher tools**: the course lists signed for the chat and Telegram, the courses named to the AI in Telegram, the
-  own data tools (`my_courses`, `my_grades`, `my_assignments`) and `document_read` leave excluded courses out.
+  own data tools (`my_courses`, `my_grades`, `my_assignments`) and `document_read` leave excluded courses out, and so
+  do the manager reports (`inactive_users`, `courses_without_teacher`, `students_at_risk`).
 - **Web service calls** (every channel, only while some course is outside Jedomi): the AI can only call a reduced set
   of about 40 functions (`ws_runner::RESTRICTED_ALLOWLIST`: course contents and lists, enrolled users, groups, grades,
   completion, assignments, forums, quizzes, calendar events, notes, users and messages); any other function is refused
@@ -329,14 +573,15 @@ An excluded course is outside Jedomi, not only without the panel:
   not exist names no course and is left to the function. Results drop the courses of the course-listing functions,
   any listed record whose `courseid` or `course` is excluded, and the excluded courses of nested course lists
   (`courses`, `enrolledcourses` of users).
-- **Teacher SQL**: a user who does not manage every course can only read courses they manage that are in Jedomi; a query
+- **Teacher SQL**: a user who is not a site administrator can only read courses they manage that are in Jedomi; a query
   that names an excluded course is rejected (`sql_course_rejected`).
 - **Agents**: an agent cannot be saved, nor previewed, in a context of an excluded course. An existing agent whose
   context is in an excluded course does not run: it stays enabled, its last error says why and it runs again at its
   next hour once the course is back in Jedomi. An agent of a user whose role drops runs with the lower role.
 - **Site administrators and users who manage every course**: excluded courses are also left out of their course-level
-  tools (web service calls naming a course, `document_read`, agents). Their SQL is site-wide, with no course allowlist,
-  and is not limited by the course exclusion.
+  tools (web service calls naming a course, `document_read`, agents). Only the SQL of site administrators is site-wide,
+  with no course allowlist, and is not limited by the course exclusion; managers and site-level course editors go
+  through the teacher SQL rules.
 
 ## Web chat usage limits
 

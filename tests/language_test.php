@@ -63,8 +63,8 @@ final class language_test extends \basic_testcase {
 
         // Families whose key is built at run time: help buttons (addHelpButton($field, $field)), anonymisation levels
         // (privacy_settings_form), API roles (apis_tab), course modes (course_settings_form), creator reasons
-        // (agent_runner), profiler origins (query_log report entity), spoken placeholders (speech_service), Telegram guide steps
-        // (integrations_tab), tool progress labels (webhook_handler, by the name of the tool the AI calls) and the
+        // (agent_runner), profiler origins (query_log report entity), spoken placeholders (speech_service), Telegram and WhatsApp
+        // guide steps (integrations_tab), tool progress labels (webhook_handler, by the name of the tool the AI calls) and the
         // corners, sides, distances and length errors of personalization_settings_form, and the verification results of
         // the custom AI service (custom_verify_<reason>, verify_custom_service and settings_extension).
         $dynamic = [
@@ -77,6 +77,7 @@ final class language_test extends \basic_testcase {
             '/^query_profiler_origin_/',
             '/^speech_placeholder_/',
             '/^telegram_step(U?\d)_(title|desc)$/',
+            '/^whatsapp_step(U?\d)_(title|desc)$/',
             '/^tool_progress_/',
             '/^personalization_(corner|side|offset)_/',
             '/^personalization_[a-z_]+_toolong$/',
@@ -152,5 +153,26 @@ final class language_test extends \basic_testcase {
             $this->assertStringContainsString('.txt', self::plugin_spanish_string($key), $key);
         }
         $this->assertStringContainsString('also need', get_string('custom_docservice_url_help', 'local_jedomi'));
+    }
+
+    /**
+     * Every cache definition declared in db/caches.php has its cachedef_ string in English and in Spanish, so the cache
+     * administration page never shows a missing string.
+     *
+     * @return void
+     */
+    public function test_every_cache_definition_has_a_name(): void {
+        $definitions = [];
+        include(dirname(__DIR__) . '/db/caches.php');
+        $this->assertNotEmpty($definitions);
+
+        $en = get_string_manager()->load_component_strings('local_jedomi', 'en', true);
+        $es = self::plugin_spanish_strings();
+        foreach (array_keys($definitions) as $name) {
+            $this->assertArrayHasKey("cachedef_{$name}", $en, "en/cachedef_{$name} is missing");
+            $this->assertNotSame('', trim($en["cachedef_{$name}"]), "en/cachedef_{$name} is empty");
+            $this->assertArrayHasKey("cachedef_{$name}", $es, "es/cachedef_{$name} is missing");
+            $this->assertNotSame('', trim($es["cachedef_{$name}"]), "es/cachedef_{$name} is empty");
+        }
     }
 }

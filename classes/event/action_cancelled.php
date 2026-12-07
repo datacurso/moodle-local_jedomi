@@ -23,7 +23,7 @@ namespace local_jedomi\event;
  *
  * Extra data in other:
  * - string action: name of the action (tool), never its arguments.
- * - string channel: web or telegram.
+ * - string channel: web, telegram or whatsapp.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>

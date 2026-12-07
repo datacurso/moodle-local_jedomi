@@ -397,7 +397,9 @@ final class preview_runner_test extends \advanced_testcase {
             $this->assertNull($step['error'], "The preview must run {$step['tool']} with the permissions of its user");
         }
         [, $system, $tools] = \local_jedomi\task\agent_runner::run_conditions($adminid, 'site', null);
-        $this->assertSame($tools, $fake->calls[0]['tools'], 'The preview offers the tools of the scheduled run');
+        // Compared as JSON: tools without parameters hold a new empty object on each build.
+        $offered = json_encode($fake->calls[0]['tools']);
+        $this->assertSame(json_encode($tools), $offered, 'The preview offers the tools of the scheduled run');
         $this->assertSame($system, $fake->calls[0]['messages'][0], 'The preview gives the instructions of the scheduled run');
     }
 

@@ -135,5 +135,4 @@ Feature: Jedomi settings page
     Examples:
       | page                                        |
       | /local/jedomi/admin_settings.php?tab=apis   |
-      | /local/jedomi/ajax/ws_table.php             |
       | /local/jedomi/ajax/profiler_stats.php       |

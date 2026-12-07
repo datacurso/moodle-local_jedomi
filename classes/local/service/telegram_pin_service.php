@@ -74,7 +74,19 @@ class telegram_pin_service {
      * @return bool
      */
     public static function is_required(int $userid): bool {
-        return $userid > 0 && self::is_enabled() && in_array(\local_jedomi_get_user_role_for_user($userid), self::ROLES, true);
+        return self::is_enabled() && self::has_pin_role($userid);
+    }
+
+    /**
+     * Whether the user has a role that can need a PIN (administrator or manager), whatever the setting. Each channel
+     * builds its PIN rule on it with its own setting: telegram_require_pin here, whatsapp_require_pin on WhatsApp
+     * (\local_jedomi\whatsapp\whatsapp_limits::pin_required()).
+     *
+     * @param int $userid Moodle user id.
+     * @return bool
+     */
+    public static function has_pin_role(int $userid): bool {
+        return $userid > 0 && in_array(\local_jedomi_get_user_role_for_user($userid), self::ROLES, true);
     }
 
     /**

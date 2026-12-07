@@ -130,9 +130,8 @@ const reload = async(root, state) => {
     tbody.classList.add('local_jedomi-admin-loading');
     try {
         const data = await Repository.getWsTable(state);
-        if (data.error) {
-            throw new Error(data.error);
-        }
+        // The counters of the pills are keyed by the type filter values.
+        const counts = {all: data.counts.all, Lectura: data.counts.read, Escritura: data.counts.write};
         const table = await Templates.renderForPromise('local_jedomi/admin/ws_table', {
             role: data.role,
             rows: data.rows,
@@ -143,7 +142,7 @@ const reload = async(root, state) => {
         const pagination = await Templates.renderForPromise('local_jedomi/admin/ws_pagination', data.pagination);
         Templates.replaceNodeContents(root.querySelector(Selectors.apis.pagination), pagination.html, pagination.js);
         root.querySelectorAll(Selectors.apis.count).forEach((counter) => {
-            counter.textContent = data.counts[counter.dataset.type];
+            counter.textContent = counts[counter.dataset.type];
         });
         root.querySelector(Selectors.apis.checkAll).checked = false;
         replaceUrl({...state, page: data.pagination.page});

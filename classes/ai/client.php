@@ -150,6 +150,16 @@ class client {
                 'duration_ms' => (int) round((microtime(true) - $start) * 1000),
             ] + error_message::log_detail($e));
             throw $e;
+        } catch (\Throwable $e) {
+            // A PHP error (a missing class of the provider, a type error) is logged with its class and where it was
+            // raised, never with its message, which may hold data.
+            \local_jedomi_log('AI_ERROR', [
+                'code' => 'php_error',
+                'component' => get_class($e),
+                'duration_ms' => (int) round((microtime(true) - $start) * 1000),
+                'where' => self::relative_path($e->getFile()) . ':' . $e->getLine(),
+            ]);
+            throw $e;
         }
 
         $choice = $response['choices'][0] ?? null;
@@ -183,6 +193,18 @@ class client {
             return self::DEFAULT_TIMEOUT;
         }
         return min(self::MAX_TIMEOUT, max(self::MIN_TIMEOUT, (int) $saved));
+    }
+
+    /**
+     * Path of a file relative to the Moodle root, so the log keeps no server path.
+     *
+     * @param string $path Absolute path.
+     * @return string
+     */
+    private static function relative_path(string $path): string {
+        global $CFG;
+        $root = rtrim($CFG->dirroot, '/') . '/';
+        return str_starts_with($path, $root) ? substr($path, strlen($root)) : basename($path);
     }
 
     /**
