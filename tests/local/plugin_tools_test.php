@@ -262,6 +262,21 @@ final class plugin_tools_test extends \advanced_testcase {
     }
 
     /**
+     * The same limit applies to any tool answer (the web services): an answer within the limit is returned as it is, one
+     * over it is replaced by the error of the plugin tools, which names the tool and nothing of the answer.
+     */
+    public function test_limit_result_applies_the_same_limit_to_any_tool_answer(): void {
+        $fits = str_repeat('x', plugin_tools::MAX_RESULT_BYTES);
+        $big = str_repeat('x', plugin_tools::MAX_RESULT_BYTES + 1);
+
+        $this->assertSame($fits, plugin_tools::limit_result($fits, 'ws_execute'));
+        $limited = json_decode(plugin_tools::limit_result($big, 'ws_execute'), true);
+
+        $this->assertSame(['error' => 'tool_result_too_large', 'tool' => 'ws_execute'], $limited);
+        $this->assertDebuggingCalled();
+    }
+
+    /**
      * A tool only reads when it says so; a tool that does not say it, says no or fails to answer changes something.
      */
     public function test_only_a_tool_that_declares_it_is_read_only(): void {

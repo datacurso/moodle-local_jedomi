@@ -35,6 +35,7 @@ use local_jedomi\form\personalization_settings_form;
 use local_jedomi\form\privacy_settings_form;
 use local_jedomi\form\telegram_settings_form;
 use local_jedomi\local\service\admin_settings_service;
+use local_jedomi\local\service\ws_bulk_service;
 use local_jedomi\output\admin\agents_tab;
 use local_jedomi\output\admin\apis_tab;
 use local_jedomi\output\admin\courses_tab;
@@ -188,6 +189,27 @@ switch ($tab) {
             );
             redirect(new moodle_url($pageurl, ['role' => $role]), $saved, null, notification::NOTIFY_SUCCESS);
         }
+        if (optional_param('action', '', PARAM_ALPHA) === 'bulkallowlist') {
+            require_sesskey();
+            $role = admin_settings_service::normalise_ws_role(required_param('api_role', PARAM_ALPHA));
+            $bulkcomponent = required_param('bulk_component', PARAM_COMPONENT);
+            $enable = required_param('bulk_state', PARAM_ALPHA) === 'enable';
+            $count = ws_bulk_service::set_enabled($role, $bulkcomponent, $enable);
+            $stringkey = 'ws_bulk_disabled';
+            if ($enable) {
+                $stringkey = 'ws_bulk_enabled';
+            }
+            $messagetype = notification::NOTIFY_WARNING;
+            if ($count > 0) {
+                $messagetype = notification::NOTIFY_SUCCESS;
+            }
+            redirect(
+                new moodle_url($pageurl, ['role' => $role, 'ap_component' => $bulkcomponent]),
+                get_string($stringkey, 'local_jedomi', ['count' => $count, 'component' => $bulkcomponent]),
+                null,
+                $messagetype
+            );
+        }
         $role = admin_settings_service::normalise_ws_role(optional_param('role', 'admin', PARAM_ALPHA));
         $search = optional_param('ap_search', '', PARAM_TEXT);
         $component = optional_param('ap_component', '', PARAM_COMPONENT);
@@ -202,7 +224,16 @@ switch ($tab) {
             optional_param('ap_page', 1, PARAM_INT),
             $perpage
         );
-        $content = new apis_tab($role, $table, admin_settings_service::get_ws_components(), $search, $component, $type, $perpage);
+        $content = new apis_tab(
+            $role,
+            $table,
+            admin_settings_service::get_ws_components(),
+            $search,
+            $component,
+            $type,
+            $perpage,
+            ws_bulk_service::write_functions($component)
+        );
         break;
 
     case 'agents':

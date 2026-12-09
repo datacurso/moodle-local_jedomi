@@ -100,4 +100,21 @@ final class public_api_test extends \advanced_testcase {
 
         $this->assertFalse(public_api::chat_available((int) $user->id, \context_course::instance($course->id)));
     }
+
+    /**
+     * A page of another plugin declares itself as the anonymous report of its component: the panel of that page then
+     * gets the restricted tools (see report_privacy), and a name that is not a plugin is a coding error.
+     */
+    public function test_a_page_declares_itself_as_an_anonymous_report(): void {
+        \local_jedomi\local\report_privacy::reset_declared_page_for_testing();
+        $this->assertSame('', \local_jedomi\local\report_privacy::declared_component());
+
+        public_api::mark_anonymous_report('local_jedomi', ['local_jedomi_validate_password', 'local_jedomi_save_feedback']);
+
+        $this->assertSame('local_jedomi', \local_jedomi\local\report_privacy::declared_component());
+        $this->assertSame(['local_jedomi_validate_password'], \local_jedomi\local\report_privacy::declared_functions());
+        \local_jedomi\local\report_privacy::reset_declared_page_for_testing();
+        $this->expectException(\coding_exception::class);
+        public_api::mark_anonymous_report('local_nosuchcomponent');
+    }
 }

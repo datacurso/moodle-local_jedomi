@@ -18,15 +18,18 @@ namespace local_jedomi\proxy;
 
 use local_jedomi\ai\client;
 use local_jedomi\ai\fake_ai_client;
+use local_jedomi\fixtures\fake_data_ws;
+use local_jedomi\local\report_privacy;
 
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/lib.php');
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_ai_client.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/ws/fake_data_ws.php');
 
 /**
- * 3278: the web chat opened from the Heatmap report does not hand out data of particular students, however the user
+ * 3278: the web chat opened from a report page does not hand out data of particular students, however the user
  * asks, and the dangerous actions stay with the administrators.
  *
  * @package    local_jedomi
@@ -37,8 +40,11 @@ require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_ai_client.php');
  * @covers     \local_jedomi\local\report_privacy
  */
 final class handler_report_privacy_test extends \advanced_testcase {
-    /** @var string Page of the Heatmap report. */
-    private const REPORT_PAGE = '/local/datacurso_heatmap/view.php';
+    /** @var string Component whose page opened the report in these tests. */
+    private const COMPONENT = 'local_jedomi';
+
+    /** @var string Read function of that component; the tests make it answer with the fixture. */
+    private const COMPONENT_FUNCTION = 'local_jedomi_validate_password';
 
     #[\Override]
     protected function setUp(): void {
@@ -68,6 +74,18 @@ final class handler_report_privacy_test extends \advanced_testcase {
         $this->getDataGenerator()->create_and_enrol($course, 'student', ['firstname' => 'Zelmira', 'lastname' => 'Quintanilla']);
         $this->getDataGenerator()->create_and_enrol($course, 'student', ['firstname' => 'Olegario', 'lastname' => 'Fuentealba']);
         return [$course, ['course_id' => (int) $course->id]];
+    }
+
+    /**
+     * The signed permissions of the chat opened from the report of the component: they carry the mark of the report.
+     *
+     * @param array $spt Signed permissions of the page.
+     * @return array
+     */
+    private function report_spt(array $spt): array {
+        $spt['source'] = report_privacy::source_for(self::COMPONENT);
+        $spt['report_functions'] = [self::COMPONENT_FUNCTION];
+        return $spt;
     }
 
     /**
@@ -174,7 +192,7 @@ final class handler_report_privacy_test extends \advanced_testcase {
             'wsname' => 'core_enrol_get_enrolled_users', 'params' => json_encode(['courseid' => $spt['course_id']])])]);
         $fake->enqueue_text('Two students did not open it.');
 
-        $this->ask($fake, $spt, 'admin', self::REPORT_PAGE, (int) get_admin()->id);
+        $this->ask($fake, $this->report_spt($spt), 'admin', '/course/view.php', (int) get_admin()->id);
 
         $this->assertNotContains('execute_sql', array_column(array_column($fake->calls[0]['tools'], 'function'), 'name'));
         $this->assertSame('student_data_not_available_from_report', $this->result($fake->calls[2], 'c1')['error']);
@@ -195,7 +213,7 @@ final class handler_report_privacy_test extends \advanced_testcase {
         }
         $fake->enqueue_text('I can only give you counts.');
 
-        $this->ask($fake, $spt, 'admin', self::REPORT_PAGE, (int) get_admin()->id);
+        $this->ask($fake, $this->report_spt($spt), 'admin', '/course/view.php', (int) get_admin()->id);
 
         foreach (['c1', 'c2', 'c3'] as $id) {
             $this->assertArrayNotHasKey('rows', $this->result($fake->calls[3], $id));
@@ -204,25 +222,41 @@ final class handler_report_privacy_test extends \advanced_testcase {
     }
 
     /**
-     * 3278: the web services that give no data of users still run from the report, and so do the Heatmap tools, so the
-     * counts are given.
+     * 3278: the web services that give no data of users still run from the report, and so do the read functions of the
+     * component that opened it, so the counts are given.
      */
-    public function test_counts_still_come_from_the_heatmap_tools_and_the_group_list(): void {
-        if (!class_exists(\local_datacurso_heatmap\local\ai\jedomi_hook::class)) {
-            $this->markTestSkipped('local_datacurso_heatmap with its Jedomi tools is not installed.');
-        }
-        set_config('aicourseenabled', 1, 'local_datacurso_heatmap');
+    public function test_counts_still_come_from_the_group_list_and_the_functions_of_the_component(): void {
+        global $DB;
+        $DB->update_record('external_functions', (object) [
+            'id' => $DB->get_field('external_functions', 'id', ['name' => self::COMPONENT_FUNCTION], MUST_EXIST),
+            'classname' => fake_data_ws::class,
+            'methodname' => 'fake_execute',
+            'classpath' => null,
+        ]);
+        fake_data_ws::$answers = [['payload' => 'counts']];
         $this->setAdminUser();
         [, $spt] = $this->setup_course();
         $fake = new fake_ai_client();
         $fake->enqueue_tool_calls([$this->call('c1', 'ws_execute', [
             'wsname' => 'core_group_get_course_groups', 'params' => json_encode(['courseid' => $spt['course_id']])])]);
+        $fake->enqueue_tool_calls([$this->call('c2', 'ws_execute', ['wsname' => self::COMPONENT_FUNCTION, 'params' => '{}'])]);
+        $fake->enqueue_tool_calls([$this->call('c3', 'ws_execute', ['wsname' => 'local_jedomi_save_feedback', 'params' => '{}'])]);
+        $fake->enqueue_tool_calls([$this->call('c4', 'ws_execute', ['wsname' => 'core_user_get_users', 'params' => '{}'])]);
+        $fake->enqueue_tool_calls([$this->call('c5', 'ws_execute', ['wsname' => 'local_jedomi_get_site_config', 'params' => '{}'])]);
         $fake->enqueue_text('Done.');
 
-        $this->ask($fake, $spt, 'admin', self::REPORT_PAGE, (int) get_admin()->id);
+        $this->ask($fake, $this->report_spt($spt), 'admin', '/course/view.php', (int) get_admin()->id);
 
-        $this->assertContains('heatmap_get_findings', array_column(array_column($fake->calls[0]['tools'], 'function'), 'name'));
-        $this->assertArrayNotHasKey('error', $this->result($fake->calls[1], 'c1'));
+        $this->assertArrayNotHasKey('error', $this->result($fake->calls[1], 'c1'), json_encode($this->result($fake->calls[1], 'c1')));
+        $this->assertArrayNotHasKey('error', $this->result($fake->calls[2], 'c2'), json_encode($this->result($fake->calls[2], 'c2')));
+        $this->assertSame('counts', json_decode($this->result($fake->calls[2], 'c2')['result'], true)['payload']);
+        $this->assertSame('student_data_not_available_from_report', $this->result($fake->calls[5], 'c3')['error']);
+        $this->assertSame('student_data_not_available_from_report', $this->result($fake->calls[5], 'c4')['error']);
+        $this->assertSame(
+            'student_data_not_available_from_report',
+            $this->result($fake->calls[5], 'c5')['error'],
+            'A read function of the component that the report did not list is refused.'
+        );
     }
 
     /**
@@ -234,7 +268,7 @@ final class handler_report_privacy_test extends \advanced_testcase {
         [, $spt] = $this->setup_course();
         $fake = new fake_ai_client();
         $fake->enqueue_text('Hello.');
-        $this->ask($fake, $spt, 'admin', self::REPORT_PAGE, (int) get_admin()->id);
+        $this->ask($fake, $this->report_spt($spt), 'admin', '/course/view.php', (int) get_admin()->id);
         $fake2 = new fake_ai_client();
         $fake2->enqueue_text('Hello.');
         $this->ask($fake2, $spt, 'admin', '/course/view.php', (int) get_admin()->id);
@@ -249,7 +283,7 @@ final class handler_report_privacy_test extends \advanced_testcase {
     public function test_a_report_session_stays_restricted_when_the_page_address_is_omitted_or_forged(): void {
         $this->setAdminUser();
         [, $spt] = $this->setup_course();
-        $spt['source'] = \local_jedomi\local\report_privacy::SOURCE;
+        $spt = $this->report_spt($spt);
         foreach (['', '/course/view.php', '/my/'] as $page) {
             $fake = new fake_ai_client();
             $fake->enqueue_tool_calls([$this->call('c1', 'execute_sql', $this->sql_for_names())]);
@@ -264,20 +298,6 @@ final class handler_report_privacy_test extends \advanced_testcase {
     }
 
     /**
-     * J-1: the page address still adds the restriction when the permissions do not carry the mark.
-     */
-    public function test_the_page_address_alone_still_restricts(): void {
-        $this->setAdminUser();
-        [, $spt] = $this->setup_course();
-        $fake = new fake_ai_client();
-        $fake->enqueue_text('Hello.');
-
-        $this->ask($fake, $spt, 'admin', self::REPORT_PAGE, (int) get_admin()->id);
-
-        $this->assertNotContains('execute_sql', array_column(array_column($fake->calls[0]['tools'], 'function'), 'name'));
-    }
-
-    /**
      * J-2: in report mode an administration tool and a tool of an unknown plugin are not offered and, called anyway,
      * are refused.
      */
@@ -289,29 +309,12 @@ final class handler_report_privacy_test extends \advanced_testcase {
         $fake->enqueue_tool_calls([$this->call('c2', 'otherplugin_list_users', [])]);
         $fake->enqueue_text('Counts only.');
 
-        $this->ask($fake, $spt, 'admin', self::REPORT_PAGE, (int) get_admin()->id);
+        $this->ask($fake, $this->report_spt($spt), 'admin', '/course/view.php', (int) get_admin()->id);
 
         $offered = array_column(array_column($fake->calls[0]['tools'], 'function'), 'name');
         $this->assertNotContains('admin_execute', $offered);
         $this->assertSame('student_data_not_available_from_report', $this->result($fake->calls[2], 'c1')['error']);
         $this->assertSame('student_data_not_available_from_report', $this->result($fake->calls[2], 'c2')['error']);
-    }
-
-    /**
-     * J-3: the address is checked as the browser sent it, before it is anonymised and cleaned, also with a site in a
-     * subdirectory.
-     */
-    public function test_the_raw_address_is_checked_with_a_subdirectory_site(): void {
-        global $CFG;
-        $CFG->wwwroot = 'https://example.com/moodle';
-        $this->setAdminUser();
-        [, $spt] = $this->setup_course();
-        $fake = new fake_ai_client();
-        $fake->enqueue_text('Hello.');
-
-        $this->ask($fake, $spt, 'admin', '/moodle/local/datacurso_heatmap/view.php?courseid=2', (int) get_admin()->id);
-
-        $this->assertNotContains('execute_sql', array_column(array_column($fake->calls[0]['tools'], 'function'), 'name'));
     }
 
     /**
@@ -331,8 +334,11 @@ final class handler_report_privacy_test extends \advanced_testcase {
             foreach (['admin_execute', 'admin_search', 'admin_describe', 'delete_agent', 'create_agent', 'send_messages'] as $tool) {
                 $this->assertNotContains($tool, $offered, "$role is not offered $tool");
             }
-            foreach (['core_user_delete_users' => ['userids' => [$victim->id]], 'core_course_delete_courses' => ['courseids' => [$course->id]]]
-                as $function => $params) {
+            $writes = [
+                'core_user_delete_users' => ['userids' => [$victim->id]],
+                'core_course_delete_courses' => ['courseids' => [$course->id]],
+            ];
+            foreach ($writes as $function => $params) {
                 $answer = json_decode(handler::run_tool('ws_execute', ['wsname' => $function, 'params' => json_encode($params)], $role), true);
                 $this->assertArrayHasKey('error', $answer, "$role cannot run $function");
             }

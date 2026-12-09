@@ -31,6 +31,7 @@
 namespace local_jedomi\external;
 
 use aiprovider_datacurso\local\plugin_settings;
+
 defined('MOODLE_INTERNAL') || die();
 
 require_once(__DIR__ . '/../../lib.php');
@@ -184,7 +185,7 @@ class extract_schema extends external_api {
         foreach ($tablesrs as $tablerow) {
             $tablename = $tablerow->table_name;
 
-            // The tables of Heatmap are never part of the schema the AI service gets.
+            // The tables that Jedomi hides are never part of the schema the AI service gets.
             if (\local_jedomi\schema\hidden_tables::is_hidden(self::without_db_prefix($tablename))) {
                 continue;
             }

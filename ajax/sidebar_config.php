@@ -71,13 +71,24 @@ try {
     // signed for the same course; otherwise a new one is signed for the course checked above.
     $sptraw = optional_param('spt', '', PARAM_RAW);
     $spt = $sptraw === '' ? null : json_decode($sptraw, true);
-    // The page of the Heatmap report gave the panel a signed token: the permissions are then signed as the report's,
+    // A report page gave the panel a signed token with its component: the permissions are then signed as the report's,
     // and permissions without that mark are not reused (the chat of the report is restricted by them, see report_privacy).
-    $reportsession = \local_jedomi\local\report_privacy::token_is_valid(
+    $reportlist = optional_param('reportfunctions', '', PARAM_RAW);
+    $reportfunctions = array_values(array_filter(explode(',', $reportlist), 'strlen'));
+    $reportcomponent = \local_jedomi\local\report_privacy::verified_component(
         optional_param('reportsig', '', PARAM_ALPHANUM),
-        (int) $USER->id
+        optional_param('reportcomponent', '', PARAM_COMPONENT),
+        (int) $USER->id,
+        $reportfunctions
     );
-    if (is_array($spt) && $reportsession && !\local_jedomi\local\report_privacy::is_report_session($spt)) {
+    $reportsource = '';
+    if ($reportcomponent !== '') {
+        $reportsource = \local_jedomi\local\report_privacy::source_for($reportcomponent);
+    }
+    if (
+        is_array($spt) && $reportsource !== ''
+        && (($spt['source'] ?? null) !== $reportsource || \local_jedomi\local\report_privacy::functions($spt) !== $reportfunctions)
+    ) {
         $spt = null;
     }
     if (is_array($spt)) {
@@ -91,7 +102,8 @@ try {
         require_sesskey();
         $spt = local_jedomi_generate_spt(
             local_jedomi_get_user_role(),
-            $reportsession ? \local_jedomi\local\report_privacy::SOURCE : ''
+            $reportsource,
+            $reportfunctions
         );
     }
 

@@ -191,27 +191,39 @@ final class hook_callbacks_test extends \advanced_testcase {
     }
 
     /**
-     * J-1: the footer of a page of the Heatmap report gives the panel a signed mark of it; no other page does.
+     * J-1: the footer of a page that declared itself a report of its component gives the panel a signed mark of it and the
+     * component; a page that did not declare it gets none.
      */
-    public function test_the_report_page_gives_the_panel_a_signed_mark(): void {
+    public function test_a_declared_report_page_gives_the_panel_a_signed_mark(): void {
         global $PAGE, $USER;
         [$course] = $this->student_in_course_with_quiz();
         set_config('plugin_enabled_local_jedomi', '1', 'aiprovider_datacurso');
 
-        foreach (['/local/datacurso_heatmap/view.php' => true, '/course/view.php' => false] as $path => $expected) {
+        foreach ([true, false] as $declared) {
+            \local_jedomi\local\report_privacy::reset_declared_page_for_testing();
+            if ($declared) {
+                \local_jedomi\public_api::mark_anonymous_report('local_jedomi', ['local_jedomi_validate_password']);
+            }
             $PAGE = new \moodle_page();
-            $PAGE->set_url(new \moodle_url($path, ['id' => $course->id]));
+            $PAGE->set_url(new \moodle_url('/course/view.php', ['id' => $course->id]));
             $PAGE->set_course($course);
             $PAGE->set_pagetype('course-view-topics');
             $PAGE->set_pagelayout('course');
             hook_callbacks::before_footer(new before_footer_html_generation($PAGE->get_renderer('core')));
             $code = $PAGE->requires->get_end_code();
 
-            $this->assertSame($expected, str_contains($code, 'reportsig'), $path);
-            if ($expected) {
-                $this->assertStringContainsString(\local_jedomi\local\report_privacy::token((int) $USER->id), $code);
+            $this->assertSame($declared, str_contains($code, 'reportsig'));
+            if ($declared) {
+                $this->assertStringContainsString(
+                    \local_jedomi\local\report_privacy::token((int) $USER->id, 'local_jedomi', ['local_jedomi_validate_password']),
+                    $code
+                );
+                $this->assertStringContainsString('reportcomponent', $code);
+                $this->assertStringContainsString('reportfunctions', $code);
+                $this->assertStringContainsString('local_jedomi_validate_password', $code);
             }
         }
+        \local_jedomi\local\report_privacy::reset_declared_page_for_testing();
     }
 
     /**

@@ -40,6 +40,8 @@ class apis_tab implements \core\output\named_templatable, \renderable, \templata
     protected string $type;
     /** @var int Current page size. */
     protected int $perpage;
+    /** @var string[] Functions of the filtered component that change data (listed when it is enabled as a whole). */
+    protected array $componentwrites;
 
     /**
      * Store the table and the current filters.
@@ -51,6 +53,7 @@ class apis_tab implements \core\output\named_templatable, \renderable, \templata
      * @param string $component Current component filter; empty for all.
      * @param string $type Current type filter, one of admin_settings_service::WS_TYPES.
      * @param int $perpage Current page size.
+     * @param string[] $componentwrites Functions of the filtered component that change data.
      */
     public function __construct(
         string $role,
@@ -59,7 +62,8 @@ class apis_tab implements \core\output\named_templatable, \renderable, \templata
         string $search,
         string $component,
         string $type,
-        int $perpage
+        int $perpage,
+        array $componentwrites = []
     ) {
         $this->role = $role;
         $this->table = $table;
@@ -68,6 +72,7 @@ class apis_tab implements \core\output\named_templatable, \renderable, \templata
         $this->component = $component;
         $this->type = $type;
         $this->perpage = $perpage;
+        $this->componentwrites = array_values($componentwrites);
     }
 
     /**
@@ -123,9 +128,13 @@ class apis_tab implements \core\output\named_templatable, \renderable, \templata
 
         return [
             'role' => $this->role,
+            'rolelabel' => get_string('api_role_' . $this->role, 'local_jedomi'),
             'actionurl' => (new \moodle_url('/local/jedomi/admin_settings.php', ['tab' => 'apis', 'role' => $this->role]))
                 ->out(false),
             'sesskey' => sesskey(),
+            'hascomponent' => $this->component !== '',
+            'component' => $this->component,
+            'writesjson' => json_encode($this->componentwrites),
             'roles' => $roles,
             'types' => $types,
             'search' => $this->search,

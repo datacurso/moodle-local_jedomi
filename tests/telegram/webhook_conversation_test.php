@@ -18,6 +18,7 @@ namespace local_jedomi\telegram;
 
 use local_jedomi\ai\client;
 use local_jedomi\ai\fake_ai_client;
+use local_jedomi\fixtures\fake_data_ws;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -26,6 +27,7 @@ require_once($CFG->dirroot . '/local/jedomi/lib.php');
 require_once($CFG->libdir . '/gradelib.php');
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_ai_client.php');
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_telegram_api_client.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/ws/fake_data_ws.php');
 
 /**
  * Tests for the conversation of a linked Telegram chat with the AI: permissions, context and actions.
@@ -1168,5 +1170,57 @@ final class webhook_conversation_test extends \advanced_testcase {
 
         $this->confirm_held('779000091', $callbackid);
         $this->assertSame('Original name', $DB->get_field('course', 'fullname', ['id' => $course->id]));
+    }
+
+    /**
+     * A read web service function that declares a capability only the site administrator holds, answered by the
+     * fixture, and allowed for the teacher role in the APIs tab.
+     *
+     * @return string Function name.
+     */
+    private function capability_guarded_function(): string {
+        global $DB;
+        $name = 'core_webservice_get_site_info';
+        $DB->update_record('external_functions', (object) [
+            'id' => $DB->get_field('external_functions', 'id', ['name' => $name], MUST_EXIST),
+            'classname' => fake_data_ws::class,
+            'methodname' => 'fake_execute',
+            'classpath' => null,
+            'capabilities' => 'moodle/site:config',
+        ]);
+        fake_data_ws::reset();
+        fake_data_ws::$answers = [['payload' => 'site data']];
+        set_config('ws_allowlist_teacher', json_encode([$name]), 'local_jedomi');
+        return $name;
+    }
+
+    /**
+     * 3447: ws_execute through Telegram runs as the Moodle user linked to the chat. A linked teacher without the
+     * capability the function declares is refused and the function does not run; the linked site administrator, who holds
+     * it, gets the data.
+     */
+    public function test_ws_execute_through_telegram_runs_with_the_permissions_of_the_linked_user(): void {
+        $name = $this->capability_guarded_function();
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->fresh_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $this->link((int) $teacher->id, '779000101');
+        $this->ai_uses('ws_execute', ['wsname' => $name, 'params' => '{}']);
+
+        $this->say('779000101', 'Give me the site data.');
+
+        $results = implode("\n", $this->tool_results($this->ai->calls[1]));
+        $this->assertStringContainsString('do not have any of the capabilities', $results);
+        $this->assertStringNotContainsString('site data', $results);
+        $this->assertSame(0, fake_data_ws::$runs, 'The function did not run for a user without the capability');
+
+        $admin = get_admin();
+        $this->link((int) $admin->id, '779000102');
+        $this->ai_uses('ws_execute', ['wsname' => $name, 'params' => '{}']);
+
+        $this->say('779000102', 'Give me the site data.');
+
+        $this->assertSame(1, fake_data_ws::$runs, 'The same function runs for the linked user who holds the capability');
+        $this->assertStringContainsString('site data', implode("\n", $this->tool_results($this->ai->calls[3])));
     }
 }

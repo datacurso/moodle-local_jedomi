@@ -60,6 +60,11 @@ export default {
         pageLink: '[data-action="local_jedomi/admin/apis/page"]',
         activePage: '[data-action="local_jedomi/admin/apis/page"][aria-current="page"]',
         saveForm: '[data-form="local_jedomi/admin/apis/save"]',
+        bulkForm: '[data-form="local_jedomi/admin/apis/bulk"]',
+        bulkComponent: '[data-form="local_jedomi/admin/apis/bulk"] [name="bulk_component"]',
+        bulkAction: '[data-action="local_jedomi/admin/apis/enable-all"], [data-action="local_jedomi/admin/apis/disable-all"]',
+        enableAll: '[data-action="local_jedomi/admin/apis/enable-all"]',
+        bulkHint: '[data-region="local_jedomi/admin/apis/bulk-hint"]',
     },
     profiler: {
         root: '[data-region="local_jedomi/admin/profiler"]',

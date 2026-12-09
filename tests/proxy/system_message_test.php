@@ -416,7 +416,7 @@ final class system_message_test extends \advanced_testcase {
     }
 
     /**
-     * 3279: the model reads the answer flags of the Heatmap tools: no data is said, never shown as 0%, and the figures
+     * 3279: the model reads the answer flags of the data tools: no data is said, never shown as 0%, and the figures
      * of a group that was not found are not given as the figures of the group asked for.
      */
     public function test_figures_rules_read_the_nodata_flag_and_the_group_the_answer_is_about(): void {
@@ -429,19 +429,26 @@ final class system_message_test extends \advanced_testcase {
         $this->assertStringContainsString('meta.groupname', $content);
         $this->assertStringContainsString('invalidgroup', $content);
         // Every group, period or metric is read with its own tool call; a figure is never taken from an earlier answer.
-        $this->assertStringContainsString('call the heatmap_* tool again for every different group', $content);
+        $this->assertStringContainsString('call the tool again for every different group', $content);
+        $this->assertStringNotContainsStringIgnoringCase('heatmap', $content);
         $this->assertStringContainsString('a group that is not in the group list does not exist', $content);
     }
 
     /**
-     * 3384: the share of a group that took part is the activepercent of the overview, never the reach of activities.
+     * 3447: no instruction names a plugin: the rules about tool answers, figures and the report privacy are generic.
      */
-    public function test_participation_of_a_group_is_read_from_the_overview(): void {
+    public function test_no_rule_of_the_system_message_names_a_plugin(): void {
         $this->resetAfterTest();
 
-        $content = system_message::build('teacher', [])['content'];
+        foreach (['admin', 'teacher', 'student'] as $role) {
+            $normal = system_message::build($role, [])['content'];
+            $report = system_message::build($role, [], ['report_mode' => true])['content'];
 
-        $this->assertStringContainsString('use activepercent', $content);
-        $this->assertStringContainsString('heatmap_get_report_overview', $content);
+            $this->assertStringNotContainsStringIgnoringCase('heatmap', $normal, $role);
+            $this->assertStringNotContainsStringIgnoringCase('heatmap', $report, $role);
+            $this->assertStringNotContainsString('_*', $normal, $role);
+            $this->assertStringContainsString('REPORT PRIVACY', $report, $role);
+            $this->assertStringNotContainsString('REPORT PRIVACY', $normal, $role);
+        }
     }
 }

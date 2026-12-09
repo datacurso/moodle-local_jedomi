@@ -24,7 +24,7 @@
     * none
 
     Data attributes required for JS:
-    * data-region="local_jedomi/admin/apis" on the root, with data-role
+    * data-region="local_jedomi/admin/apis" on the root, with data-role and data-role-label (the name of the role)
     * data-action="local_jedomi/admin/apis/type" on the type pills, with data-type and aria-pressed
     * data-region="local_jedomi/admin/apis/count" on the type counters, with data-type
     * data-action="local_jedomi/admin/apis/search" on the name search
@@ -33,11 +33,19 @@
       (select-all box, table body and row checkboxes)
     * data-region="local_jedomi/admin/apis/pagination" on the pagination
     * data-form="local_jedomi/admin/apis/save" on the form that saves the list
+    * data-form="local_jedomi/admin/apis/bulk" on the form that enables or disables a whole component, with data-writes
+      (JSON list of the functions of the component that change data) and the hidden field bulk_component
+    * data-action="local_jedomi/admin/apis/enable-all" and data-action="local_jedomi/admin/apis/disable-all" on its buttons
+    * data-region="local_jedomi/admin/apis/bulk-hint" on the hint shown while no component is chosen
 
     Context variables required for this template:
     * role string - Role key whose allowlist is shown
+    * rolelabel string - Name of that role
     * actionurl string - URL the form posts to
     * sesskey string - Session key
+    * hascomponent bool - Whether a component filter is chosen (the bulk buttons need one)
+    * component string - Component chosen in the filter
+    * writesjson string - JSON list of the functions of that component that change data
     * roles array - Role pills: key string, label string, url string, active bool
     * types array - Type pills: type string, label string, count int, active bool
     * search string - Current name search
@@ -49,8 +57,8 @@
 
     Example context (json):
     {
-        "role": "admin", "actionurl": "https://example.com/local/jedomi/admin_settings.php?tab=apis&role=admin",
-        "sesskey": "abc123",
+        "role": "admin", "rolelabel": "Admin", "actionurl": "https://example.com/local/jedomi/admin_settings.php?tab=apis&role=admin",
+        "sesskey": "abc123", "hascomponent": true, "component": "moodle", "writesjson": "[\\"core_course_delete_courses\\"]",
         "roles": [{"key": "admin", "label": "Administrator", "url": "#", "active": true}],
         "types": [{"type": "all", "label": "All", "count": 2, "active": true}],
         "search": "", "components": [{"value": "moodle", "selected": false}],
@@ -60,7 +68,7 @@
         "pagination": {"page": 1, "pages": 1, "total": 1, "pagelinks": [{"page": 1, "active": true}]}
     }
 }}
-<div class="local_jedomi-admin local_jedomi-admin-apis_tab" data-region="local_jedomi/admin/apis" data-role="{{role}}">
+<div class="local_jedomi-admin local_jedomi-admin-apis_tab" data-region="local_jedomi/admin/apis" data-role="{{role}}" data-role-label="{{rolelabel}}">
     <form method="post" action="{{actionurl}}" data-form="local_jedomi/admin/apis/save">
         <input type="hidden" name="sesskey" value="{{sesskey}}">
         <input type="hidden" name="action" value="saveallowlist">
@@ -115,6 +123,15 @@
                     </select>
                 </div>
 
+                <div class="mb-3 d-flex align-items-center flex-wrap">
+                    <span class="local_jedomi-admin-filter-label">{{#str}} ws_bulk_label, local_jedomi {{/str}}</span>
+                    <button type="submit" form="{{uniqid}}-ws-bulk" name="bulk_state" value="enable"
+                            class="btn btn-sm btn-outline-primary rounded-pill mr-2 mb-1" data-action="local_jedomi/admin/apis/enable-all"{{^hascomponent}} disabled{{/hascomponent}}>{{#str}} ws_enable_all, local_jedomi {{/str}}</button>
+                    <button type="submit" form="{{uniqid}}-ws-bulk" name="bulk_state" value="disable"
+                            class="btn btn-sm btn-outline-secondary rounded-pill mr-2 mb-1" data-action="local_jedomi/admin/apis/disable-all"{{^hascomponent}} disabled{{/hascomponent}}>{{#str}} ws_disable_all, local_jedomi {{/str}}</button>
+                    <small class="text-muted mb-1{{#hascomponent}} d-none{{/hascomponent}}" data-region="local_jedomi/admin/apis/bulk-hint">{{#str}} ws_bulk_pick_component, local_jedomi {{/str}}</small>
+                </div>
+
                 <div class="table-responsive" data-region="local_jedomi/admin/apis/table-wrap">
                     {{> local_jedomi/admin/ws_table }}
                 </div>
@@ -130,6 +147,12 @@
                 <button type="submit" class="btn btn-primary">{{#str}} savechanges, moodle {{/str}}</button>
             </div>
         </div>
+    </form>
+    <form method="post" action="{{actionurl}}" id="{{uniqid}}-ws-bulk" data-form="local_jedomi/admin/apis/bulk" data-writes="{{writesjson}}">
+        <input type="hidden" name="sesskey" value="{{sesskey}}">
+        <input type="hidden" name="action" value="bulkallowlist">
+        <input type="hidden" name="api_role" value="{{role}}">
+        <input type="hidden" name="bulk_component" value="{{component}}">
     </form>
 </div>
 {{#js}}

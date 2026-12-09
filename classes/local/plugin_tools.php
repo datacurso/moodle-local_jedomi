@@ -141,12 +141,24 @@ final class plugin_tools {
             debugging('Jedomi plugin tool ' . $tool->get_name() . ' failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return json_encode($error);
         }
-        if (strlen($result) > self::MAX_RESULT_BYTES) {
-            $message = 'Jedomi plugin tool ' . $tool->get_name() . ' answered ' . strlen($result) . ' bytes, over the limit.';
-            debugging($message, DEBUG_DEVELOPER);
-            return json_encode(['error' => 'tool_result_too_large', 'tool' => $tool->get_name()]);
+        return self::limit_result($result, $tool->get_name());
+    }
+
+    /**
+     * An answer of a data tool within the size limit: the answer itself, or, over MAX_RESULT_BYTES, the error
+     * {"error": "tool_result_too_large", "tool": name} that names no content. It applies to the plugin tools and to the
+     * web services alike, so no tool can flood the conversation and its cost.
+     *
+     * @param string $result Answer of the tool.
+     * @param string $toolname Name of the tool, for the error.
+     * @return string The answer or the error.
+     */
+    public static function limit_result(string $result, string $toolname): string {
+        if (strlen($result) <= self::MAX_RESULT_BYTES) {
+            return $result;
         }
-        return $result;
+        debugging('Jedomi tool ' . $toolname . ' answered ' . strlen($result) . ' bytes, over the limit.', DEBUG_DEVELOPER);
+        return json_encode(['error' => 'tool_result_too_large', 'tool' => $toolname]);
     }
 
     /**

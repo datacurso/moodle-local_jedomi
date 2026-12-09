@@ -74,7 +74,7 @@ export const isAvailable = () => !failed && (present || document.querySelector(P
  * Open the Jedomi panel with a suggested message in its message field, ready to be changed and sent by the user.
  *
  * @param {string|{prompt: string, source: ?string}} suggestion The text, or {prompt, source} where source names the
- *     calling plugin (for example local_datacurso_heatmap).
+ *     calling plugin (for example local_myplugin).
  * @returns {Promise<boolean>} True when the panel opened with the suggestion; false when Jedomi is not on the page,
  *     the panel could not be loaded or the text is empty.
  */

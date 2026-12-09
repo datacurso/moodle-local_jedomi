@@ -12,10 +12,12 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
 namespace local_jedomi\ai;
 
 /**
- * Figures in an answer that no Heatmap tool gave in this question (3279).
+ * Figures in an answer that no data tool gave in this question (3279).
  *
  * A model that answers a follow-up for another group or period from the figures of an earlier answer, or from nothing,
  * gives figures the report does not show. The web chat asks once for the tool call; a second answer with figures that
@@ -26,9 +28,6 @@ namespace local_jedomi\ai;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class figure_check {
-    /** @var string Prefix of the names of the Heatmap tools. */
-    public const TOOL_PREFIX = 'heatmap_';
-
     /**
      * The percentages and the counts of students an answer states, as plain numbers ("55", "8").
      *
@@ -74,10 +73,10 @@ final class figure_check {
     }
 
     /**
-     * The figures and hours of an answer that appear in none of the answers of the Heatmap tools of the question.
+     * The figures and hours of an answer that appear in none of the answers of the tools of the question.
      *
      * @param string $text Answer of the model.
-     * @param string[] $results Raw answers (JSON) of the Heatmap tools run in this question.
+     * @param string[] $results Raw answers (JSON) of the tools run in this question.
      * @return string[] Figures nobody gave; empty when every figure comes from a tool answer or there is none.
      */
     public static function ungrounded(string $text, array $results): array {
@@ -97,22 +96,37 @@ final class figure_check {
     }
 
     /**
-     * Whether a name is a Heatmap tool.
+     * The data of an answer of a tool: the text inside the {"result": "..."} wrapper of ws_execute, or the answer itself.
      *
-     * @param string $name Tool name.
-     * @return bool
+     * @param string $result Answer of a tool, as given to the model.
+     * @return string
      */
-    public static function is_heatmap_tool(string $name): bool {
-        return str_starts_with($name, self::TOOL_PREFIX);
+    public static function data_of(string $result): string {
+        $decoded = json_decode($result, true);
+        if (is_array($decoded) && array_keys($decoded) === ['result'] && is_string($decoded['result'])) {
+            return $decoded['result'];
+        }
+        return $result;
     }
 
     /**
-     * Whether every Heatmap answer of the question says that no student had activity in the period (3383).
+     * Whether an answer is an error of the tool: a JSON object with an "error" key.
+     *
+     * @param string $result Answer of a tool.
+     * @return bool
+     */
+    public static function is_error(string $result): bool {
+        $decoded = json_decode($result, true);
+        return is_array($decoded) && array_key_exists('error', $decoded);
+    }
+
+    /**
+     * Whether every data answer of the question says that no student had activity in the period (3383).
      *
      * An answer says it with `meta.nodata`, or, the overview, with `activestudents` 0. Then any count of students or
      * percentage in the answer of the model is wrong: the population the report counts is not who took part.
      *
-     * @param string[] $results Raw answers (JSON) of the Heatmap tools run in this question.
+     * @param string[] $results Raw answers (JSON) of the tools run in this question.
      * @return bool False when there is no answer, one cannot be read or one of them has activity.
      */
     public static function no_activity(array $results): bool {
@@ -141,7 +155,7 @@ final class figure_check {
     public static function no_activity_retry_message(): array {
         return [
             'role' => 'user',
-            'content' => 'Your previous answer has figures, but the heatmap_* tools say that no student had any activity in'
+            'content' => 'Your previous answer has figures, but the tools say that no student had any activity in'
                 . ' that period, so it was not shown. The students the report counts (meta.population, studentscounted) are not'
                 . ' participants. Answer again, in the language of the user, saying that no student had activity in the'
                 . ' period, and give no count of students and no percentage.',
@@ -156,10 +170,10 @@ final class figure_check {
     public static function retry_message(): array {
         return [
             'role' => 'user',
-            'content' => 'Your previous answer has figures that no heatmap_* tool gave for this question, so it was not shown.'
-                . ' Call the heatmap_* tool now with the group and the period of the last question of the user (the group id'
-                . ' comes from the group list of heatmap_get_report_overview), and answer only with what it returns. If the'
-                . ' group does not exist, or the tool says there is no data, say so and give no figure.',
+            'content' => 'Your previous answer has figures that no data tool gave for this question, so it was not shown.'
+                . ' Call the tool now with the group and the period of the last question of the user (find the group id with the'
+                . ' group list first), and answer only with what it returns. If the group does not exist, or the tool says'
+                . ' there is no data, say so and give no figure.',
         ];
     }
 }

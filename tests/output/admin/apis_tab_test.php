@@ -68,6 +68,29 @@ final class apis_tab_test extends \advanced_testcase {
     }
 
     /**
+     * With a component filter the tab offers to enable or disable all its functions, and carries the write functions
+     * that the confirmation lists.
+     */
+    public function test_export_offers_the_bulk_actions_for_the_filtered_component(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
+        $table = ['rows' => [], 'total' => 0, 'pages' => 1, 'page' => 1, 'count_all' => 0, 'count_read' => 0, 'count_write' => 0];
+        $writes = ['mod_forum_add_discussion', 'mod_forum_delete_post'];
+
+        $with = new apis_tab('teacher', $table, ['mod_forum'], '', 'mod_forum', 'all', 25, $writes);
+        $without = new apis_tab('teacher', $table, ['mod_forum'], '', '', 'all', 25);
+        $data = $with->export_for_template($PAGE->get_renderer('local_jedomi'));
+        $empty = $without->export_for_template($PAGE->get_renderer('local_jedomi'));
+
+        $this->assertSame(get_string('api_role_teacher', 'local_jedomi'), $data['rolelabel']);
+        $this->assertTrue($data['hascomponent']);
+        $this->assertSame($writes, json_decode($data['writesjson'], true));
+        $this->assertFalse($empty['hascomponent']);
+        $this->assertSame([], json_decode($empty['writesjson'], true));
+    }
+
+    /**
      * The rendered tab posts the allowlist of the role and marks write functions.
      *
      * @return void
@@ -84,6 +107,30 @@ final class apis_tab_test extends \advanced_testcase {
         $this->assertStringContainsString('name="sesskey" value="' . sesskey() . '"', $html);
         $this->assertStringContainsString('data-region="local_jedomi/admin/apis/rows"', $html);
         $this->assertStringContainsString('local_jedomi-ws-write', $html);
+    }
+
+    /**
+     * The rendered tab has the Enable all and Disable all buttons in a form of their own (the one that saves the list
+     * keeps its marks), posting the role, the component and the session key, and carries the write functions for the
+     * confirmation.
+     */
+    public function test_render_has_the_bulk_form_for_the_filtered_component(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
+        $table = ['rows' => [], 'total' => 0, 'pages' => 1, 'page' => 1, 'count_all' => 0, 'count_read' => 0, 'count_write' => 0];
+        $tab = new apis_tab('teacher', $table, ['mod_forum'], '', 'mod_forum', 'all', 25, ['mod_forum_add_discussion']);
+
+        $html = $PAGE->get_renderer('local_jedomi')->render($tab);
+
+        $this->assertStringContainsString('data-form="local_jedomi/admin/apis/bulk"', $html);
+        $this->assertStringContainsString('data-action="local_jedomi/admin/apis/enable-all"', $html);
+        $this->assertStringContainsString('data-action="local_jedomi/admin/apis/disable-all"', $html);
+        $this->assertStringContainsString('name="bulk_component" value="mod_forum"', $html);
+        $this->assertStringContainsString('name="action" value="bulkallowlist"', $html);
+        $this->assertStringContainsString('mod_forum_add_discussion', $html);
+        $this->assertStringContainsString(get_string('ws_enable_all', 'local_jedomi'), $html);
+        $this->assertStringContainsString(get_string('ws_disable_all', 'local_jedomi'), $html);
     }
 
     /**

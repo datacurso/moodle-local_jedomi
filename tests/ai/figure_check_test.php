@@ -12,10 +12,12 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
 namespace local_jedomi\ai;
 
 /**
- * Figures that no Heatmap tool gave (3279).
+ * Figures that no data tool gave in the question (3279).
  *
  * @package    local_jedomi
  * @category   test
@@ -42,8 +44,11 @@ final class figure_check_test extends \advanced_testcase {
 
         $this->assertSame(['40', '8'], figure_check::ungrounded('Alcance del 40%, 8 estudiantes.', [$result]));
         $this->assertSame(['55'], figure_check::ungrounded('Alcance del 55%.', []), 'Without any tool answer nothing is grounded.');
-        $this->assertSame(['5'], figure_check::ungrounded('5%', [json_encode(['reachpct' => 55, 'n' => 15])]),
-            'A number inside another number is not a match.');
+        $this->assertSame(
+            ['5'],
+            figure_check::ungrounded('5%', [json_encode(['reachpct' => 55, 'n' => 15])]),
+            'A number inside another number is not a match.'
+        );
     }
 
     public function test_a_peak_hour_is_grounded_only_by_an_hour_of_a_tool_answer(): void {
@@ -54,17 +59,36 @@ final class figure_check_test extends \advanced_testcase {
         $this->assertSame(['14'], figure_check::times('El pico fue a las 14 h y el segundo a las 14:30.'));
         $this->assertSame([], figure_check::ungrounded('La hora pico fue a las 15:00.', [$calendar]));
         $this->assertSame(['14'], figure_check::ungrounded('La hora pico fue a las 14:00.', [$calendar]));
-        $this->assertSame(['14'], figure_check::ungrounded('La hora pico fue a las 14:00.', [$map]),
-            '14 is the population here, not an hour.');
+        $this->assertSame(
+            ['14'],
+            figure_check::ungrounded('La hora pico fue a las 14:00.', [$map]),
+            '14 is the population here, not an hour.'
+        );
     }
 
-    public function test_it_knows_the_heatmap_tools(): void {
-        $this->assertTrue(figure_check::is_heatmap_tool('heatmap_get_course_map'));
-        $this->assertFalse(figure_check::is_heatmap_tool('execute_sql'));
-        $this->assertSame('user', figure_check::retry_message()['role']);
+    public function test_the_retry_message_asks_for_the_tool_call_without_naming_a_plugin(): void {
+        $message = figure_check::retry_message();
+
+        $this->assertSame('user', $message['role']);
+        $this->assertStringContainsString('no data tool gave', $message['content']);
+        $this->assertStringNotContainsStringIgnoringCase('heatmap', $message['content']);
+        $this->assertStringNotContainsString('_*', $message['content']);
     }
 
-    public function test_a_question_where_every_heatmap_answer_has_no_activity_is_detected(): void {
+    public function test_the_answer_of_a_web_service_is_unwrapped_to_its_data(): void {
+        $data = json_encode(['meta' => ['nodata' => true], 'reachpct' => 15]);
+
+        $this->assertSame($data, figure_check::data_of(json_encode(['result' => $data])));
+        $this->assertSame($data, figure_check::data_of($data), 'The answer of a plugin tool is already the data.');
+        $this->assertSame('not json', figure_check::data_of('not json'));
+        $this->assertSame(
+            json_encode(['result' => 5, 'x' => 1]),
+            figure_check::data_of(json_encode(['result' => 5, 'x' => 1])),
+            'Only the wrapper of ws_execute, a "result" text alone, is opened.'
+        );
+    }
+
+    public function test_a_question_where_every_data_answer_has_no_activity_is_detected(): void {
         $overview = json_encode(['meta' => ['nodata' => false, 'population' => 14], 'studentscounted' => 14, 'activestudents' => 0,
             'activepercent' => 0]);
         $map = json_encode(['meta' => ['nodata' => true, 'activestudents' => 0, 'population' => 14], 'activities' => []]);
@@ -75,6 +99,8 @@ final class figure_check_test extends \advanced_testcase {
         $this->assertFalse(figure_check::no_activity([$map, $withdata]), 'One answer with data: the figures can be real.');
         $this->assertFalse(figure_check::no_activity([]), 'No tool answer: nothing to say about the period.');
         $this->assertFalse(figure_check::no_activity(['not json', $map]));
-        $this->assertSame('user', figure_check::no_activity_retry_message()['role']);
+        $message = figure_check::no_activity_retry_message();
+        $this->assertSame('user', $message['role']);
+        $this->assertStringNotContainsStringIgnoringCase('heatmap', $message['content']);
     }
 }

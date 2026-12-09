@@ -27,7 +27,7 @@ namespace local_jedomi\ai;
  */
 final class leaked_output_test extends \basic_testcase {
     /** @var string[] Tool names of the tests. */
-    private const TOOLS = ['ws_search', 'ws_execute', 'execute_sql', 'heatmap_get_findings'];
+    private const TOOLS = ['ws_search', 'ws_execute', 'execute_sql', 'demo_get_findings'];
 
     /**
      * Texts and what is left after removing the thinking.
@@ -68,7 +68,7 @@ final class leaked_output_test extends \basic_testcase {
             'call with nested brackets' => ['ws_execute(wsname="x", params={"a": [1, (2)]})', true],
             'call over several lines' => ["execute_sql(\n  sql=\"SELECT 1\"\n)", true],
             'call after a sentence' => ["Let me look.\nws_search(query=\"a\")", true],
-            'call in a fence' => ["```\nheatmap_get_findings(courseid=2)\n```", true],
+            'call in a fence' => ["```\ndemo_get_findings(courseid=2)\n```", true],
             'call tag' => ['<tool_call>{"name":"ws_search"}</tool_call>', true],
             'json call' => ['{"name":"ws_search","arguments":{"query":"a"}}', true],
             'json call with parameters' => ['{"tool":"ws_search","parameters":{"query":"a"}}', true],
