@@ -1117,14 +1117,15 @@ class sql_guard {
     }
 
     /**
-     * Tell whether a table, given without the database prefix, holds sensitive data.
+     * Tell whether a table, given without the database prefix, holds sensitive data or is blocked by the administrator
+     * (see {@see \local_jedomi\schema\table_access}).
      *
      * @param string $table Table name without prefix.
      * @return bool
      */
     public static function is_sensitive_table(string $table): bool {
         $table = strtolower($table);
-        if (in_array($table, self::SENSITIVE_TABLES, true) || \local_jedomi\schema\hidden_tables::is_hidden($table)) {
+        if (in_array($table, self::SENSITIVE_TABLES, true) || !\local_jedomi\schema\table_access::is_allowed($table)) {
             return true;
         }
         foreach (self::SENSITIVE_TABLE_PREFIXES as $prefix) {

@@ -185,8 +185,8 @@ class extract_schema extends external_api {
         foreach ($tablesrs as $tablerow) {
             $tablename = $tablerow->table_name;
 
-            // The tables that Jedomi hides are never part of the schema the AI service gets.
-            if (\local_jedomi\schema\hidden_tables::is_hidden(self::without_db_prefix($tablename))) {
+            // The tables the administrator blocked are never part of the schema the AI service gets.
+            if (!\local_jedomi\schema\table_access::is_allowed(self::without_db_prefix($tablename))) {
                 continue;
             }
 
