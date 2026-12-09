@@ -20,10 +20,10 @@ use local_jedomi\schema\table_access;
 use local_jedomi\schema\table_components;
 
 /**
- * The Tables tab of the Jedomi settings: the database tables the AI may query, and saving the choice.
+ * The Tables tab of the Jedomi settings: the database tables the AI may query, and storing the choice.
  *
- * The choice itself is stored by {@see table_access}; this service lists the tables with their component and applies the
- * changes of the administrator.
+ * The choice itself is stored by {@see table_access}; this service lists the tables and the components they belong to, and
+ * stores the list the administrator chose (see {@see table_bulk_service}).
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -58,50 +58,6 @@ final class table_settings_service {
     }
 
     /**
-     * One page of the table list.
-     *
-     * @param string $search Text the table name must contain; empty for any.
-     * @param string $component Component the table must belong to; empty for any.
-     * @param int $page Page number, starting at 1; capped to the last page.
-     * @param int $perpage Rows per page, between 10 and 200.
-     * @return array{rows: array<int, array{name: string, component: string, checked: bool}>, total: int, pages: int,
-     *     page: int, count_all: int}
-     */
-    public static function get_table(string $search, string $component, int $page, int $perpage): array {
-        $perpage = max(10, min(200, $perpage));
-        $all = self::all_tables();
-        $filtered = self::filter($all, $search, $component);
-
-        $total = count($filtered);
-        $pages = max(1, (int) ceil($total / $perpage));
-        $page = min(max(1, $page), $pages);
-
-        $rows = [];
-        foreach (array_slice($filtered, ($page - 1) * $perpage, $perpage) as $table) {
-            $rows[] = [
-                'name' => $table,
-                'component' => table_components::component_of($table),
-                'checked' => table_access::is_allowed($table),
-            ];
-        }
-        return ['rows' => $rows, 'total' => $total, 'pages' => $pages, 'page' => $page, 'count_all' => count($all)];
-    }
-
-    /**
-     * Save the choice made on the tables that were shown; the tables decided on other pages or filters are kept.
-     *
-     * @param string[] $allowed Tables the AI may use, among the shown ones.
-     * @param string[] $shown Tables the administrator saw when saving.
-     * @return void
-     */
-    public static function save(array $allowed, array $shown): void {
-        $all = self::all_tables();
-        $shown = array_intersect(array_map('strtolower', $shown), $all);
-        $allowed = array_intersect(array_map('strtolower', $allowed), $shown);
-        self::store_allowed(array_merge(array_diff(table_access::filter_allowed($all), $shown), $allowed));
-    }
-
-    /**
      * Store the full list of tables the AI may use.
      *
      * @param string[] $allowed Tables of this site the AI may use.
@@ -113,22 +69,5 @@ final class table_settings_service {
         $overrides = array_values(array_filter($allowed, [table_access::class, 'is_default_blocked']));
         table_access::store(array_values(array_diff($all, $allowed)), $overrides);
         \local_jedomi\event\settings_updated::create_for_tab('tables')->trigger();
-    }
-
-    /**
-     * Tables that match a search and a component.
-     *
-     * @param string[] $tables Table names.
-     * @param string $search Text the name must contain, in any case; empty for any.
-     * @param string $component Component name; empty for any.
-     * @return string[]
-     */
-    private static function filter(array $tables, string $search, string $component): array {
-        $search = strtolower(trim($search));
-        return array_values(array_filter(
-            $tables,
-            static fn(string $table): bool => ($search === '' || str_contains($table, $search))
-                && ($component === '' || table_components::component_of($table) === $component)
-        ));
     }
 }

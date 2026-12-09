@@ -137,4 +137,104 @@ final class ws_bulk_service_test extends \advanced_testcase {
 
         $this->assertFalse(get_config('local_jedomi', 'ws_allowlist_student'));
     }
+
+    /**
+     * The ids the report checkboxes carry are resolved to function names; unknown and repeated ids are ignored.
+     */
+    public function test_names_of_ids_resolves_the_selection(): void {
+        global $DB;
+        $ids = $DB->get_records_menu('external_functions', ['name' => 'local_jedomi_save_feedback'], '', 'id, name');
+
+        $names = ws_bulk_service::names_of_ids(array_merge(array_keys($ids), array_keys($ids), [0, -3, 99999999]));
+
+        $this->assertSame(['local_jedomi_save_feedback'], $names);
+        $this->assertSame([], ws_bulk_service::names_of_ids([]));
+    }
+
+    /**
+     * Enabling a selection that has no write function is applied at once, and only the selected functions change.
+     */
+    public function test_enable_selection_without_writes_is_applied_and_keeps_the_rest(): void {
+        $this->resetAfterTest();
+        set_config('ws_allowlist_teacher', json_encode(['core_course_get_courses']), 'local_jedomi');
+
+        $result = ws_bulk_service::apply_selection('teacher', ['local_jedomi_validate_password'], true, false);
+
+        $this->assertTrue($result['applied']);
+        $this->assertSame(1, $result['count']);
+        $this->assertSame([], $result['writes']);
+        $this->assertEqualsCanonicalizing(
+            ['core_course_get_courses', 'local_jedomi_validate_password'],
+            \local_jedomi_get_role_allowlist('teacher')
+        );
+    }
+
+    /**
+     * Enabling a selection that has write functions changes nothing until it is confirmed, and says which ones they are.
+     */
+    public function test_enable_selection_with_writes_needs_confirmation(): void {
+        $this->resetAfterTest();
+        set_config('ws_allowlist_teacher', json_encode(['core_course_get_courses']), 'local_jedomi');
+        $selection = ['local_jedomi_validate_password', 'local_jedomi_save_feedback'];
+
+        $result = ws_bulk_service::apply_selection('teacher', $selection, true, false);
+
+        $this->assertFalse($result['applied']);
+        $this->assertSame(['local_jedomi_save_feedback'], $result['writes']);
+        $this->assertSame(['core_course_get_courses'], \local_jedomi_get_role_allowlist('teacher'));
+
+        $confirmed = ws_bulk_service::apply_selection('teacher', $selection, true, true);
+
+        $this->assertTrue($confirmed['applied']);
+        $this->assertSame(2, $confirmed['count']);
+        $this->assertEqualsCanonicalizing(
+            array_merge(['core_course_get_courses'], $selection),
+            \local_jedomi_get_role_allowlist('teacher')
+        );
+    }
+
+    /**
+     * Disabling a selection never asks for confirmation, and an administrator without a saved list keeps the rest.
+     */
+    public function test_disable_selection_needs_no_confirmation(): void {
+        $this->resetAfterTest();
+        unset_config('ws_allowlist_admin', 'local_jedomi');
+
+        $result = ws_bulk_service::apply_selection('admin', ['local_jedomi_save_feedback'], false, false);
+
+        $allowed = \local_jedomi_get_role_allowlist('admin');
+        $this->assertTrue($result['applied']);
+        $this->assertNotContains('local_jedomi_save_feedback', $allowed);
+        $this->assertContains('core_course_get_courses', $allowed);
+    }
+
+    /**
+     * Names that are not web service functions are dropped, and an empty selection changes nothing.
+     */
+    public function test_selection_ignores_unknown_names_and_an_empty_selection_changes_nothing(): void {
+        $this->resetAfterTest();
+        unset_config('ws_allowlist_student', 'local_jedomi');
+
+        $empty = ws_bulk_service::apply_selection('student', [], true, true);
+        $unknown = ws_bulk_service::apply_selection('student', ['no_such_function'], true, true);
+
+        $this->assertSame(0, $empty['count']);
+        $this->assertSame(0, $unknown['count']);
+        $this->assertFalse(get_config('local_jedomi', 'ws_allowlist_student'));
+    }
+
+    /**
+     * The whole component is a selection too: enabling it asks for confirmation when it has write functions.
+     */
+    public function test_a_whole_component_needs_confirmation_when_it_has_writes(): void {
+        $this->resetAfterTest();
+        set_config('ws_allowlist_teacher', json_encode([]), 'local_jedomi');
+        $names = array_keys(ws_bulk_service::functions_of(self::COMPONENT));
+
+        $pending = ws_bulk_service::apply_selection('teacher', $names, true, false);
+
+        $this->assertFalse($pending['applied']);
+        $this->assertEqualsCanonicalizing(ws_bulk_service::write_functions(self::COMPONENT), $pending['writes']);
+        $this->assertSame([], \local_jedomi_get_role_allowlist('teacher'));
+    }
 }

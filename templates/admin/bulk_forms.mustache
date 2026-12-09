@@ -1,0 +1,87 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_jedomi/admin/bulk_forms
+
+    The two forms above a report of the APIs and Tables tabs: one acts on the rows ticked in the report, the other on every
+    row of a component. Both post to the settings page, which checks the session key and the permission.
+
+    Classes required for JS:
+    * none
+
+    Data attributes required for JS:
+    * data-form="local_jedomi/admin/selection" on the form of the ticked rows; the local_jedomi/admin/selection module
+      fills its hidden field "selected" with the values of the ticked rows and enables its buttons while any is ticked
+    * data-region="local_jedomi/admin/selection/count" on the counter of ticked rows
+    * data-action="local_jedomi/admin/selection/submit" on its buttons
+
+    Context variables required for this template:
+    * actionurl string - URL the forms post to
+    * sesskey string - Session key
+    * hasrole bool - Whether the action depends on a role
+    * role string - Role key, posted as api_role
+    * selectionlabel string - Label of the form of the ticked rows, already translated
+    * selectionbuttons array - Buttons of that form: state string, label string, primary bool
+    * componentlabel string - Label of the form of a whole component, already translated
+    * componentbuttons array - Buttons of that form: state string, label string, primary bool
+    * components array - Components to choose from: value string
+    * uniqid string - Unique id, added by Moodle
+
+    Example context (json):
+    {
+        "actionurl": "https://example.com/local/jedomi/admin_settings.php?tab=apis",
+        "sesskey": "abc123", "hasrole": true, "role": "teacher",
+        "selectionlabel": "Selected rows:",
+        "selectionbuttons": [{"state": "enable", "label": "Enable selected", "primary": true}],
+        "componentlabel": "Whole component:",
+        "componentbuttons": [{"state": "enable", "label": "Enable all", "primary": false}],
+        "components": [{"value": "moodle"}]
+    }
+}}
+<div class="d-flex flex-wrap align-items-center justify-content-between mb-3">
+    <form method="post" action="{{actionurl}}" class="d-flex align-items-center flex-wrap mb-1 mr-3"
+          data-form="local_jedomi/admin/selection">
+        <input type="hidden" name="sesskey" value="{{sesskey}}">
+        <input type="hidden" name="action" value="bulkselected">
+        {{#hasrole}}<input type="hidden" name="api_role" value="{{role}}">{{/hasrole}}
+        <input type="hidden" name="selected" value="">
+        <span class="local_jedomi-admin-filter-label">{{selectionlabel}}</span>
+        {{#selectionbuttons}}
+        <button type="submit" name="bulk_state" value="{{state}}" disabled
+                class="btn btn-sm rounded-pill mr-2 {{#primary}}btn-outline-primary{{/primary}}{{^primary}}btn-outline-secondary{{/primary}}"
+                data-action="local_jedomi/admin/selection/submit">{{label}}</button>
+        {{/selectionbuttons}}
+        <small class="text-muted" data-region="local_jedomi/admin/selection/count" aria-live="polite">0</small>
+    </form>
+    <form method="post" action="{{actionurl}}" class="d-flex align-items-center flex-wrap mb-1">
+        <input type="hidden" name="sesskey" value="{{sesskey}}">
+        <input type="hidden" name="action" value="bulkcomponent">
+        {{#hasrole}}<input type="hidden" name="api_role" value="{{role}}">{{/hasrole}}
+        <label class="local_jedomi-admin-filter-label mb-0" for="{{uniqid}}-bulk-component">{{componentlabel}}</label>
+        <select id="{{uniqid}}-bulk-component" name="bulk_component" required
+                class="custom-select custom-select-sm form-select form-select-sm w-auto mr-2">
+            <option value="">{{#str}} component_all_choose, local_jedomi {{/str}}</option>
+            {{#components}}
+            <option value="{{value}}">{{value}}</option>
+            {{/components}}
+        </select>
+        {{#componentbuttons}}
+        <button type="submit" name="bulk_state" value="{{state}}"
+                class="btn btn-sm rounded-pill mr-2 {{#primary}}btn-outline-primary{{/primary}}{{^primary}}btn-outline-secondary{{/primary}}">{{label}}</button>
+        {{/componentbuttons}}
+    </form>
+</div>

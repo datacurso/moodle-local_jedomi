@@ -16,46 +16,39 @@
 
 namespace local_jedomi\output\admin;
 
-use local_jedomi\local\service\admin_settings_service;
-
 /**
  * Tables tab of the Jedomi settings: the database tables the AI may query.
+ *
+ * The tables are listed by the database tables system report; this tab adds the form that allows or blocks the selected
+ * rows and the one that allows or blocks every table of a component.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class tables_tab implements \core\output\named_templatable, \renderable, \templatable {
-    /** @var array Page of the table from table_settings_service::get_table(). */
-    protected array $table;
-    /** @var string[] Components for the component filter. */
+    /** @var string HTML of the tables report. */
+    protected string $report;
+    /** @var string[] Components that have tables. */
     protected array $components;
-    /** @var string Current name search. */
-    protected string $search;
-    /** @var string Current component filter. */
-    protected string $component;
-    /** @var int Current page size. */
-    protected int $perpage;
+    /** @var int Number of tables in the database. */
+    protected int $countall;
 
     /**
-     * Store the table and the current filters.
+     * Store the report, the components and the number of tables.
      *
-     * @param array $table Page of the table from table_settings_service::get_table().
-     * @param string[] $components Components for the component filter.
-     * @param string $search Current name search.
-     * @param string $component Current component filter; empty for all.
-     * @param int $perpage Current page size.
+     * @param string $report HTML of the tables report.
+     * @param string[] $components Components that have tables in this site.
+     * @param int $countall Number of tables in the database.
      */
-    public function __construct(array $table, array $components, string $search, string $component, int $perpage) {
-        $this->table = $table;
+    public function __construct(string $report, array $components, int $countall) {
+        $this->report = $report;
         $this->components = $components;
-        $this->search = $search;
-        $this->component = $component;
-        $this->perpage = $perpage;
+        $this->countall = $countall;
     }
 
     /**
-     * Export the filters, the rows and the pagination for the template.
+     * Export the bulk forms and the report for the template.
      *
      * @param \renderer_base $output Renderer used to render the tab.
      * @return array
@@ -63,26 +56,26 @@ class tables_tab implements \core\output\named_templatable, \renderable, \templa
     public function export_for_template(\renderer_base $output): array {
         $components = [];
         foreach ($this->components as $component) {
-            $components[] = ['value' => $component, 'selected' => $component === $this->component];
+            $components[] = ['value' => $component];
         }
-        $perpageoptions = [];
-        foreach (admin_settings_service::WS_PERPAGE_OPTIONS as $option) {
-            $perpageoptions[] = ['value' => $option, 'selected' => $option === $this->perpage];
-        }
-        $pagination = apis_tab::export_pagination($this->table['page'], $this->table['pages'], $this->table['total']);
 
         return [
             'actionurl' => (new \moodle_url('/local/jedomi/admin_settings.php', ['tab' => 'tables']))->out(false),
             'sesskey' => sesskey(),
-            'hascomponent' => $this->component !== '',
-            'component' => $this->component,
-            'search' => $this->search,
+            'hasrole' => false,
+            'selectionlabel' => get_string('tables_selection_label', 'local_jedomi'),
+            'selectionbuttons' => [
+                ['state' => 'allow', 'label' => get_string('tables_allow_selected', 'local_jedomi'), 'primary' => true],
+                ['state' => 'block', 'label' => get_string('tables_block_selected', 'local_jedomi'), 'primary' => false],
+            ],
+            'componentlabel' => get_string('ws_bulk_label', 'local_jedomi'),
+            'componentbuttons' => [
+                ['state' => 'allow', 'label' => get_string('tables_allow_all', 'local_jedomi'), 'primary' => true],
+                ['state' => 'block', 'label' => get_string('tables_block_all', 'local_jedomi'), 'primary' => false],
+            ],
             'components' => $components,
-            'perpageoptions' => $perpageoptions,
-            'countall' => $this->table['count_all'],
-            'rows' => array_values($this->table['rows']),
-            'hasrows' => !empty($this->table['rows']),
-            'pagination' => $pagination,
+            'countall' => $this->countall,
+            'report' => $this->report,
         ];
     }
 

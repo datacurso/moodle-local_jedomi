@@ -41,7 +41,9 @@ global $DB;
 \core\session\manager::set_user($DB->get_record('user', ['username' => $username], '*', MUST_EXIST));
 $_SERVER['REQUEST_METHOD'] = 'POST';
 $_POST = (array) json_decode($params ?: '{}', true);
-$_POST['sesskey'] = sesskey();
+// A test may send another session key to check that the page refuses it.
+$_POST['sesskey'] = $_POST['_sesskey'] ?? sesskey();
+unset($_POST['_sesskey']);
 // Signed permissions are bound to the session key of this process, so a test asks for them by role instead of passing them.
 if (!empty($_POST['generate_spt'])) {
     require_once($CFG->dirroot . '/local/jedomi/lib.php');
@@ -49,5 +51,15 @@ if (!empty($_POST['generate_spt'])) {
     unset($_POST['generate_spt']);
 }
 $_GET = $_POST;
+
+// The test process only resets the tables it wrote to itself, so a system report record created by this page would
+// survive the test while the id sequence of its table is restarted (on PostgreSQL the next report then collides with
+// it). The pages end with exit(), so the records are removed by a shutdown callback, which runs before Moodle closes
+// the database connection.
+$lastreportid = (int) $DB->get_field_sql('SELECT MAX(id) FROM {reportbuilder_report}');
+\core_shutdown_manager::register_function(static function () use ($lastreportid): void {
+    global $DB;
+    $DB->delete_records_select('reportbuilder_report', 'id > ?', [$lastreportid]);
+});
 
 require($CFG->dirroot . '/local/jedomi/' . clean_param($script, PARAM_PATH));
