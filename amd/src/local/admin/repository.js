@@ -106,6 +106,14 @@ export const dropPendingUpdates = () => getJson('telegram_drop_pending.php');
 export const getWsTable = (state) => getJson('ws_table.php', state);
 
 /**
+ * One page of the table list of the Tables tab.
+ *
+ * @param {Object} state Table state: page, search, component and perpage.
+ * @returns {Promise<Object>}
+ */
+export const getTableList = (state) => getJson('table_list.php', state);
+
+/**
  * Data of the charts of the Agents tab, for the agents that match the filters of the agents report.
  *
  * @returns {Promise<Object>}

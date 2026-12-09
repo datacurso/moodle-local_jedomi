@@ -42,7 +42,7 @@ class table_descriptor {
     public static function describe(string $tablename): array {
         global $DB, $CFG;
 
-        if (empty($tablename) || hidden_tables::is_hidden($tablename)) {
+        if (empty($tablename) || !table_access::is_allowed($tablename)) {
             return ['error' => get_string('table_not_found', 'local_jedomi', $tablename)];
         }
 
@@ -185,7 +185,7 @@ class table_descriptor {
                 : $fullname;
 
             // Match against the display name (without prefix).
-            if (!hidden_tables::is_hidden($displayname) && stripos($displayname, $pattern) !== false) {
+            if (table_access::is_allowed($displayname) && stripos($displayname, $pattern) !== false) {
                 $tables[] = $displayname;
             }
         }

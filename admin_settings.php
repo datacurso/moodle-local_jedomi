@@ -17,7 +17,7 @@
 /**
  * Jedomi settings page: one tab per settings area, each rendered from a renderable and a template.
  *
- * Tabs: general, courses, privacy, integrations, apis, agents, profiler and personalization.
+ * Tabs: general, courses, privacy, integrations, apis, tables, agents, profiler and personalization.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -35,6 +35,8 @@ use local_jedomi\form\personalization_settings_form;
 use local_jedomi\form\privacy_settings_form;
 use local_jedomi\form\telegram_settings_form;
 use local_jedomi\local\service\admin_settings_service;
+use local_jedomi\local\service\table_bulk_service;
+use local_jedomi\local\service\table_settings_service;
 use local_jedomi\local\service\ws_bulk_service;
 use local_jedomi\output\admin\agents_tab;
 use local_jedomi\output\admin\apis_tab;
@@ -44,6 +46,7 @@ use local_jedomi\output\admin\integrations_tab;
 use local_jedomi\output\admin\personalization_tab;
 use local_jedomi\output\admin\privacy_tab;
 use local_jedomi\output\admin\profiler_tab;
+use local_jedomi\output\admin\tables_tab;
 use local_jedomi\reportbuilder\local\helpers\filtered_ids;
 use local_jedomi\reportbuilder\local\systemreports\agents as agents_report;
 use local_jedomi\reportbuilder\local\systemreports\query_log as query_log_report;
@@ -56,6 +59,7 @@ $tabs = [
     'privacy' => 'tab_privacy',
     'integrations' => 'tab_integrations',
     'apis' => 'tab_apis',
+    'tables' => 'tab_tables',
     'agents' => 'tab_agents',
     'profiler' => 'tab_profiler',
     'personalization' => 'tab_personalization',
@@ -233,6 +237,55 @@ switch ($tab) {
             $type,
             $perpage,
             ws_bulk_service::write_functions($component)
+        );
+        break;
+
+    case 'tables':
+        if (optional_param('action', '', PARAM_ALPHA) === 'saveallowedtables') {
+            require_sesskey();
+            // Only the tables shown when saving change; the ones decided on other pages or filters are kept.
+            table_settings_service::save(
+                optional_param_array('tb_allowed', [], PARAM_ALPHANUMEXT),
+                optional_param_array('tb_shown', [], PARAM_ALPHANUMEXT)
+            );
+            // Back to the same filter and page the admin saved from.
+            $filters = array_filter([
+                'tb_search' => optional_param('tb_search', '', PARAM_TEXT),
+                'tb_component' => optional_param('tb_component', '', PARAM_COMPONENT),
+                'tb_page' => optional_param('tb_page', 0, PARAM_INT),
+                'tb_perpage' => optional_param('tb_perpage', 0, PARAM_INT),
+            ]);
+            redirect(new moodle_url($pageurl, $filters), $saved, null, notification::NOTIFY_SUCCESS);
+        }
+        if (optional_param('action', '', PARAM_ALPHA) === 'bulkallowedtables') {
+            require_sesskey();
+            $bulkcomponent = required_param('bulk_component', PARAM_COMPONENT);
+            $allow = required_param('bulk_state', PARAM_ALPHA) === 'allow';
+            $count = table_bulk_service::set_allowed($bulkcomponent, $allow);
+            $stringkey = 'tables_bulk_blocked';
+            if ($allow) {
+                $stringkey = 'tables_bulk_allowed';
+            }
+            $messagetype = notification::NOTIFY_WARNING;
+            if ($count > 0) {
+                $messagetype = notification::NOTIFY_SUCCESS;
+            }
+            redirect(
+                new moodle_url($pageurl, ['tb_component' => $bulkcomponent]),
+                get_string($stringkey, 'local_jedomi', ['count' => $count, 'component' => $bulkcomponent]),
+                null,
+                $messagetype
+            );
+        }
+        $search = optional_param('tb_search', '', PARAM_TEXT);
+        $component = optional_param('tb_component', '', PARAM_COMPONENT);
+        $perpage = max(10, min(200, optional_param('tb_perpage', 25, PARAM_INT)));
+        $content = new tables_tab(
+            table_settings_service::get_table($search, $component, optional_param('tb_page', 1, PARAM_INT), $perpage),
+            table_settings_service::get_components(),
+            $search,
+            $component,
+            $perpage
         );
         break;
 

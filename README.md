@@ -288,6 +288,20 @@ the scheduled task "Purge old query profiler records" removes the old records on
 is set in the General tab too ("Maximum rows per query (web chat)", `sql_row_limit_web`); the other channels keep their
 fixed limits.
 
+### Tables the AI may query
+
+The Tables tab of the settings lists the database tables of the site (without the prefix) with their component (`moodle`
+for core, the plugin for the tables its `db/install.xml` defines, `unknown` for the ones no install file defines). A
+checkbox per table says whether the AI may query it, with a filter by component, a name search, pagination, "Allow all" and
+"Block all" for the chosen component (allowing a whole component asks for a confirmation) and a save button. A blocked
+table is not found when the AI searches the schema, is not described, is not part of the schema the companion service
+downloads, and any query that names it is refused. The choice is kept in the `blocked_tables` and `allowed_tables` settings.
+
+Until the tab is first saved every table is allowed except the ones of Heatmap, which start blocked because Heatmap works
+only with groups of at least 5 people and its data reaches the AI only through its own tools. A Heatmap table created after
+the tab was saved (for example by a later version of the plugin) is blocked too until an administrator allows it; any other
+new table is allowed.
+
 Row locking clauses (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`, `NOWAIT`, `SKIP LOCKED`) are rejected for every
 user, site administrators included. A user who does not manage every course writes a single `SELECT` with `FROM`,
 `[LEFT] JOIN ... ON`, `WHERE` conditions joined by `AND`, `GROUP BY`, `HAVING`, `ORDER BY` and `LIMIT`, and only the

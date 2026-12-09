@@ -46,7 +46,7 @@ class table_indexer {
         foreach ($xmlfiles as $xmlpath) {
             $tables = self::parse_install_xml($xmlpath);
             foreach ($tables as $tablename => $info) {
-                if (!isset($index[$tablename]) && !hidden_tables::is_hidden($tablename)) {
+                if (!isset($index[$tablename])) {
                     $index[$tablename] = $info;
                 }
             }
@@ -155,8 +155,8 @@ class table_indexer {
         $cachekey = 'tbl_idx_' . md5($query . '|' . $limit);
         $cached = $cache->get($cachekey);
         if ($cached !== false) {
-            // A search cached before a table was hidden is cleaned when it is read.
-            return self::without_hidden($cached);
+            // The choice of tables can change after a search was cached: it is applied when the search is read.
+            return self::only_allowed($cached);
         }
 
         $index = self::build_index();
@@ -221,19 +221,19 @@ class table_indexer {
 
         $cache->set($cachekey, $result);
 
-        return $result;
+        return self::only_allowed($result);
     }
 
     /**
-     * Search results without the tables hidden from the AI.
+     * Search results without the tables the AI may not use.
      *
      * @param array $entries Table info arrays, each with its table name.
-     * @return array The entries of tables that are not hidden, in their order.
+     * @return array The entries of the allowed tables, in their order.
      */
-    private static function without_hidden(array $entries): array {
+    private static function only_allowed(array $entries): array {
         return array_values(array_filter(
             $entries,
-            static fn(array $entry): bool => !hidden_tables::is_hidden((string) ($entry['name'] ?? ''))
+            static fn(array $entry): bool => table_access::is_allowed((string) ($entry["name"] ?? ""))
         ));
     }
 }
