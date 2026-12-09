@@ -399,6 +399,14 @@ These limits are applied in Moodle, so they hold whichever service the site uses
   - If the lock cannot be taken (two requests of the same user at the same moment), the request is refused with
     "Please try again in a moment" (`rate_limit_busy`, logged as `RATE_LIMIT_BUSY`). If the cache store itself fails,
     requests go through without a limit and `RATE_LIMIT_UNAVAILABLE` is logged, so a cache fault never stops the chat.
+- **Visitors** (users not logged in and the guest user; General tab, "Visitor chat usage"): the chat is open to them
+  while the guest role has `local/jedomi:usechat`; prohibit it on the guest role to close it. They only get the
+  tools of `local_jedomi\local\visitor_tools::NAMES`, no uploads, voice or history on the server. Their limits:
+  messages per session and hour (`visitor_limit_session`, default 20), per address and hour (`visitor_limit_ip`, 40),
+  all visitors per day, UTC (`visitor_limit_global`, 500) and characters per message (`visitor_max_chars`, 1000);
+  0 turns a message limit off. They live in the caches `visitor_session` (session), `visitor_ip` (the address is stored
+  hashed) and `visitor_global`; if the cache fails the message is refused (`VISITOR_LIMIT_UNAVAILABLE`), to protect the
+  credits. Refusals are logged as `VISITOR_RATE_LIMITED` without content.
 - **Request size**: `chatproxy.php` refuses a request body above 8 MB before decoding it. The text of attached files
   travels inside the conversation history, so the cap leaves room for two messages with five files at the 200,000
   character cap each.

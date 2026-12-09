@@ -20,8 +20,8 @@ namespace local_jedomi\local;
  *
  * The chat, the catalogue tools and the tools that read the own data of the user are each bound to a capability that
  * administrators can change per role and per course. Callers pass the user and the context of the page or request; site
- * administrators pass every check through Moodle itself. This class never excludes guests: whether a visitor without
- * session may reach the chat is decided by the callers (the widget, the proxy and the configuration), not here.
+ * administrators pass every check through Moodle itself. This class never excludes guests: visitors (see is_visitor())
+ * reach the chat when the guest role has the capability.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -36,6 +36,21 @@ final class access {
 
     /** @var string Capability to use the tools that read the own data of the user. */
     public const CAP_VIEWOWNDATA = 'local/jedomi:viewowndata';
+
+    /** @var string Jedomi role of the anonymous visitors: users not logged in and the guest user. */
+    public const VISITOR_ROLE = 'visitor';
+
+    /**
+     * Whether the current user is a visitor: not logged in, or the guest user.
+     *
+     * Visitors share no account: they have no personal data, no history on the server and only the tools of
+     * {@see visitor_tools}.
+     *
+     * @return bool
+     */
+    public static function is_visitor(): bool {
+        return !isloggedin() || isguestuser();
+    }
 
     /**
      * Context of a course of a request: the course, or the site outside a course or when the course does not exist.
@@ -93,12 +108,13 @@ final class access {
 
     /**
      * Whether a Jedomi role only gets the orientation chat: it has no staff tools (SQL, web services, agents).
+     * Students and visitors are orientation only.
      *
      * @param string $role Jedomi role: see local_jedomi_user_role().
      * @return bool
      */
     public static function is_orientation_only(string $role): bool {
-        return $role === 'student';
+        return $role === 'student' || $role === self::VISITOR_ROLE;
     }
 
     /**

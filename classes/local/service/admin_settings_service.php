@@ -48,7 +48,7 @@ class admin_settings_service {
      *
      * The permission token secret is never returned, so the form never shows it (JEDOMI-SEC-010).
      *
-     * @return array{profiler_slow_ms: int, profiler_retention_days: int, sql_row_limit_web: int, chat_rate_limit: int}
+     * @return array<string, int> profiler_slow_ms, profiler_retention_days, sql_row_limit_web, chat_rate_limit and the visitor limits
      */
     public static function get_general_settings(): array {
         return [
@@ -56,6 +56,10 @@ class admin_settings_service {
             'profiler_retention_days' => \local_jedomi\agent\query_profiler::retention_days(),
             'sql_row_limit_web' => \local_jedomi\local\query_runner::web_row_limit(),
             'chat_rate_limit' => chat_rate_limit_service::per_minute(),
+            'visitor_limit_session' => visitor_rate_limit_service::session_limit(),
+            'visitor_limit_ip' => visitor_rate_limit_service::ip_limit(),
+            'visitor_limit_global' => visitor_rate_limit_service::global_limit(),
+            'visitor_max_chars' => visitor_rate_limit_service::max_chars(),
         ];
     }
 
@@ -70,6 +74,9 @@ class admin_settings_service {
      *        keeps the current value.
      * @param int|null $chatratelimit Messages per user and minute of the web chat (0 for no limit), at most
      *        chat_rate_limit_service::MAX_PER_MINUTE; a negative value saves the default; null keeps the current value.
+     * @param int[] $visitorlimits Limits of the anonymous visitors by key (session, ip, global: messages, 0 for no limit;
+     *        chars: characters of a message, at least 1); a missing key keeps the current value, and each is kept within
+     *        its accepted range.
      * @return void
      */
     public static function save_general_settings(
@@ -77,7 +84,8 @@ class admin_settings_service {
         ?int $slowms = null,
         ?int $retentiondays = null,
         ?int $sqlrowlimitweb = null,
-        ?int $chatratelimit = null
+        ?int $chatratelimit = null,
+        array $visitorlimits = []
     ): void {
         if (trim($sptsecret) !== '') {
             \local_jedomi\local\secret_store::set('spt_secret', $sptsecret);
@@ -101,6 +109,14 @@ class admin_settings_service {
                 ? chat_rate_limit_service::DEFAULT_PER_MINUTE
                 : min(chat_rate_limit_service::MAX_PER_MINUTE, $chatratelimit);
             set_config(chat_rate_limit_service::SETTING, $messages, 'local_jedomi');
+        }
+        foreach (visitor_rate_limit_service::SETTINGS as $key => $setting) {
+            if (!isset($visitorlimits[$key])) {
+                continue;
+            }
+            $ceiling = $key === 'chars' ? visitor_rate_limit_service::MAX_CHARS_CEILING : visitor_rate_limit_service::CEILING;
+            $value = min($ceiling, max($key === 'chars' ? 1 : 0, (int) $visitorlimits[$key]));
+            set_config($setting, $value, 'local_jedomi');
         }
         \local_jedomi\event\settings_updated::create_for_tab('general')->trigger();
     }

@@ -87,7 +87,8 @@ final class admin_settings_service_test extends \advanced_testcase {
 
         $this->assertSame(
             ['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30, 'sql_row_limit_web' => 100,
-                'chat_rate_limit' => 10],
+                'chat_rate_limit' => 10, 'visitor_limit_session' => 20, 'visitor_limit_ip' => 40,
+                'visitor_limit_global' => 500, 'visitor_max_chars' => 1000],
             admin_settings_service::get_general_settings()
         );
     }
@@ -109,9 +110,31 @@ final class admin_settings_service_test extends \advanced_testcase {
         $this->assertFalse(get_config('local_jedomi', 'collect_training_data'));
         $this->assertSame(
             ['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30, 'sql_row_limit_web' => 100,
-                'chat_rate_limit' => 10],
+                'chat_rate_limit' => 10, 'visitor_limit_session' => 20, 'visitor_limit_ip' => 40,
+                'visitor_limit_global' => 500, 'visitor_max_chars' => 1000],
             admin_settings_service::get_general_settings()
         );
+    }
+
+    /**
+     * The limits of the visitors are saved within their ranges, and a missing key keeps the current value.
+     *
+     * @return void
+     */
+    public function test_save_general_settings_saves_the_visitor_limits_within_their_ranges(): void {
+        $this->resetAfterTest();
+
+        admin_settings_service::save_general_settings('', null, null, null, null, ['session' => 5, 'ip' => -3, 'global' => 0,
+            'chars' => 999999]);
+        $saved = admin_settings_service::get_general_settings();
+        $this->assertSame(5, $saved['visitor_limit_session']);
+        $this->assertSame(0, $saved['visitor_limit_ip']);
+        $this->assertSame(0, $saved['visitor_limit_global']);
+        $this->assertSame(4000, $saved['visitor_max_chars']);
+
+        admin_settings_service::save_general_settings('', null, null, null, null, ['chars' => 0]);
+        $this->assertSame(1, admin_settings_service::get_general_settings()['visitor_max_chars']);
+        $this->assertSame(5, admin_settings_service::get_general_settings()['visitor_limit_session']);
     }
 
     /**

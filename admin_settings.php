@@ -260,7 +260,13 @@ switch ($tab) {
                 (int) $data->profiler_slow_ms,
                 (int) $data->profiler_retention_days,
                 (int) $data->sql_row_limit_web,
-                (int) $data->chat_rate_limit
+                (int) $data->chat_rate_limit,
+                [
+                    'session' => (int) $data->visitor_limit_session,
+                    'ip' => (int) $data->visitor_limit_ip,
+                    'global' => (int) $data->visitor_limit_global,
+                    'chars' => (int) $data->visitor_max_chars,
+                ]
             );
             redirect($pageurl, $saved, null, notification::NOTIFY_SUCCESS);
         }

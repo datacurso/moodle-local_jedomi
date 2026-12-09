@@ -32,15 +32,12 @@ use local_jedomi\plugin_state;
 
 header('Content-Type: application/json; charset=utf-8');
 
-// Guests and requests without a session never get chat permissions.
-if (!isloggedin() || isguestuser()) {
-    http_response_code(403);
-    echo json_encode(['error' => true, 'message' => get_string('chat_error_guest', 'local_jedomi')]);
-    die();
-}
-
 try {
-    require_login(null, false);
+    // Visitors (not logged in, or the guest user) get the configuration of the orientation chat when the guest role has
+    // the chat capability: that is checked below with the same rules as for everybody else.
+    if (!\local_jedomi\local\access::is_visitor()) {
+        require_login(null, false);
+    }
     plugin_state::require_enabled();
 
     // Set page URL to prevent a Moodle debugging notice; the page context comes from the parameters below.

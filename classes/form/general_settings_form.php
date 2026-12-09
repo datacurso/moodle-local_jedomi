@@ -18,6 +18,7 @@ namespace local_jedomi\form;
 
 use local_jedomi\local\query_runner;
 use local_jedomi\local\service\chat_rate_limit_service;
+use local_jedomi\local\service\visitor_rate_limit_service;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -103,6 +104,28 @@ class general_settings_form extends \moodleform {
         $mform->addHelpButton('chat_rate_limit', 'chat_rate_limit', 'local_jedomi');
         $this->add_card_end();
 
+        $this->add_card_start(
+            'visitorlimitheader',
+            get_string('visitor_limits_heading', 'local_jedomi'),
+            get_string('visitor_limits_heading_help', 'local_jedomi'),
+            'i/scheduled',
+            'green'
+        );
+        $defaults = [
+            'visitor_limit_session' => visitor_rate_limit_service::DEFAULT_SESSION,
+            'visitor_limit_ip' => visitor_rate_limit_service::DEFAULT_IP,
+            'visitor_limit_global' => visitor_rate_limit_service::DEFAULT_GLOBAL,
+            'visitor_max_chars' => visitor_rate_limit_service::DEFAULT_MAX_CHARS,
+        ];
+        foreach ($defaults as $name => $default) {
+            $mform->addElement('text', $name, get_string($name, 'local_jedomi'), ['size' => 8]);
+            // Raw text, so an empty or non-numeric value is refused by validation() instead of being cleaned to 0.
+            $mform->setType($name, PARAM_RAW_TRIMMED);
+            $mform->setDefault($name, $default);
+            $mform->addHelpButton($name, $name, 'local_jedomi');
+        }
+        $this->add_card_end();
+
         $this->add_action_buttons(false);
     }
 
@@ -130,6 +153,22 @@ class general_settings_form extends \moodleform {
         $messages = trim((string) ($data['chat_rate_limit'] ?? ''));
         if (!preg_match('/^\d{1,3}$/', $messages) || (int) $messages > chat_rate_limit_service::MAX_PER_MINUTE) {
             $errors['chat_rate_limit'] = get_string('chat_rate_limit_invalid', 'local_jedomi');
+        }
+        $ceilings = [
+            'visitor_limit_session' => visitor_rate_limit_service::CEILING,
+            'visitor_limit_ip' => visitor_rate_limit_service::CEILING,
+            'visitor_limit_global' => visitor_rate_limit_service::CEILING,
+        ];
+        foreach ($ceilings as $name => $ceiling) {
+            $value = trim((string) ($data[$name] ?? ''));
+            if (!preg_match('/^\d{1,6}$/', $value) || (int) $value > $ceiling) {
+                $errors[$name] = get_string('visitor_limit_invalid', 'local_jedomi', $ceiling);
+            }
+        }
+        $chars = trim((string) ($data['visitor_max_chars'] ?? ''));
+        $maxchars = visitor_rate_limit_service::MAX_CHARS_CEILING;
+        if (!preg_match('/^\d{1,4}$/', $chars) || (int) $chars < 1 || (int) $chars > $maxchars) {
+            $errors['visitor_max_chars'] = get_string('visitor_limit_invalid', 'local_jedomi', $maxchars);
         }
         return $errors;
     }

@@ -91,6 +91,10 @@ export const addMessageActions = async(wrap, text, messageId = '') => {
 };
 
 const saveFeedback = async(text, rating, messageId = '', comment = null) => {
+    // The feedback web service requires a login: visitors' ratings are not saved.
+    if (cfg.is_visitor) {
+        return;
+    }
     const args = {rating, sessionid: state.sessionId || '', messagetext: text.slice(0, 1000), messageid: messageId};
     if (comment !== null) {
         args.comment = comment;

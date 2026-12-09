@@ -42,7 +42,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     die('Method Not Allowed');
 }
 
-if (!isloggedin() || isguestuser()) {
+// Visitors (not logged in, or the guest user) cannot use the voice conversation.
+if (\local_jedomi\local\access::is_visitor()) {
     http_response_code(403);
     header('Content-Type: application/json; charset=utf-8');
     die(json_encode(['error' => ['code' => 'guest_not_allowed', 'message' => get_string('chat_error_guest', 'local_jedomi')]]));

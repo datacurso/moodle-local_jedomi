@@ -534,6 +534,19 @@ JS;
     }
 
     /**
+     * Take the chat away from visitors: Prohibit on the guest role, which judges the users not logged in and the guest user.
+     *
+     * @Given /^the Jedomi chat is prevented for visitors$/
+     * @return void
+     */
+    public function the_jedomi_chat_is_prevented_for_visitors(): void {
+        global $DB;
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'guest'], MUST_EXIST);
+        assign_capability('local/jedomi:usechat', CAP_PROHIBIT, $roleid, \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+    }
+
+    /**
      * Send a request to a Jedomi endpoint from the current page, as the panel would, and keep its status.
      *
      * Every request first asks for the chat permissions of the course of the page, as the panel does, and sends them

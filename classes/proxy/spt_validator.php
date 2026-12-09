@@ -41,16 +41,14 @@ class spt_validator {
      * Validate an SPT (Signed Permission Token).
      *
      * @param  array $spt The signed permission token.
-     * @return string     The resolved role (admin|manager|teacher|student).
+     * @return string     The resolved role (admin|manager|teacher|student|visitor).
      * @throws \moodle_exception
      */
     public static function validate(array $spt): string {
         require_once(__DIR__ . '/../../lib.php');
 
-        // Guests and users not logged in never get usable chat permissions.
-        if (!isloggedin() || isguestuser()) {
-            throw new \moodle_exception('chat_error_guest', 'local_jedomi');
-        }
+        // Visitors (not logged in, or the guest user) get permissions of the role "visitor" only: the role is computed again
+        // from the session on every request, and the session key binding below ties the token to the session.
 
         // Check sesskey binding. The fields come from the client, so a value of another type is rejected cleanly.
         $expectedhash = substr(hash('sha256', sesskey()), 0, 16);

@@ -6,6 +6,15 @@
 
 ### Added
 
+- The chat is open to anonymous visitors (users not logged in and the guest user) while the guest role has
+  `local/jedomi:usechat`: `access::is_visitor()` tells them apart, they get the role `visitor` (orientation only, a
+  short system prompt with no personal data) and only the tools of `local_jedomi\local\visitor_tools::NAMES`
+  (`course_catalogue`, `faq_search`, to be registered by the catalogue and FAQ phases); never own data, SQL, web services,
+  agents, site settings or file reading. File and image upload, voice, speech and the server-side history stay off for
+  visitors
+- Usage limits for visitors in the General tab: messages per session and hour (20), per address and hour (40), all
+  visitors per day (500) and maximum message length (1000); 0 turns a limit off. New caches `visitor_session`,
+  `visitor_ip` and `visitor_global` (version 2026120801); the address is only kept hashed
 - Capabilities `local/jedomi:usechat`, `local/jedomi:viewcatalogue` and `local/jedomi:viewowndata`: who can use the chat
   and the tools that read the own courses, grades and assignments is decided with Moodle permissions, per role and per
   course; `local_jedomi\local\access` is the single place that checks them. Students without `viewowndata` get no own

@@ -254,8 +254,8 @@ final class sidebar_config_test extends \advanced_testcase {
      * recording of the voice conversation is transcribed or charged with expired permissions.
      *
      * The panel renews them two minutes before they expire, using the time of the server sent with them, and retries a
-     * request once after a refusal for expired permissions. The configuration endpoint refuses guests and requests
-     * without a session, so nothing is renewed after the session ends.
+     * request once after a refusal for expired permissions. The configuration endpoint serves visitors only the
+     * orientation chat, and logged-in users need their session, so nothing is renewed after the session ends.
      *
      * @return void
      */
@@ -285,7 +285,8 @@ final class sidebar_config_test extends \advanced_testcase {
             $this->assertStringContainsString($needle, $source, $needle);
         }
         $endpoint = file_get_contents(__DIR__ . '/../ajax/sidebar_config.php');
-        $this->assertStringContainsString('!isloggedin() || isguestuser()', $endpoint, 'No renewal without a session');
+        $this->assertStringContainsString('access::is_visitor()', $endpoint, 'Visitors are told apart from logged-in users');
+        $this->assertStringContainsString('require_login(null, false)', $endpoint, 'Logged-in users keep their session check');
     }
 
     /**

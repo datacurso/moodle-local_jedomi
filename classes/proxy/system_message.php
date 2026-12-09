@@ -56,6 +56,9 @@ class system_message {
         $sitename  = get_config('core', 'sitename') ?: 'Moodle';
         // Only the major version (SEC-JD-013): the full release and build tell an attacker which fixes are missing.
         $version   = self::moodle_major_version();
+        if ($role === \local_jedomi\local\access::VISITOR_ROLE) {
+            return self::visitor_message($sitename, $version);
+        }
         $courseid  = $spt['course_id'] ?? 0;
         $location   = $context['location'] ?? 'unknown';
         $pageurl    = self::page_path(is_string($context['page_url'] ?? null) ? $context['page_url'] : '');
@@ -227,15 +230,7 @@ class system_message {
         if (\local_jedomi\local\access::is_orientation_only($role)) {
             // Who has no staff tools gets the orientation chat only; the rule is stated here and also enforced by
             // the tools that are offered.
-            $content .= "ORIENTATION ONLY:\n";
-            $content .= "- You are an orientation assistant for this site: help the user find their way around Moodle,"
-                . " the courses and the support channels.\n";
-            $content .= "- Do not tutor: do not explain, solve or review the content of a course or its activities.\n";
-            $content .= "- Do not grade and do not give feedback on the performance of the user; only report the data a tool"
-                . " returns.\n";
-            $content .= "- Do not enrol, unenrol or change anything for the user, and never claim you did.\n";
-            $content .= "- When a request is out of scope, say so briefly and redirect the user to the support channels of"
-                . " the site or to their teacher.\n\n";
+            $content .= self::orientation_block();
         }
 
         if ($output === 'telegram') {
@@ -284,6 +279,57 @@ class system_message {
                 . (new \local_jedomi\local\untrusted())->wrap('moodle names', implode("\n", $names)) . "\n";
         }
 
+        return ['role' => 'system', 'content' => $content];
+    }
+
+    /**
+     * The rules of the orientation chat, for who has no staff tools.
+     *
+     * @return string
+     */
+    private static function orientation_block(): string {
+        return "ORIENTATION ONLY:\n"
+            . "- You are an orientation assistant for this site: help the user find their way around Moodle,"
+            . " the courses and the support channels.\n"
+            . "- Do not tutor: do not explain, solve or review the content of a course or its activities.\n"
+            . "- Do not grade and do not give feedback on the performance of the user; only report the data a tool"
+            . " returns.\n"
+            . "- Do not enrol, unenrol or change anything for the user, and never claim you did.\n"
+            . "- When a request is out of scope, say so briefly and redirect the user to the support channels of"
+            . " the site or to their teacher.\n\n";
+    }
+
+    /**
+     * System message of an anonymous visitor: the orientation rules and the public site only. It names no staff tool and
+     * carries no data of a user, the page or the course.
+     *
+     * @param string $sitename Name of the site.
+     * @param string $version Major version of Moodle.
+     * @return array ['role' => 'system', 'content' => '...']
+     */
+    private static function visitor_message(string $sitename, string $version): array {
+        global $CFG;
+
+        $content = \local_jedomi\local\personalization::prompt_identity($sitename);
+        $content .= "Role: visitor.\n";
+        $content .= "Goal: welcome visitors who have not logged in and help them discover the site.\n\n";
+        $content .= "VISITOR RULES:\n";
+        $content .= "- The user is an anonymous visitor: you know nothing about them and never ask for or store"
+            . " their name, email or any other personal data.\n";
+        $content .= "- Answer only from the tools that are offered and from public knowledge of the site; never invent data.\n";
+        $content .= "- You cannot read files or images, nor access any account, grade, enrolment or private data.\n";
+        $content .= "- Invite the visitor to log in or create an account when they need something personal.\n\n";
+        $content .= self::orientation_block();
+        $content .= "RESPONSE RULES:\n";
+        $content .= "- Be concise and friendly.\n";
+        $content .= "- Answer in the language of the user's latest message.\n";
+        $content .= "- " . self::no_disclosure_rule() . "\n";
+        $content .= "- " . \local_jedomi\local\untrusted::rule() . "\n\n";
+        $content .= \local_jedomi\local\personalization::prompt_site_instructions();
+        $content .= "Current context:\n";
+        $content .= "- Moodle version: {$version}\n";
+        $content .= "- Site: {$sitename} ({$CFG->wwwroot})\n";
+        $content .= "- User role: visitor\n";
         return ['role' => 'system', 'content' => $content];
     }
 

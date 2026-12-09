@@ -643,5 +643,10 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026120800, 'local', 'jedomi');
     }
 
+    if ($oldversion < 2026120801) {
+        // The caches of the usage limits of the anonymous visitors (db/caches.php) are new; nothing to migrate.
+        upgrade_plugin_savepoint(true, 2026120801, 'local', 'jedomi');
+    }
+
     return true;
 }

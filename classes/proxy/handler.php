@@ -35,6 +35,7 @@ require_once(__DIR__ . '/../../lib.php');
 use local_jedomi\local\service\chat_rate_limit_service;
 use local_jedomi\local\service\message_service;
 use local_jedomi\local\service\pending_action_service;
+use local_jedomi\local\service\visitor_rate_limit_service;
 
 /**
  * AI chat proxy handler: runs the tool-calling loop, dispatches tool executions and streams SSE.
@@ -127,6 +128,23 @@ class handler {
         $context = self::with_server_course_name($context, $courseid, $userid);
         unset($context['page_title']);
 
+        // Visitors cannot attach anything and their messages have a maximum length: refused before any limit is counted.
+        $isvisitor = $role === \local_jedomi\local\access::VISITOR_ROLE;
+        if ($isvisitor) {
+            foreach ($messages as $message) {
+                if (self::has_image_parts($message)) {
+                    self::send_error(['code' => 'visitor_files_not_allowed',
+                        'message' => get_string('chat_error_visitor_files', 'local_jedomi')]);
+                    return;
+                }
+            }
+            $toolong = visitor_rate_limit_service::too_long_refusal($messages);
+            if ($toolong !== null) {
+                self::send_error($toolong);
+                return;
+            }
+        }
+
         // Images are read by the vision model before they are sent (read_file.php), so the chat model
         // only gets text. A new image part means the browser skipped that step.
         $last = end($messages);
@@ -140,7 +158,10 @@ class handler {
         // checks, so a refused request uses no place, and before any AI call. Over the limit the user is told how long to
         // wait. Only the sidebar endpoints apply it, so Telegram, the agents and the companion web service are not
         // affected.
-        $limited = chat_rate_limit_service::refusal($userid, 'web');
+        // Visitors share no account, so they have their own limits per session, address and day.
+        $limited = $isvisitor
+            ? visitor_rate_limit_service::refusal(getremoteaddr())
+            : chat_rate_limit_service::refusal($userid, 'web');
         if ($limited !== null) {
             self::send_error($limited);
             return;
@@ -422,7 +443,7 @@ class handler {
     ): bool {
 
         $tools = spt_validator::get_tool_definitions($role, $userid, $courseid);
-        if (message_service::can_send($userid)) {
+        if ($role !== \local_jedomi\local\access::VISITOR_ROLE && message_service::can_send($userid)) {
             // Offered only in the web chat, where the user confirms each send.
             $tools[] = message_service::tool_definition();
         }

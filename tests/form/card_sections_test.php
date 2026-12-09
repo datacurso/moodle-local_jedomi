@@ -64,6 +64,7 @@ final class card_sections_test extends \advanced_testcase {
                 ['profiler_heading', 'profiler_heading_help', 'amber'],
                 ['sql_heading', 'sql_heading_help', 'blue'],
                 ['chat_limit_heading', 'chat_limit_heading_help', 'green'],
+                ['visitor_limits_heading', 'visitor_limits_heading_help', 'green'],
             ]],
             'Course availability' => [course_settings_form::class, [], [
                 ['course_availability_heading', 'course_availability_heading_help', 'green'],

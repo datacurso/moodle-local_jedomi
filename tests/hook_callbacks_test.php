@@ -145,25 +145,29 @@ final class hook_callbacks_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-UNIT-086: guests and users not logged in never see the panel, the "Hide from guest users" option without
-     * effect is gone, and the role visibility help says that guests never see it.
+     * MDL-UNIT-086: visitors (the guest user and users not logged in) see the panel while the guest role has the chat
+     * capability, and never when an administrator prevents it; the "Hide from guest users" option without effect is gone.
      *
      * @return void
      */
-    public function test_guests_never_see_the_panel_and_no_option_without_effect(): void {
+    public function test_visitors_see_the_panel_only_while_the_guest_role_can_use_the_chat(): void {
         [$course] = $this->student_in_course_with_quiz();
         $url = new \moodle_url('/course/view.php', ['id' => $course->id]);
 
         $this->setGuestUser();
-        $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'A guest never sees the panel');
+        $this->assertTrue($this->panel_injected($url, 'course-view-topics', 'course', $course), 'A guest sees the panel');
         $this->setUser(null);
-        $this->assertFalse(
-            $this->panel_injected($url, 'course-view-topics', 'course', $course),
-            'A user not logged in never sees the panel'
-        );
+        $this->assertTrue($this->panel_injected($url, 'course-view-topics', 'course', $course), 'A visitor sees the panel');
+
+        // Prohibit on the guest role: visitors and the guest user are judged by it.
+        assign_capability('local/jedomi:usechat', CAP_PROHIBIT, $this->role_id('guest'), \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setGuestUser();
+        $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'A guest without the capability');
+        $this->setUser(null);
+        $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'A visitor without the capability');
 
         $this->assertFalse(get_string_manager()->string_exists('hide_from_guests', 'local_jedomi'));
-        $this->assertStringContainsStringIgnoringCase('guests', get_string('role_visibility_help', 'local_jedomi'));
     }
 
     /**
@@ -211,10 +215,6 @@ final class hook_callbacks_test extends \advanced_testcase {
         $this->setUser($hiddenuser);
         $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'Every role hidden');
 
-        $this->setGuestUser();
-        $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'Guest');
-        $this->setUser(null);
-        $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'Not logged in');
     }
 
     /**

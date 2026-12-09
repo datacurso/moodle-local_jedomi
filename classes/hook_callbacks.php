@@ -52,10 +52,6 @@ class hook_callbacks {
             \local_jedomi\local\secret_store::set('hmac_secret', bin2hex(random_bytes(32)));
         }
 
-        if (!isloggedin() || isguestuser()) {
-            return;
-        }
-
         // Never during a quiz attempt nor in pop-up, embedded or secure windows.
         if (
             in_array($PAGE->pagelayout, self::EXCLUDED_LAYOUTS, true)

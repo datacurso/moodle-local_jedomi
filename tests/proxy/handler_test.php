@@ -640,28 +640,29 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-092: the chat permissions the server issues to a guest session are never accepted by the chat.
+     * MDL-INT-092: the chat permissions the server issues to a guest session are visitor permissions: orientation only,
+     * accepted only for the role "visitor".
      */
-    public function test_permissions_issued_to_a_guest_are_not_accepted(): void {
+    public function test_permissions_issued_to_a_guest_are_visitor_permissions(): void {
         $this->resetAfterTest();
         $this->setGuestUser();
 
-        $accepted = true;
-        try {
-            spt_validator::validate(\local_jedomi_generate_spt(\local_jedomi_get_user_role()));
-        } catch (\moodle_exception $e) {
-            $accepted = false;
-        }
+        $role = spt_validator::validate(\local_jedomi_generate_spt(\local_jedomi_get_user_role()));
 
-        $this->assertFalse($accepted, 'A guest must not get usable chat permissions');
+        $this->assertSame('visitor', $role);
     }
 
     /**
-     * MDL-INT-092: a chat query of a guest is refused with a controlled error and never reaches the AI.
+     * MDL-INT-092: a chat query of a guest is refused with a controlled error and never reaches the AI when the guest role
+     * cannot use the chat.
      */
-    public function test_chat_query_of_a_guest_never_reaches_the_ai(): void {
+    public function test_chat_query_of_a_guest_without_the_capability_never_reaches_the_ai(): void {
+        global $DB;
         $this->resetAfterTest();
         $this->setGuestUser();
+        $guestroleid = (int) $DB->get_field('role', 'id', ['shortname' => 'guest'], MUST_EXIST);
+        assign_capability('local/jedomi:usechat', CAP_PROHIBIT, $guestroleid, \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
         $fake = new fake_ai_client();
         $fake->enqueue_text('Hello visitor.');
         client::set_instance_for_testing($fake);
@@ -674,7 +675,7 @@ final class handler_test extends \advanced_testcase {
             (int) guest_user()->id
         )));
 
-        $this->assertSame([], $fake->calls, 'The AI is never called for a guest');
+        $this->assertSame([], $fake->calls, 'The AI is never called for a guest without the capability');
         $this->assertArrayHasKey('error', $events[0] ?? [], 'The guest gets a controlled error');
     }
 
