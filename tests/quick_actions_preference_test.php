@@ -161,7 +161,7 @@ final class quick_actions_preference_test extends \advanced_testcase {
         set_user_preference(self::PREFERENCE, 1, $user);
         \local_jedomi\privacy\provider::export_user_preferences($user->id);
         $writer = \core_privacy\local\request\writer::with_context(\context_system::instance());
-        $this->assertTrue($writer->has_any_data());
-        $this->assertSame('1', $writer->get_user_preference('local_jedomi', self::PREFERENCE)->value);
+        $exported = $writer->get_user_preferences('local_jedomi');
+        $this->assertSame('1', $exported->{self::PREFERENCE}->value);
     }
 }

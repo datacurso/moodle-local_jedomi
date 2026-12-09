@@ -127,6 +127,11 @@ class provider implements
             'privacy:metadata:preference:local_jedomi_grade_notifications'
         );
 
+        $collection->add_user_preference(
+            'local_jedomi_quick_actions_collapsed',
+            'privacy:metadata:preference:local_jedomi_quick_actions_collapsed'
+        );
+
         $collection->add_external_location_link('jedomi_ai_service', [
             'userid' => 'privacy:metadata:jedomi_ai_service:userid',
             'messages' => 'privacy:metadata:jedomi_ai_service:messages',
@@ -293,6 +298,15 @@ class provider implements
                 'local_jedomi_grade_notifications',
                 $notified,
                 get_string('privacy:metadata:preference:local_jedomi_grade_notifications', 'local_jedomi')
+            );
+        }
+        $collapsed = get_user_preferences('local_jedomi_quick_actions_collapsed', null, $userid);
+        if ($collapsed !== null) {
+            writer::export_user_preference(
+                'local_jedomi',
+                'local_jedomi_quick_actions_collapsed',
+                $collapsed,
+                get_string('privacy:metadata:preference:local_jedomi_quick_actions_collapsed', 'local_jedomi')
             );
         }
     }

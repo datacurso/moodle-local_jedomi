@@ -420,7 +420,7 @@ final class sidebar_templates_test extends \advanced_testcase {
         $strings = ['open_sidebar' => 'Open Jedomi', 'new_conversation' => 'New conversation', 'close' => 'Close',
             'export_conversation' => 'Export', 'half_width' => 'Half', 'full_width' => 'Full', 'attach' => 'Attach',
             'send' => 'Send', 'stop_answer' => 'Stop the answer', 'keyboard_shortcuts' => 'Keyboard shortcuts: Alt+Shift+J',
-            'image' => 'Image', 'file' => 'File', 'audio_file' => 'Audio file'];
+            'image' => 'Image', 'file' => 'File', 'audio_file' => 'Audio file', 'quick_actions_hide' => 'Hide'];
         $html = $this->render('sidebar', ['greeting' => 'Hi', 'strings' => $strings, 'files_enabled' => true,
             'documents_enabled' => true, 'audio_enabled' => true, 'attach_enabled' => true, 'voice_enabled' => true]);
 

@@ -166,6 +166,7 @@ const injectHTML = async() => {
         greeting,
         assistant: cfg.assistant || {},
         strings: S,
+        quick_actions_collapsed: !!cfg.quick_actions_collapsed,
         files_enabled: !!cfg.files_enabled,
         documents_enabled: !!(cfg.files_enabled && cfg.documents_enabled),
         audio_enabled: !!cfg.audio_enabled,

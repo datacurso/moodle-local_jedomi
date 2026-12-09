@@ -32,6 +32,28 @@
 use aiprovider_datacurso\local\plugin_settings;
 use aiprovider_datacurso\local\suite_plugins;
 
+/** @var string User preference with the folded state of the quick actions of the sidebar (1 folded, 0 open). */
+const LOCAL_JEDOMI_PREF_QUICK_ACTIONS_COLLAPSED = 'local_jedomi_quick_actions_collapsed';
+
+/**
+ * User preferences of the plugin that the browser may write through core_user_set_user_preferences.
+ *
+ * @return array Definitions by preference name, as core_user expects them.
+ */
+function local_jedomi_user_preferences(): array {
+    return [
+        LOCAL_JEDOMI_PREF_QUICK_ACTIONS_COLLAPSED => [
+            'type' => PARAM_INT,
+            'null' => NULL_NOT_ALLOWED,
+            'default' => 0,
+            'choices' => [0, 1],
+            'permissioncallback' => function ($user, $preferencename) {
+                return \core_user::is_current_user($user);
+            },
+        ],
+    ];
+}
+
 /**
  * Legacy before_footer callback — now handled by the hook system.
  *
@@ -115,6 +137,8 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
         // Plain text: the panel template escapes it.
         'welcome_message' => \local_jedomi\local\personalization::welcome_message($USER, local_jedomi_page_course_name()),
         'user_role'     => local_jedomi_get_user_role(),
+        // The quick actions are folded when the user chose so (stored as a user preference).
+        'quick_actions_collapsed' => (int) get_user_preferences(LOCAL_JEDOMI_PREF_QUICK_ACTIONS_COLLAPSED, 0) === 1,
         'wwwroot'       => $CFG->wwwroot,
         'context'       => $context,
         'sesskey'       => sesskey(),
@@ -131,6 +155,9 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'toggle_thinking'   => get_string('toggle_thinking', 'local_jedomi'),
             'half_width'        => get_string('half_width', 'local_jedomi'),
             'full_width'        => get_string('full_width', 'local_jedomi'),
+            'quick_actions_title' => get_string('quick_actions_title', 'local_jedomi'),
+            'quick_actions_hide' => get_string('quick_actions_hide', 'local_jedomi'),
+            'quick_actions_show' => get_string('quick_actions_show', 'local_jedomi'),
             // Input.
             'attach'            => get_string('attach', 'local_jedomi'),
             'attach_audio'      => get_string('attach_audio', 'local_jedomi'),

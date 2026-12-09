@@ -110,7 +110,14 @@
         </div>
     </div>
 
-    <div id="jedomi-quick-actions" class="jedomi-quick-actions"></div>
+    <div class="jedomi-quick-panel{{#quick_actions_collapsed}} jedomi-quick-collapsed{{/quick_actions_collapsed}}" data-region="local_jedomi/sidebar/quick-panel">
+        <div class="jedomi-quick-head">
+            <span class="jedomi-quick-title">{{strings.quick_actions_title}}</span>
+            <button type="button" class="jedomi-quick-toggle" data-action="local_jedomi/sidebar/quick-actions-toggle"
+                aria-controls="jedomi-quick-actions" aria-expanded="{{^quick_actions_collapsed}}true{{/quick_actions_collapsed}}{{#quick_actions_collapsed}}false{{/quick_actions_collapsed}}">{{#quick_actions_collapsed}}{{strings.quick_actions_show}}{{/quick_actions_collapsed}}{{^quick_actions_collapsed}}{{strings.quick_actions_hide}}{{/quick_actions_collapsed}}</button>
+        </div>
+        <div id="jedomi-quick-actions" class="jedomi-quick-actions" data-region="local_jedomi/sidebar/quick-actions"{{#quick_actions_collapsed}} hidden{{/quick_actions_collapsed}}></div>
+    </div>
 
     <div class="jedomi-input-area">
         {{#audio_enabled}}
