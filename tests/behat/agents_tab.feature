@@ -111,6 +111,9 @@ Feature: Scheduled agents and their queries in the Jedomi settings
     And I should see "Slow queries (>1s)"
     And I should see "Slowest queries (avg)"
     And "SELECT slowest FROM {course}" "text" should appear before "SELECT quick FROM {user}" "text"
+    And I should not see "Rows" in the "[data-region='local_jedomi/admin/profiler/grouped']" "css_element"
+    And I visit "/local/jedomi/admin_settings.php?tab=profiler&view=recent"
+    And I should see "Recent queries"
     And I should see "SELECT quick FROM {user}" in the "[data-region='local_jedomi/admin/profiler/recent']" "css_element"
     And I click on "Filters" "button" in the "[data-region='local_jedomi/admin/profiler/recent']" "css_element"
     And I set the following fields in the "Minimum duration (ms)" "core_reportbuilder > Filter" to these values:
@@ -119,6 +122,7 @@ Feature: Scheduled agents and their queries in the Jedomi settings
     And I click on "Apply" "button" in the "[data-region='local_jedomi/admin/profiler/recent'] [data-region='report-filters']" "css_element"
     And I should not see "SELECT quick FROM {user}" in the "[data-region='local_jedomi/admin/profiler/recent']" "css_element"
     And I should see "2" in the "[data-indicator='total']" "css_element"
+    And I visit "/local/jedomi/admin_settings.php?tab=profiler&view=grouped"
     And I click on "a" "css_element" in the "SELECT slowest FROM {course}" "table_row"
     And the url should match "edit_agent="
     And the field "Prompt" matches value "Report for Slow report"

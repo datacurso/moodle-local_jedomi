@@ -283,7 +283,8 @@ Moodle, so there a slow query runs until the database or PHP stops it. The SQL t
 Oracle with the row limit only: the risk is a long query of the AI on the production database. On those databases keep
 the row limits low, watch the slow queries in the Query profiler tab, and set a time limit in the database itself if it
 offers one (the help of the SQL settings says so too). The query profiler (Query profiler tab) records
-the queries of the agents; its slow query threshold and the days its records are kept are set in the General tab, and
+the queries of the agents; the tab shows the indicators and, with the "View" selector, either the queries grouped by
+text ("Queries", the default) or the log of the "Recent queries" (`admin_settings.php?tab=profiler&view=recent`); its slow query threshold and the days its records are kept are set in the General tab, and
 the scheduled task "Purge old query profiler records" removes the old records once a day. The row limit of the web chat
 is set in the General tab too ("Maximum rows per query (web chat)", `sql_row_limit_web`); the other channels keep their
 fixed limits.
