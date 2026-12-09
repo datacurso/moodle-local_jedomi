@@ -44,7 +44,8 @@ final class system_message_test extends \advanced_testcase {
     }
 
     /**
-     * Several records of the same kind are written with one web service call: only one write per answer is confirmed.
+     * Several records of the same kind are written with one web service call when it accepts a list; otherwise several
+     * write calls of one answer are confirmed together.
      */
     public function test_several_records_of_a_kind_go_in_one_web_service_call(): void {
         $this->resetAfterTest();
@@ -53,10 +54,12 @@ final class system_message_test extends \advanced_testcase {
         $visitor = system_message::build(\local_jedomi\local\access::VISITOR_ROLE, [])['content'];
 
         $this->assertStringContainsString('make ONE ws_execute call with all of them in the list', $staff);
-        $this->assertStringContainsString('Only one write action can be confirmed per answer', $staff);
+        $this->assertStringContainsString('you may make several write calls in the same answer (up to 25)', $staff);
+        $this->assertStringContainsString('Never repeat calls that were already executed', $staff);
+        $this->assertStringNotContainsString('Only one write action can be confirmed per answer', $staff);
         $this->assertStringNotContainsString('call ws_execute MULTIPLE times', $staff);
         $this->assertStringNotContainsString('make ONE ws_execute call', $visitor);
-        $this->assertStringNotContainsString('Only one write action can be confirmed per answer', $visitor);
+        $this->assertStringNotContainsString('several write calls in the same answer', $visitor);
     }
 
     /**

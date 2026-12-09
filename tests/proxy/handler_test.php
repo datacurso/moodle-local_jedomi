@@ -1309,41 +1309,132 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-048: when the AI proposes several actions in one answer, each one gets its own confirmation or the user is
-     * told about the discarded ones.
+     * Run the web chat loop with the tool calls of one answer.
      *
-     * @return void
+     * @param array $calls Tool calls as [name, args] pairs.
+     * @return array Decoded SSE events.
      */
-    public function test_every_proposed_action_gets_a_confirmation_or_a_notice(): void {
-        global $DB;
-        $this->resetAfterTest();
-        $this->setAdminUser();
+    private function run_with_tool_calls(array $calls): array {
         $fake = new fake_ai_client();
-        $fake->enqueue_tool_calls([
-            ['id' => 'call_1', 'type' => 'function', 'function' => ['name' => 'create_agent',
-                'arguments' => json_encode(['name' => 'First', 'prompt' => 'One', 'schedule_cron' => '0 8 * * *'])]],
-            ['id' => 'call_2', 'type' => 'function', 'function' => ['name' => 'create_agent',
-                'arguments' => json_encode(['name' => 'Second', 'prompt' => 'Two', 'schedule_cron' => '0 9 * * *'])]],
-            ['id' => 'call_3', 'type' => 'function', 'function' => ['name' => 'search_tables',
-                'arguments' => json_encode(['query' => 'user'])]],
-        ]);
+        $toolcalls = [];
+        foreach (array_values($calls) as $i => [$name, $args]) {
+            $toolcalls[] = ['id' => 'call_' . ($i + 1), 'type' => 'function',
+                'function' => ['name' => $name, 'arguments' => json_encode($args)]];
+        }
+        $fake->enqueue_tool_calls($toolcalls);
+        $fake->enqueue_text('Final answer.');
         client::set_instance_for_testing($fake);
-
-        $events = $this->events($this->capture(fn() => handler::run(
-            [['role' => 'user', 'content' => 'Create two agents']],
+        return $this->events($this->capture(fn() => handler::run(
+            [['role' => 'user', 'content' => 'Do it']],
             'admin',
             (int) get_admin()->id
         )));
+    }
 
-        $pending = array_values(array_filter($events, static fn($e) => is_array($e) && isset($e['_jedomi_pending_action'])));
-        $this->assertCount(1, $pending, 'The first action waits for its confirmation');
-        $this->assertSame(1, $DB->count_records(\local_jedomi\local\service\pending_action_service::TABLE));
+    /**
+     * Payloads of one kind of SSE event.
+     *
+     * @param array $events Decoded SSE events.
+     * @param string $key Event key, such as _jedomi_pending_action.
+     * @return array
+     */
+    private function payloads(array $events, string $key): array {
+        return array_values(array_map(
+            static fn($e) => $e[$key],
+            array_filter($events, static fn($e) => is_array($e) && isset($e[$key]))
+        ));
+    }
+
+    /**
+     * Text the user got in the chunks of the answer.
+     *
+     * @param array $events Decoded SSE events.
+     * @return string
+     */
+    private function answer_text(array $events): string {
         $chunks = array_filter($events, static fn($e) => is_array($e) && isset($e['choices']));
-        $text = implode('', array_map(static fn($e) => $e['choices'][0]['delta']['content'], $chunks));
-        $this->assertSame(get_string('pending_action_needed', 'local_jedomi') . ' '
-            . get_string('pending_action_others_not_run', 'local_jedomi', 2), $text, 'The user and the model are told');
-        $executing = array_filter($events, static fn($e) => is_array($e) && isset($e['_jedomi_tool_executing']));
-        $this->assertSame([], $executing, 'The later calls are not run');
+        return implode('', array_map(static fn($e) => $e['choices'][0]['delta']['content'], $chunks));
+    }
+
+    /**
+     * MDL-INT-048: the write actions of one answer are held together in one batch with one card each, and a reading call
+     * after the first write is not run, so the model never acts on results that do not exist yet.
+     *
+     * @return void
+     */
+    public function test_write_actions_of_one_answer_are_held_as_one_batch(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $agent = ['prompt' => 'One', 'schedule_cron' => '0 8 * * *'];
+
+        $events = $this->run_with_tool_calls([
+            ['create_agent', ['name' => 'First'] + $agent],
+            ['search_tables', ['query' => 'user']],
+            ['create_agent', ['name' => 'Second'] + $agent],
+            ['create_agent', ['name' => 'Third'] + $agent],
+        ]);
+
+        $this->assertSame([], $this->payloads($events, '_jedomi_pending_action'), 'A batch replaces the single card');
+        $batches = $this->payloads($events, '_jedomi_pending_batch');
+        $this->assertCount(1, $batches);
+        $batch = $batches[0];
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{32}$/', $batch['batchid']);
+        $this->assertFalse($batch['critical']);
+        $this->assertCount(3, $batch['cards']);
+        $this->assertSame(['create_agent', 'create_agent', 'create_agent'], array_column($batch['cards'], 'tool'));
+        $records = $DB->get_records(\local_jedomi\local\service\pending_action_service::TABLE, null, 'id ASC');
+        $this->assertSame(array_column($batch['cards'], 'id'), array_map('intval', array_keys($records)));
+        $this->assertSame([$batch['batchid']], array_values(array_unique(array_column($records, 'batchid'))));
+        $this->assertSame([], $this->payloads($events, '_jedomi_tool_executing'), 'The reading call after a write is not run');
+        $this->assertSame(get_string('pending_batch_needed', 'local_jedomi', 3) . ' '
+            . get_string('pending_action_others_not_run', 'local_jedomi', 1), $this->answer_text($events));
+        $this->assertSame('[DONE]', end($events));
+    }
+
+    /**
+     * A reading call before the first write runs as usual; a single write keeps the card of one action.
+     *
+     * @return void
+     */
+    public function test_read_before_a_single_write_runs_and_the_write_keeps_its_own_card(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $events = $this->run_with_tool_calls([
+            ['search_tables', ['query' => 'user']],
+            ['create_agent', ['name' => 'Only', 'prompt' => 'One', 'schedule_cron' => '0 8 * * *']],
+        ]);
+
+        $this->assertSame('search_tables', $this->payloads($events, '_jedomi_tool_executing')[0]['tool']);
+        $this->assertSame([], $this->payloads($events, '_jedomi_pending_batch'));
+        $this->assertCount(1, $this->payloads($events, '_jedomi_pending_action'));
+        $this->assertSame(get_string('pending_action_needed', 'local_jedomi'), $this->answer_text($events));
+    }
+
+    /**
+     * A batch holds at most MAX_BATCH writes: the user and the model are told how many calls were not run.
+     *
+     * @return void
+     */
+    public function test_a_batch_holds_at_most_its_limit_of_writes(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $service = \local_jedomi\local\service\pending_action_service::class;
+        $calls = [];
+        for ($i = 1; $i <= $service::MAX_BATCH + 2; $i++) {
+            $calls[] = ['delete_agent', ['id' => 1000 + $i]];
+        }
+
+        $events = $this->run_with_tool_calls($calls);
+
+        $batch = $this->payloads($events, '_jedomi_pending_batch')[0];
+        $this->assertCount($service::MAX_BATCH, $batch['cards']);
+        $this->assertTrue($batch['critical'], 'Deleting agents needs the keyword once for the batch');
+        $this->assertSame($service::MAX_BATCH, $DB->count_records($service::TABLE));
+        $this->assertSame(get_string('pending_batch_needed', 'local_jedomi', $service::MAX_BATCH) . ' '
+            . get_string('pending_action_others_not_run', 'local_jedomi', 2), $this->answer_text($events));
     }
 
     /**

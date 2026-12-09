@@ -536,7 +536,11 @@ class handler {
                 'tool_calls' => $toolcalls,
             ];
 
-            foreach (array_values($toolcalls) as $position => $tc) {
+            // The write calls of this answer are held together in one batch, confirmed or cancelled at once.
+            $batchid = random_string(32);
+            $held = [];
+            $notrun = 0;
+            foreach (array_values($toolcalls) as $tc) {
                 $name = $tc['function']['name'];
                 $tcid = $tc['id'];
                 $argsraw = $tc['function']['arguments'];
@@ -553,28 +557,24 @@ class handler {
                 // JEDOMI-SEC-008: a tool that was not offered to the role is neither held nor run.
                 $offered = self::is_offered_tool($name, $tools);
 
-                // A tool that changes data does not run now: it waits for the user's confirmation
-                // and the turn ends, so the model cannot act on a result that does not exist yet.
+                // A tool that changes data does not run now: it waits for the user's confirmation. Once a write is
+                // held, the turn ends after this answer: the next writes join the batch (up to MAX_BATCH) and every
+                // other call is not run, so the model cannot act on a result that does not exist yet.
+                if (count($held) >= pending_action_service::MAX_BATCH) {
+                    $notrun++;
+                    continue;
+                }
                 $pending = $offered && $unrestored === null
-                    ? pending_action_service::hold($userid, $name, $args, 0, $courseid)
+                    ? pending_action_service::hold($userid, $name, $args, 0, $courseid, $batchid)
                     : null;
                 if ($pending !== null) {
                     \local_jedomi_log('TOOL_HELD', ['tool' => $name, 'severity' => $pending['severity']]);
-                    echo "data: " . json_encode(['_jedomi_pending_action' => $pending], JSON_UNESCAPED_UNICODE) . "\n\n";
-                    if (ob_get_level()) {
-                        ob_flush();
-                    }
-                    flush();
-                    // The turn ends here: the next calls of this answer are not run, and the user and the model
-                    // (through the saved answer) are told so, so they can be asked for again.
-                    $notrun = count($toolcalls) - $position - 1;
-                    $text = get_string('pending_action_needed', 'local_jedomi');
-                    if ($notrun > 0) {
-                        $text .= ' ' . get_string('pending_action_others_not_run', 'local_jedomi', $notrun);
-                        \local_jedomi_log('TOOLS_NOT_RUN', ['count' => $notrun]);
-                    }
-                    self::stream_sse_content($text);
-                    return true;
+                    $held[] = $pending;
+                    continue;
+                }
+                if (!empty($held)) {
+                    $notrun++;
+                    continue;
                 }
 
                 $callkey = $name . '|' . \local_jedomi\local\repeated_tool_error::args_signature($args);
@@ -644,11 +644,49 @@ class handler {
                 }
                 \local_jedomi\ai\heartbeat::beat();
             }
+
+            if (!empty($held)) {
+                self::stream_held_actions($held, $batchid, $notrun);
+                return true;
+            }
         }
 
         \local_jedomi_log('RUN_FALLBACK_ITERATIONS_EXCEEDED', ['iteration_count' => 10]);
         self::stream_sse_content(get_string('error_fallback_iterations', 'local_jedomi'));
         return false;
+    }
+
+    /**
+     * Send the cards of the actions held from one answer and end the turn: one action keeps the card of a single action
+     * (_jedomi_pending_action), several share one batch card (_jedomi_pending_batch) confirmed or cancelled at once. The
+     * user and the model (through the saved answer) are told about the calls that were not run, so they can be asked
+     * for again.
+     *
+     * @param array[] $held Cards of the held actions, in the order they were held.
+     * @param string $batchid Batch of the held actions.
+     * @param int $notrun Calls of the answer that were neither held nor run.
+     * @return void
+     */
+    private static function stream_held_actions(array $held, string $batchid, int $notrun): void {
+        if (count($held) === 1) {
+            $event = ['_jedomi_pending_action' => $held[0]];
+            $text = get_string('pending_action_needed', 'local_jedomi');
+        } else {
+            $critical = in_array(pending_action_service::SEVERITY_CRITICAL, array_column($held, 'severity'), true);
+            $event = ['_jedomi_pending_batch' => ['batchid' => $batchid, 'cards' => $held, 'critical' => $critical]];
+            $text = get_string('pending_batch_needed', 'local_jedomi', count($held));
+            \local_jedomi_log('TOOLS_HELD_BATCH', ['count' => count($held)]);
+        }
+        echo "data: " . json_encode($event, JSON_UNESCAPED_UNICODE) . "\n\n";
+        if (ob_get_level()) {
+            ob_flush();
+        }
+        flush();
+        if ($notrun > 0) {
+            $text .= ' ' . get_string('pending_action_others_not_run', 'local_jedomi', $notrun);
+            \local_jedomi_log('TOOLS_NOT_RUN', ['count' => $notrun]);
+        }
+        self::stream_sse_content($text);
     }
 
     /**

@@ -648,5 +648,19 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026120801, 'local', 'jedomi');
     }
 
+    if ($oldversion < 2026120900) {
+        // The write actions of one answer are held in one batch, confirmed or cancelled together.
+        $table = new xmldb_table('local_jedomi_pending_actions');
+        $field = new xmldb_field('batchid', XMLDB_TYPE_CHAR, '40', null, null, null, null, 'timecreated');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $index = new xmldb_index('batchid_idx', XMLDB_INDEX_NOTUNIQUE, ['batchid']);
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+        upgrade_plugin_savepoint(true, 2026120900, 'local', 'jedomi');
+    }
+
     return true;
 }

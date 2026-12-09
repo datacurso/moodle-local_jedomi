@@ -822,6 +822,30 @@ final class pending_action_service_test extends \advanced_testcase {
     }
 
     /**
+     * The actions of one answer are held in the same batch: the batch is kept with each action and comes back with the
+     * cards after a reload, so the panel shows them together again; an action held alone has no batch.
+     */
+    public function test_actions_of_one_answer_keep_their_batch(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+
+        $first = pending_action_service::hold((int) $user->id, 'delete_agent', ['id' => 1], 0, 0, 'batchabc');
+        $second = pending_action_service::hold((int) $user->id, 'delete_agent', ['id' => 2], 0, 0, 'batchabc');
+        $alone = pending_action_service::hold((int) $user->id, 'delete_agent', ['id' => 3]);
+
+        $this->assertSame('batchabc', $first['batchid']);
+        $this->assertSame('', $alone['batchid']);
+        $this->assertSame('batchabc', $DB->get_field(pending_action_service::TABLE, 'batchid', ['id' => $second['id']]));
+        $this->assertSame([$first, $second, $alone], pending_action_service::cards_for_user((int) $user->id));
+        $this->assertSame([$first['id'], $second['id']], array_map(
+            static fn(\stdClass $record): int => (int) $record->id,
+            pending_action_service::get_batch((int) $user->id, 'batchabc')
+        ));
+        $this->assertSame([], pending_action_service::get_batch((int) $user->id + 1, 'batchabc'), 'Only the own batch');
+    }
+
+    /**
      * Unit 7b: the upgrade adds the course of the held action to both tables of held actions.
      */
     public function test_both_tables_of_held_actions_have_the_course(): void {

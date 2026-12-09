@@ -46,5 +46,7 @@ export default {
         feedbackCommentText: '[data-region="local_jedomi/sidebar/feedback-comment-text"]',
         confirmResult: '[data-region="local_jedomi/sidebar/confirm-result"]',
         confirmKeyword: '[data-region="local_jedomi/sidebar/confirm-keyword"]',
+        batchItem: '[data-region="local_jedomi/sidebar/batch-item"]',
+        batchItemResult: '[data-region="local_jedomi/sidebar/batch-item-result"]',
     },
 };

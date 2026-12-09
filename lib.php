@@ -310,6 +310,17 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'confirm_cancelled'       => get_string('confirm_cancelled', 'local_jedomi'),
             'pending_action_needed'   => get_string('pending_action_needed', 'local_jedomi'),
             'pending_action_truncated' => get_string('pending_action_truncated', 'local_jedomi'),
+            // Batch of actions of one answer, confirmed or cancelled together; the panel fills the {placeholders}.
+            'cancel_all'              => get_string('cancel_all', 'local_jedomi'),
+            'confirm_all'             => get_string('confirm_all', 'local_jedomi'),
+            'pending_batch_cancelled' => get_string('pending_batch_cancelled', 'local_jedomi', '{count}'),
+            'pending_batch_needed'    => get_string('pending_batch_needed', 'local_jedomi', '{count}'),
+            'pending_batch_summary'   => get_string(
+                'pending_batch_summary',
+                'local_jedomi',
+                (object) ['executed' => '{executed}', 'failed' => '{failed}']
+            ),
+            'pending_batch_truncated' => get_string('pending_batch_truncated', 'local_jedomi'),
             // Quick actions: Admin.
             'qa_admin_active_users_label'    => get_string('qa_admin_active_users_label', 'local_jedomi'),
             'qa_admin_active_users_msg'      => get_string('qa_admin_active_users_msg', 'local_jedomi'),

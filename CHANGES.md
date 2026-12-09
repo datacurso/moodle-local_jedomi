@@ -53,6 +53,9 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - Privacy provider: the Datacurso AI services and the Datacurso shop are declared as external locations
 - Installation and configuration guide for orientation mode (`docs/INSTALL_ORIENTATION.md`) and dispatch tests of the
   catalogue and FAQ tools for visitors and students
+- The write calls of one web chat answer (up to 25) are held as one batch with one card ("Confirm all" / "Cancel all",
+  the keyword once when one is critical) and run one after the other through the new `local_jedomi_resolve_actions`,
+  reporting each result; upgrade step `2026120900` adds `batchid` to `local_jedomi_pending_actions` (Telegram unchanged)
 
 ### Changed
 

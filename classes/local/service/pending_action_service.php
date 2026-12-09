@@ -36,6 +36,9 @@ class pending_action_service {
     /** @var int Longest result of a confirmed action kept for the model, in characters. */
     public const MAX_RESULT = 1000;
 
+    /** @var int Most actions of one answer held in one batch and confirmed together. */
+    public const MAX_BATCH = 25;
+
     /** @var int Seconds an action can wait for confirmation. */
     public const EXPIRY = 900;
 
@@ -234,10 +237,19 @@ class pending_action_service {
      * @param int $agentid Scheduled agent that proposed it (its creator confirms it in the web chat); 0 for the chat.
      * @param int $courseid Course the role of the user was computed in when it was held (the signed page course);
      *                      0 outside a course. Kept server side: the confirmation computes the role in it again.
-     * @return array|null Data for the confirmation card (id, tool, severity, description, details, and
+     * @param string $batchid Batch of the actions held from the same answer, confirmed together; empty for an action
+     *                      held alone.
+     * @return array|null Data for the confirmation card (id, batchid, tool, severity, description, details, and
      *                    count and preview for send_messages), or null when the tool needs no confirmation.
      */
-    public static function hold(int $userid, string $tool, array $args, int $agentid = 0, int $courseid = 0): ?array {
+    public static function hold(
+        int $userid,
+        string $tool,
+        array $args,
+        int $agentid = 0,
+        int $courseid = 0,
+        string $batchid = ''
+    ): ?array {
         global $DB;
 
         [$tool, $args] = self::normalise($tool, $args);
@@ -257,10 +269,14 @@ class pending_action_service {
                 'argsjson' => $argsjson,
                 'severity' => $severity,
                 'timecreated' => time(),
+                'batchid' => $batchid === '' ? null : $batchid,
             ]);
+        } else {
+            // The action an agent already holds keeps its own batch.
+            $batchid = (string) $DB->get_field(self::TABLE, 'batchid', ['id' => $id]);
         }
 
-        return ['id' => $id] + self::card($userid, $tool, $args, $severity);
+        return ['id' => $id, 'batchid' => $batchid] + self::card($userid, $tool, $args, $severity);
     }
 
     /**
@@ -351,7 +367,8 @@ class pending_action_service {
 
     /**
      * Cards of the actions a user still has to confirm in the web chat, oldest first, so the panel shows them again
-     * after a page reload. Expired actions are left out.
+     * after a page reload. Expired actions are left out. Each card keeps its batch, so the panel shows the actions held
+     * from the same answer together again.
      *
      * @param int $userid User id.
      * @return array[] Cards as hold() returns them.
@@ -370,7 +387,7 @@ class pending_action_service {
                 continue;
             }
             $args = json_decode((string) $record->argsjson, true);
-            $card = ['id' => (int) $record->id]
+            $card = ['id' => (int) $record->id, 'batchid' => (string) ($record->batchid ?? '')]
                 + self::card($userid, (string) $record->tool, is_array($args) ? $args : [], (string) $record->severity);
             if ($agentid > 0) {
                 // The creator is told which of their agents proposed the action.
@@ -556,6 +573,57 @@ class pending_action_service {
             $decoded = ['error' => 'tool_failed', 'usermessage' => \local_jedomi\local\safe_error::for_user($e, 'resolve_action')];
         }
         return self::summarise($record->tool, is_array($decoded) ? $decoded : ['error' => 'invalid_result']);
+    }
+
+    /**
+     * Confirm or cancel together the actions a user holds in a batch (the write calls of one answer).
+     *
+     * Only the user's own actions of that batch are read, at most MAX_BATCH, and each one goes through resolve() in the
+     * order it was held, with every check of a single action and its own event. An action that fails or cannot be
+     * resolved (expired, too long, no longer allowed) is reported with its reason and does not stop the next ones; no
+     * database transaction is left open between them. When one action of the batch is critical, the confirmation
+     * keyword is checked once for the whole batch, before anything runs.
+     *
+     * @param string $batchid Batch id.
+     * @param int $userid User resolving the batch (its owner).
+     * @param bool $confirm True to run the actions, false to cancel them.
+     * @param string $keyword Confirmation keyword typed by the user (batches with a critical action).
+     * @return array{results: array[], executed: int, failed: int, cancelled: int} Results keep the id, status, message
+     *     and result of each action.
+     * @throws \moodle_exception confirm_keyword_required, when a critical action is confirmed without the keyword.
+     */
+    public static function resolve_batch(string $batchid, int $userid, bool $confirm, string $keyword = ''): array {
+        global $DB;
+
+        $records = self::get_batch($userid, $batchid);
+        $critical = array_filter($records, static fn(\stdClass $record): bool => $record->severity === self::SEVERITY_CRITICAL);
+        if ($confirm && !empty($critical) && !self::is_confirm_keyword($keyword)) {
+            throw new \moodle_exception('confirm_keyword_required', 'local_jedomi');
+        }
+
+        $outcome = ['results' => [], 'executed' => 0, 'failed' => 0, 'cancelled' => 0];
+        $callerstransaction = $DB->is_transaction_started();
+        foreach ($records as $record) {
+            try {
+                $result = self::resolve((int) $record->id, $userid, $confirm, $keyword);
+            } catch (\moodle_exception $e) {
+                $result = self::result(self::STATUS_FAILED, $e->getMessage());
+            } catch (\Throwable $e) {
+                $result = self::result(self::STATUS_FAILED, \local_jedomi\local\safe_error::for_user($e, 'resolve_actions'));
+            }
+            if (!$callerstransaction && $DB->is_transaction_started()) {
+                // The next action never runs inside a transaction a failed one left open.
+                $DB->force_transaction_rollback();
+            }
+            $outcome[$result['status']]++;
+            $outcome['results'][] = [
+                'id' => (int) $record->id,
+                'status' => $result['status'],
+                'message' => $result['message'],
+                'result' => $result['result'],
+            ];
+        }
+        return $outcome;
     }
 
     /**
@@ -751,6 +819,29 @@ class pending_action_service {
     public static function get_for_user(int $userid): array {
         global $DB;
         return array_values($DB->get_records(self::TABLE, ['userid' => $userid], 'timecreated ASC, id ASC'));
+    }
+
+    /**
+     * Held actions of a batch of a user, in the order they were held, at most MAX_BATCH. The actions of other users and
+     * of other batches are never returned.
+     *
+     * @param int $userid Owner of the actions.
+     * @param string $batchid Batch id.
+     * @return \stdClass[]
+     */
+    public static function get_batch(int $userid, string $batchid): array {
+        global $DB;
+        if ($batchid === '') {
+            return [];
+        }
+        return array_values($DB->get_records(
+            self::TABLE,
+            ['userid' => $userid, 'batchid' => $batchid],
+            'id ASC',
+            '*',
+            0,
+            self::MAX_BATCH
+        ));
     }
 
     /**

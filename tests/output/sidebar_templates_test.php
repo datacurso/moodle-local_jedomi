@@ -130,6 +130,42 @@ final class sidebar_templates_test extends \advanced_testcase {
     }
 
     /**
+     * The card of a batch lists every action, asks for the keyword once when one of them is critical, has the buttons to
+     * confirm or cancel them all and escapes the data.
+     *
+     * @return void
+     */
+    public function test_action_batch_confirm(): void {
+        $this->resetAfterTest();
+        $strings = ['confirm_all' => 'Confirm all', 'cancel_all' => 'Cancel all'];
+        $actions = [
+            ['id' => 1, 'description' => 'Add entry', 'hasdetails' => true, 'details' => '<img src=x>'],
+            ['id' => 2, 'description' => 'Add another entry', 'hasdetails' => false, 'details' => ''],
+        ];
+
+        $critical = $this->render('local/sidebar/action_batch_confirm', ['title' => '2 actions need your confirmation.',
+            'actions' => $actions, 'critical' => true, 'keyword' => 'CONFIRM', 'truncated' => false, 'strings' => $strings]);
+        $plain = $this->render('local/sidebar/action_batch_confirm', ['title' => 'T', 'actions' => $actions,
+            'critical' => false, 'keyword' => 'CONFIRM', 'truncated' => false, 'strings' => $strings]);
+        $cut = $this->render('local/sidebar/action_batch_confirm', ['title' => 'T', 'actions' => $actions,
+            'critical' => true, 'keyword' => 'CONFIRM', 'truncated' => true, 'strings' => $strings]);
+
+        $this->assertStringContainsString('2 actions need your confirmation.', $critical);
+        $this->assertStringContainsString('Add another entry', $critical);
+        $this->assertStringContainsString('&lt;img src=x&gt;', $critical);
+        $this->assertSame(2, substr_count($critical, 'data-region="local_jedomi/sidebar/batch-item"'));
+        $this->assertStringContainsString('data-id="2"', $critical);
+        $this->assertSame(1, substr_count($critical, 'data-region="local_jedomi/sidebar/confirm-keyword"'));
+        $this->assertStringContainsString('data-action="local_jedomi/sidebar/confirm-yes"', $critical);
+        $this->assertStringContainsString('Confirm all', $critical);
+        $this->assertStringContainsString('data-action="local_jedomi/sidebar/confirm-no"', $critical);
+        $this->assertStringContainsString('Cancel all', $critical);
+        $this->assertStringContainsString('aria-live="polite"', $critical);
+        $this->assertStringNotContainsString('confirm-keyword', $plain);
+        $this->assertStringNotContainsString('confirm-yes', $cut, 'A batch with cut data can only be cancelled');
+    }
+
+    /**
      * JEDOMI-SEC-013, SEC-JD-043: a card whose data was cut shows the notice and only lets the user cancel it, in the
      * card of an action and in the card of a message.
      *

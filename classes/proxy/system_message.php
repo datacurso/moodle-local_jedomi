@@ -180,9 +180,10 @@ class system_message {
             $content .= "- create_agent, delete_agent, admin_execute, ws_execute with a write function and send_messages"
                 . " wait for the user's confirmation in the chat before they run."
                 . " Call the tool once with the final arguments; do not ask for confirmation in text first.\n";
-            // The chat holds only the first write of an answer (handler::run_rounds); the others are not run.
-            $content .= "- Only one write action can be confirmed per answer: the other writes of the same answer are"
-                . " not run. To write several records of the same kind, put them all in the list of one ws_execute call.\n";
+            // The chat holds the writes of an answer in one batch the user confirms at once (handler::run_rounds).
+            $content .= "- To write several records of the same kind, prefer one ws_execute call with all of them in the"
+                . " list when the function accepts a list; otherwise you may make several write calls in the same answer"
+                . " (up to 25), and the user confirms them together. Never repeat calls that were already executed.\n";
         }
         $content .= "- send_messages(user_ids, message), when available, sends Moodle internal messages:"
             . " find the recipients' user ids first.\n";
