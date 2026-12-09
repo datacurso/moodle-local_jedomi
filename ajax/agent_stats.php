@@ -15,9 +15,10 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * AJAX endpoint — GET the data of the charts of the Agents tab.
+ * AJAX endpoint — GET the data of the summary of the Agents tab, or the figures of one agent.
  *
- * The charts count the agents that match the filters the user saved in the agents report, so they follow the report.
+ * The summary (figures and charts) counts the agents that match the filters the user saved in the agents report, so it
+ * follows the report. With the agentid parameter it answers the executions of that agent for its side panel.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -36,7 +37,13 @@ use local_jedomi\reportbuilder\local\systemreports\agents;
 
 header('Content-Type: application/json');
 
+$agentid = optional_param('agentid', 0, PARAM_INT);
+
 try {
+    if ($agentid > 0) {
+        echo json_encode(['ok' => true, 'agent' => agent_manager::get_agent_stats($agentid)]);
+        exit;
+    }
     $report = system_report_factory::create(agents::class, context_system::instance());
     echo json_encode([
         'ok'     => true,

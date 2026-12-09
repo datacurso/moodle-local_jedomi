@@ -1321,6 +1321,7 @@ class agent_manager {
      *  - by_role:        array of role shortname → count
      *  - by_status:      object {enabled: N, disabled: N}
      *  - executions_30d: array of {day: string, count: int}
+     *  - totals:         object {agents, enabled, disabled, executions}: the four figures of the summary
      *  - role_labels:    readable name of each role shortname of by_role
      *  - status_labels:  readable name of each status of by_status
      *
@@ -1383,6 +1384,12 @@ class agent_manager {
             'by_role' => $byrole,
             'by_status' => $bystatus,
             'executions_30d' => $executions30d,
+            'totals' => (object) [
+                'agents' => count($matching),
+                'enabled' => $bystatus->enabled,
+                'disabled' => $bystatus->disabled,
+                'executions' => array_sum(array_column($executions30d, 'count')),
+            ],
             // Readable names of the chart keys, in the language of the user.
             'role_labels' => (object) self::role_labels(array_keys($byrole)),
             'status_labels' => (object) [
@@ -1421,6 +1428,21 @@ class agent_manager {
      * @return array<string, int>|null Runs keyed by day (Y-m-d); null when the standard log is not enabled.
      */
     public static function runs_per_day_from_log(array $agentids, int $since): ?array {
+        $outcomes = self::run_outcomes_per_day_from_log($agentids, $since);
+        if ($outcomes === null) {
+            return null;
+        }
+        return array_map(static fn(array $day): int => $day['success'] + $day['failed'], $outcomes);
+    }
+
+    /**
+     * Successful and failed runs per day of some agents since a moment, from the agent_run events of the standard log.
+     *
+     * @param int[] $agentids Agents to count.
+     * @param int $since Earliest moment counted.
+     * @return array<string, array{success: int, failed: int}>|null By day (Y-m-d); null when the standard log is not enabled.
+     */
+    public static function run_outcomes_per_day_from_log(array $agentids, int $since): ?array {
         global $DB;
 
         $stores = explode(',', (string) get_config('tool_log', 'enabled_stores'));
@@ -1437,15 +1459,64 @@ class agent_manager {
                 "eventname = :eventname AND timecreated >= :since AND objectid {$insql}",
                 $params,
                 '',
-                'id, timecreated'
+                'id, timecreated, other'
             );
             foreach ($runs as $run) {
                 $day = date('Y-m-d', (int) $run->timecreated);
-                $perday[$day] = ($perday[$day] ?? 0) + 1;
+                $other = \logstore_standard\log\store::decode_other($run->other);
+                $outcome = !empty($other['success']) ? 'success' : 'failed';
+                $perday[$day] = $perday[$day] ?? ['success' => 0, 'failed' => 0];
+                $perday[$day][$outcome]++;
             }
             $runs->close();
         }
         return $perday;
+    }
+
+    /**
+     * Figures of one agent for its panel in the Agents tab: its executions of the last 30 days split into successful and
+     * failed ones, and its last and next run.
+     *
+     * The split comes from the agent_run events of the standard log. Without the standard log only the last run is known:
+     * the chart has it as a successful run on its day, and the figures that need the log are null.
+     *
+     * @param int $agentid Agent id.
+     * @return \stdClass With log_enabled, executions_30d, failed_30d, lastrun, nextrun and per_day (30 days, oldest first,
+     *     each {day, success, failed}).
+     * @throws \moodle_exception When the agent does not exist.
+     */
+    public static function get_agent_stats(int $agentid): \stdClass {
+        $agent = self::get_agent($agentid);
+        if (!$agent) {
+            throw new \moodle_exception('agent_not_found', 'local_jedomi');
+        }
+        $since = time() - (30 * DAYSECS);
+        $outcomes = self::run_outcomes_per_day_from_log([$agentid], $since);
+        $logenabled = $outcomes !== null;
+        if (!$logenabled) {
+            $outcomes = [];
+            if (!empty($agent->lastrun) && (int) $agent->lastrun >= $since) {
+                $outcomes[date('Y-m-d', (int) $agent->lastrun)] = ['success' => 1, 'failed' => 0];
+            }
+        }
+        $perday = [];
+        for ($i = 29; $i >= 0; $i--) {
+            $day = date('Y-m-d', time() - ($i * DAYSECS));
+            $perday[] = (object) [
+                'day' => $day,
+                'success' => $outcomes[$day]['success'] ?? 0,
+                'failed' => $outcomes[$day]['failed'] ?? 0,
+            ];
+        }
+        return (object) [
+            'log_enabled' => $logenabled,
+            'executions_30d' => $logenabled ? array_sum(array_column($perday, 'success'))
+                + array_sum(array_column($perday, 'failed')) : null,
+            'failed_30d' => $logenabled ? array_sum(array_column($perday, 'failed')) : null,
+            'lastrun' => (int) $agent->lastrun,
+            'nextrun' => (int) $agent->nextrun,
+            'per_day' => $perday,
+        ];
     }
 
     // ... ── Purge ─────────────────────────────────────────────────────────────────

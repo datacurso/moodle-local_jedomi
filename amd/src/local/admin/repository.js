@@ -98,11 +98,13 @@ export const getWebhookStatus = () => getJson('telegram_webhook_status.php');
 export const dropPendingUpdates = () => getJson('telegram_drop_pending.php');
 
 /**
- * Data of the charts of the Agents tab, for the agents that match the filters of the agents report.
+ * Data of the summary of the Agents tab, for the agents that match the filters of the agents report; with an agent id, the
+ * figures of that agent for its side panel.
  *
+ * @param {number} agentid Agent whose figures are wanted; 0 for the summary.
  * @returns {Promise<Object>}
  */
-export const getAgentStats = () => getJson('agent_stats.php');
+export const getAgentStats = (agentid = 0) => getJson('agent_stats.php', agentid ? {agentid} : {});
 
 /**
  * Indicators of the Query profiler tab, for the queries that match the filters of the recent queries report.

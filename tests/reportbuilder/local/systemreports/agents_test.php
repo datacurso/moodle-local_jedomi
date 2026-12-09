@@ -90,6 +90,24 @@ final class agents_test extends \advanced_testcase {
     }
 
     /**
+     * The name of an agent opens its panel, like "View details" of the row menu.
+     */
+    public function test_name_is_a_link_that_opens_the_agent_panel(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $id = $this->agent((int) get_admin()->id, ['name' => 'Linked <b>agent</b>']);
+        $this->report();
+
+        $result = retrieve::execute(agents::class, ['contextid' => \context_system::instance()->id], '', '', 0, [], 0, 100);
+        $cell = $result['data']['rows'][0]['columns'][1];
+
+        $this->assertStringContainsString('data-agent-action="details"', $cell);
+        $this->assertStringContainsString('data-agent-id="' . $id . '"', $cell);
+        $this->assertStringContainsString('<a ', $cell);
+        $this->assertStringContainsString('Linked &lt;b&gt;agent&lt;/b&gt;', $cell, 'The name stays escaped');
+    }
+
+    /**
      * MDL-INT-022: the table shows the creator, the name, the readable schedule, the status with the failures and the
      * last run of each agent.
      */

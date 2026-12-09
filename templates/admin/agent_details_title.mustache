@@ -1,0 +1,48 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_jedomi/admin/agent_details_title
+
+    Header of the side panel of an agent: its name, its status, its context and its schedule.
+
+    Classes required for JS:
+    * none
+
+    Data attributes required for JS:
+    * none
+
+    Context variables required for this template:
+    * id int - Agent id
+    * name string - Agent name (may be empty)
+    * enabled bool - Whether the agent is enabled
+    * failcount int - Consecutive failed runs (0 when the last run succeeded)
+    * contextlabel string - Readable context: type and name
+    * schedulelabel string - Readable schedule, such as "Every day at 08:00"
+
+    Example context (json):
+    {
+        "id": 3, "name": "Daily report", "enabled": true, "failcount": 0, "contextlabel": "Course: Algebra",
+        "schedulelabel": "Every day at 00:00"
+    }
+}}
+<span class="d-block">{{#name}}{{name}}{{/name}}{{^name}}{{#str}} agent_unnamed, local_jedomi {{/str}} #{{id}}{{/name}}</span>
+<span class="d-block small font-weight-normal fw-normal text-muted">
+    {{#enabled}}<span class="badge badge-success bg-success">{{#str}} agent_enabled, local_jedomi {{/str}}</span>{{/enabled}}{{!
+    }}{{^enabled}}<span class="badge badge-secondary bg-secondary">{{#str}} agent_disabled, local_jedomi {{/str}}</span>{{/enabled}}
+    {{#failcount}}<span class="badge badge-danger bg-danger">{{#str}} agent_failing, local_jedomi {{/str}}</span>{{/failcount}}
+    {{#contextlabel}}{{contextlabel}}{{/contextlabel}}{{#schedulelabel}} &middot; {{schedulelabel}}{{/schedulelabel}}
+</span>

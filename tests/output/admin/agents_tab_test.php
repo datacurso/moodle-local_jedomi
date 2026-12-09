@@ -119,6 +119,94 @@ final class agents_tab_test extends \advanced_testcase {
     }
 
     /**
+     * The summary shows four figures and three charts, each chart in a box with its title and an empty message.
+     *
+     * @return void
+     */
+    public function test_summary_has_four_tiles_and_three_titled_charts(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
+        $tab = new agents_tab([], 0, '');
+
+        $data = $tab->export_for_template($PAGE->get_renderer('local_jedomi'));
+        $this->assertSame(['agents', 'enabled', 'disabled', 'executions'], array_column($data['tiles'], 'key'));
+        $this->assertSame(
+            [
+                get_string('agent_stat_agents', 'local_jedomi'),
+                get_string('agent_stat_active', 'local_jedomi'),
+                get_string('agent_stat_disabled', 'local_jedomi'),
+                get_string('agent_stat_executions', 'local_jedomi'),
+            ],
+            array_column($data['tiles'], 'label')
+        );
+
+        $html = $PAGE->get_renderer('local_jedomi')->render($tab);
+        foreach (['agents', 'enabled', 'disabled', 'executions'] as $tile) {
+            $this->assertStringContainsString('data-region="local_jedomi/admin/agents/tile" data-tile="' . $tile . '"', $html);
+        }
+        foreach (['role', 'status', 'executions'] as $chart) {
+            $this->assertStringContainsString('data-region="local_jedomi/admin/agents/chart" data-chart="' . $chart . '"', $html);
+            $this->assertStringContainsString(
+                'data-region="local_jedomi/admin/agents/chart-empty" data-chart="' . $chart . '"',
+                $html
+            );
+        }
+        $this->assertSame(3, substr_count($html, 'local_jedomi-admin-chart-box'), 'Each chart has its own box');
+        $this->assertStringContainsString(get_string('agent_summary_note', 'local_jedomi'), $html);
+    }
+
+    /**
+     * The panel of an agent has the header, the four figures, the chart of its executions, its last result and its
+     * instruction, and its footer has Edit, Run now and Close.
+     *
+     * @return void
+     */
+    public function test_agent_panel_templates(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
+        $renderer = $PAGE->get_renderer('local_jedomi');
+        $row = ['id' => 4, 'userid' => 2, 'creator' => 'Ana Perez', 'name' => 'Courses without activity', 'enabled' => true,
+            'schedule' => '*/5 * * * *', 'schedulelabel' => 'Every 5 minutes', 'contextlabel' => 'Site',
+            'lastrun' => 1700000000, 'nextrun' => 1700000300, 'failcount' => 0, 'lasterror' => '',
+            'lastresult' => 'Found 64 courses.', 'prompt' => 'List the courses without access.', 'prompthidden' => false,
+            'approvedwrites' => ['core_message_send_instant_messages'], 'canmanage' => true];
+
+        $title = $renderer->render_from_template('local_jedomi/admin/agent_details_title', $row);
+        $this->assertStringContainsString('Courses without activity', $title);
+        $this->assertStringContainsString(get_string('agent_enabled', 'local_jedomi'), $title);
+        $this->assertStringContainsString('Site', $title);
+        $this->assertStringContainsString('Every 5 minutes', $title);
+
+        $body = $renderer->render_from_template('local_jedomi/admin/agent_details', $row);
+        foreach (['executions', 'errors'] as $figure) {
+            $this->assertStringContainsString('data-region="local_jedomi/admin/agents/figure" data-figure="' . $figure . '"', $body);
+        }
+        $this->assertStringContainsString('data-region="local_jedomi/admin/agents/run-chart"', $body);
+        $this->assertStringContainsString('data-region="local_jedomi/admin/agents/log-note"', $body);
+        $this->assertStringContainsString(get_string('agent_log_note', 'local_jedomi'), $body);
+        $this->assertStringContainsString('Found 64 courses.', $body);
+        $this->assertStringContainsString('List the courses without access.', $body);
+        $this->assertStringContainsString('core_message_send_instant_messages', $body);
+        $this->assertStringNotContainsString('agent_lastresult_none', $body);
+
+        $hidden = $renderer->render_from_template('local_jedomi/admin/agent_details', ['prompthidden' => true,
+            'lastresult' => 'Secret answer'] + $row);
+        $this->assertStringNotContainsString('List the courses without access.', $hidden);
+        $this->assertStringNotContainsString('Secret answer', $hidden);
+
+        $footer = $renderer->render_from_template('local_jedomi/admin/agent_details_footer', ['id' => 4, 'canmanage' => true]);
+        foreach (['edit', 'run', 'close'] as $action) {
+            $this->assertStringContainsString('data-action="local_jedomi/admin/agents/panel-' . $action . '"', $footer);
+        }
+        $readonly = $renderer->render_from_template('local_jedomi/admin/agent_details_footer', ['id' => 4, 'canmanage' => false]);
+        $this->assertStringNotContainsString('panel-edit', $readonly, 'Only who manages the agent edits or runs it');
+        $this->assertStringNotContainsString('panel-run', $readonly);
+        $this->assertStringContainsString('panel-close', $readonly);
+    }
+
+    /**
      * MDL-UNIT-029: schedules, context, status and role are shown with readable, translated names in the table, details and charts.
      *
      * @return void
@@ -172,7 +260,7 @@ final class agents_tab_test extends \advanced_testcase {
         $row = ['id' => 1, 'userid' => 2, 'creator' => 'A', 'name' => 'N', 'schedule' => '0 8 * * *',
             'schedulelabel' => 'Every day at 08:00', 'contextlabel' => 'Course: Algebra I', 'enabled' => true,
             'lastrun' => 0, 'failcount' => 0, 'canmanage' => true];
-        $details = $renderer->render_from_template('local_jedomi/admin/agent_details', $row);
+        $details = $renderer->render_from_template('local_jedomi/admin/agent_details_title', $row);
         $this->assertStringContainsString('Course: Algebra I', $details);
         $source = file_get_contents(__DIR__ . '/../../../amd/src/admin/agents.js');
         $this->assertStringContainsString('charts.role_labels', $source);
