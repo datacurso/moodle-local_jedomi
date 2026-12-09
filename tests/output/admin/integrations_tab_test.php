@@ -191,30 +191,113 @@ final class integrations_tab_test extends \advanced_testcase {
     }
 
     /**
-     * The Telegram card is the shared card of the settings: icon, title, badge and subtitle, with the switch on the
-     * right of the header and no collapse arrow; the switch alone shows or hides the body.
+     * The Telegram card is a collapsible accordion card: a heading with a button that shows the icon, the name, the
+     * badge, the subtitle and the on/off state, wired to the body with the Bootstrap collapse attributes; the switch is
+     * on the right of the header, outside the button, and the switch alone shows or hides the body.
      *
      * @return void
      */
-    public function test_telegram_card_uses_the_shared_card_with_the_switch_in_its_header(): void {
+    public function test_telegram_card_is_collapsible_with_the_switch_in_its_header(): void {
         $this->resetAfterTest();
 
         $html = $this->render_with([]);
 
+        $id = 'local_jedomi-integrations-telegram';
         $this->assertMatchesRegularExpression(
-            '~<div class="card local_jedomi-admin-card mb-4"\s+data-region="local_jedomi/admin/integrations/telegram">\s*'
+            '~<div class="card local_jedomi-admin-card local_jedomi-admin-accordion mb-4"\s+'
+                . 'data-region="local_jedomi/admin/integrations/telegram">\s*'
                 . '<div class="card-header local_jedomi-admin-card-header">\s*'
+                . '<h5 class="local_jedomi-admin-accordion-heading mb-0">\s*'
+                . '<button type="button" id="' . $id . '-toggler" '
+                . 'class="btn btn-link local_jedomi-admin-accordion-toggler collapsed"\s+'
+                . 'data-toggle="collapse" data-target="#' . $id . '" aria-expanded="false" aria-controls="' . $id . '">\s*'
                 . '<span class="local_jedomi-admin-card-icon local_jedomi-admin-card-icon-sky">.*?</span>\s*'
-                . '<div>\s*<h5 class="mb-0">' . get_string('telegram_heading', 'local_jedomi')
-                . '\s*<span class="local_jedomi-admin-int-badge ml-2">@jedomibot</span></h5>\s*'
+                . '<span class="local_jedomi-admin-accordion-title">\s*<span class="d-block">'
+                . get_string('telegram_heading', 'local_jedomi')
+                . '\s*<span class="local_jedomi-admin-int-badge ml-2">@jedomibot</span></span>\s*'
                 . '<small class="text-muted d-block">' . preg_quote(get_string('telegram_heading_help', 'local_jedomi'), '~')
-                . '</small>\s*</div>\s*<div class="local_jedomi-admin-card-actions">.*?'
-                . 'data-action="local_jedomi/admin/integrations/toggle-telegram".*?</div>\s*</div>~s',
+                . '</small>\s*</span>\s*'
+                . '<span class="badge badge-success local_jedomi-admin-accordion-status" '
+                . 'data-region="local_jedomi/admin/integrations/status">' . get_string('integration_status_on', 'local_jedomi')
+                . '</span>.*?</button>\s*</h5>\s*<div class="local_jedomi-admin-card-actions">.*?'
+                . 'data-action="local_jedomi/admin/integrations/toggle-telegram".*?</div>\s*</div>\s*'
+                . '<div id="' . $id . '" class="collapse" role="region" aria-labelledby="' . $id . '-toggler"\s+'
+                . 'data-region="local_jedomi/admin/integrations/collapse">\s*<div class="card-body~s',
             $html
         );
         $this->assertStringNotContainsString('local_jedomi/admin/integrations/expand', $html);
         $this->assertStringNotContainsString('local_jedomi-admin-int-arrow', $html);
         $this->assertStringNotContainsString('local_jedomi-admin-int-item', $html);
+
+        $off = $this->render_with(['enabled' => 0]);
+        $this->assertStringContainsString('<span class="badge badge-secondary local_jedomi-admin-accordion-status" '
+            . 'data-region="local_jedomi/admin/integrations/status">' . get_string('integration_status_off', 'local_jedomi'), $off);
+    }
+
+    /**
+     * The Telegram section is collapsed by default and shown expanded when it was just saved or its form has errors, so
+     * the administrator sees the result.
+     *
+     * @return void
+     */
+    public function test_section_is_expanded_only_after_saving_or_with_errors(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
+        $renderer = $PAGE->get_renderer('local_jedomi');
+        $expanded = static fn(string $html, string $name): bool => (bool) preg_match(
+            '~aria-expanded="true" aria-controls="local_jedomi-integrations-' . $name . '">.*?'
+                . '<div id="local_jedomi-integrations-' . $name . '" class="collapse show"~s',
+            $html
+        );
+        $collapsed = static fn(string $html, string $name): bool => (bool) preg_match(
+            '~class="btn btn-link local_jedomi-admin-accordion-toggler collapsed"\s+data-toggle="collapse" '
+                . 'data-target="#local_jedomi-integrations-' . $name . '" aria-expanded="false".*?'
+                . '<div id="local_jedomi-integrations-' . $name . '" class="collapse" ~s',
+            $html
+        );
+
+        $html = $renderer->render(new integrations_tab($this->telegram_settings(), ''));
+        $this->assertTrue($collapsed($html, 'telegram'));
+
+        $html = $renderer->render(new integrations_tab($this->telegram_settings(), '', ['telegram']));
+        $this->assertTrue($expanded($html, 'telegram'));
+    }
+
+    /**
+     * The collapse ids, the expanded flag and the state of the header are exported for the template.
+     *
+     * @return void
+     */
+    public function test_export_has_the_collapse_id_the_expanded_flag_and_the_state(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
+        $renderer = $PAGE->get_renderer('local_jedomi');
+
+        $saved = (new integrations_tab($this->telegram_settings(), '', ['telegram']))->export_for_template($renderer);
+        $this->assertSame('local_jedomi-integrations-telegram', $saved['collapseid']);
+        $this->assertTrue($saved['expanded']);
+        $this->assertTrue($saved['statuson']);
+
+        $default = (new integrations_tab($this->telegram_settings(), ''))->export_for_template($renderer);
+        $this->assertFalse($default['expanded']);
+
+        $off = (new integrations_tab(['enabled' => 0] + $this->telegram_settings(), ''))->export_for_template($renderer);
+        $this->assertFalse($off['statuson']);
+    }
+
+    /**
+     * The expanded sections follow the page: the section named in the "open" parameter after a save, and a section whose
+     * form was sent with errors.
+     *
+     * @return void
+     */
+    public function test_expanded_sections_follow_the_saved_section_and_the_errors(): void {
+        $this->assertSame([], integrations_tab::expanded_sections('', false));
+        $this->assertSame(['telegram'], integrations_tab::expanded_sections('telegram', false));
+        $this->assertSame([], integrations_tab::expanded_sections('other', false));
+        $this->assertSame(['telegram'], integrations_tab::expanded_sections('', true));
     }
 
     /**

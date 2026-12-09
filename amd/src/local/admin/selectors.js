@@ -34,6 +34,8 @@ export default {
     integrations: {
         card: '[data-region="local_jedomi/admin/integrations/telegram"]',
         toggle: '[data-action="local_jedomi/admin/integrations/toggle-telegram"]',
+        status: '[data-region="local_jedomi/admin/integrations/status"]',
+        collapseToggler: '[data-toggle="collapse"]',
         body: '[data-region="local_jedomi/admin/integrations/body"]',
         checkWebhook: '[data-action="local_jedomi/admin/integrations/check-webhook"]',
         webhookLive: '[data-region="local_jedomi/admin/integrations/webhook-live"]',

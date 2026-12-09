@@ -17,8 +17,9 @@
 {{!
     @template local_jedomi/admin/integrations_tab
 
-    Integrations tab of the Jedomi settings: the Telegram bot card (local_jedomi/admin/card) with its switch in the
-    header, and the webhook status, settings form and setup guide in its body.
+    Integrations tab of the Jedomi settings: the Telegram bot card, a collapsible card (local_jedomi/admin/accordion_card),
+    collapsed unless just saved or sent with errors. It has its switch in the header, and the webhook status, settings
+    form and setup guide in its body.
 
     Classes required for JS:
     * none
@@ -31,8 +32,12 @@
     * data-action="local_jedomi/admin/integrations/check-webhook" and data-region="local_jedomi/admin/integrations/webhook-live"
     * data-action="local_jedomi/admin/integrations/drop-pending" and data-region="local_jedomi/admin/integrations/drop-pending-result"
     * data-region="local_jedomi/admin/integrations/button-label" and "button-busy" inside the action buttons
+    * data-region="local_jedomi/admin/integrations/status" and "collapse" from local_jedomi/admin/accordion_card
 
     Context variables required for this template:
+    * collapseid string - Id of the collapsible body of the Telegram card
+    * expanded bool - Whether the Telegram card is expanded
+    * statuson bool - Whether Telegram is on, for the badge of the header
     * enabled bool - Whether the Telegram integration is enabled
     * tokenset bool - Whether a bot token is stored
     * tokenunreadable bool - Whether the stored bot token cannot be decrypted
@@ -57,6 +62,7 @@
 
     Example context (json):
     {
+        "collapseid": "local_jedomi-integrations-telegram", "expanded": false, "statuson": true,
         "enabled": true, "tokenset": true, "verified": true, "botusername": "jedomibot", "botfirstname": "Jedomi",
         "showbadge": true, "webhookurl": "https://example.com/local/jedomi/telegram_webhook.php",
         "haslasterror": false, "lasterror": "", "lasterrortime": 1700000000, "haslasterrortime": true,
@@ -69,7 +75,7 @@
     }
 }}
 <div class="local_jedomi-admin local_jedomi-admin-integrations_tab">
-    {{< local_jedomi/admin/card }}
+    {{< local_jedomi/admin/accordion_card }}
         {{$cardattributes}} data-region="local_jedomi/admin/integrations/telegram"{{/cardattributes}}
         {{$icon}}{{#pix}} t/sendmessage, core {{/pix}}{{/icon}}
         {{$color}}sky{{/color}}
@@ -218,7 +224,7 @@
                 {{/usersteps}}
             </details>
         {{/body}}
-    {{/ local_jedomi/admin/card }}
+    {{/ local_jedomi/admin/accordion_card }}
 
     {{#needsregistration}}
     <div class="alert alert-warning d-flex align-items-start mt-3" role="alert">
