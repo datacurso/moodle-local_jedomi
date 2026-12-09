@@ -1191,7 +1191,7 @@ final class agent_manager_test extends \advanced_testcase {
         $this->assertSame('08:00', $local->format('H:i'), 'Enabling calculates the next run from the schedule');
 
         // The tab form shows an Enabled box and "Run now" says that a disabled agent is not run.
-        $template = file_get_contents($CFG->dirroot . '/local/jedomi/templates/admin/agents_tab.mustache');
+        $template = file_get_contents($CFG->dirroot . '/local/jedomi/templates/admin/agent_form.mustache');
         $this->assertStringContainsString('name="enabled" value="1"', $template);
         $endpoint = file_get_contents($CFG->dirroot . '/local/jedomi/ajax/agent_create.php');
         $this->assertStringContainsString("get_string('agent_run_disabled', 'local_jedomi')", $endpoint);
