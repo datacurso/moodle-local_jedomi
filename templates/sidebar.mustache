@@ -74,7 +74,8 @@
             <div class="jedomi-logo{{#assistant.avatar_url}} jedomi-logo-has-avatar{{/assistant.avatar_url}}">{{#assistant.avatar_url}}<img class="jedomi-logo-avatar" src="{{assistant.avatar_url}}" alt="">{{/assistant.avatar_url}}{{^assistant.avatar_url}}<svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.107 7.107c0 .13 0 .261 0 .393a7.5 7.5 0 0 0-7.107 7.107c-.13 0-.261 0-.393 0a7.5 7.5 0 0 0-7.107-7.107c0-.132 0-.263 0-.393a7.5 7.5 0 0 0 7.107-7.107z"/><path d="M5 5.5v3M6.5 7H3.5M19 15.5v3M20.5 17H17.5"/></svg>{{/assistant.avatar_url}}</div>
             <div>
                 <strong class="jedomi-assistant-name">{{assistant.name}}</strong>
-                <span id="jedomi-context-label" class="jedomi-context-badge jedomi-hidden"></span>
+                <span id="jedomi-context-label" class="jedomi-context-badge jedomi-hidden" tabindex="0" aria-describedby="jedomi-context-tip"></span>
+                <span id="jedomi-context-tip" class="jedomi-context-tip" role="tooltip"></span>
             </div>
         </div>
         <div class="jedomi-header-actions">
