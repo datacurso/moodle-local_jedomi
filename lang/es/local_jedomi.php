@@ -77,6 +77,7 @@ $string['agent_disabled_reason_creator_suspended'] = 'El creador del agente est�
 $string['agent_disabled_reason_failures'] = 'El agente falló {$a} veces seguidas y se desactivó. Revíselo y vuelva a activarlo.';
 $string['agent_disabled_reason_no_access'] = 'El creador ya no tiene acceso al contexto del agente.';
 $string['agent_edit'] = 'Editar';
+$string['agent_edit_title'] = 'Editar agente';
 $string['agent_enable'] = 'Activar';
 $string['agent_enabled'] = 'Activo';
 $string['agent_enabled_help'] = 'Los agentes activos se ejecutan según su programación. Un agente desactivado no se ejecuta, ni siquiera con Ejecutar ahora.';

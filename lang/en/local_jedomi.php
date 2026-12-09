@@ -77,6 +77,7 @@ $string['agent_disabled_reason_creator_suspended'] = 'The creator of the agent i
 $string['agent_disabled_reason_failures'] = 'The agent failed {$a} times in a row and was disabled. Review it and enable it again.';
 $string['agent_disabled_reason_no_access'] = 'The creator no longer has access to the context of the agent.';
 $string['agent_edit'] = 'Edit';
+$string['agent_edit_title'] = 'Edit agent';
 $string['agent_enable'] = 'Enable';
 $string['agent_enabled'] = 'Enabled';
 $string['agent_enabled_help'] = 'Enabled agents run on their schedule. A disabled agent does not run, not even with Run now.';
