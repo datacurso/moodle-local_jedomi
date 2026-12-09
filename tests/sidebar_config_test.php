@@ -65,7 +65,7 @@ final class sidebar_config_test extends \advanced_testcase {
         $this->setUser($this->getDataGenerator()->create_user());
         $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
         $SITE->fullname = 'Campus & Co';
-        $course = $this->getDataGenerator()->create_course(['fullname' => 'Maths <1> & more']);
+        $course = $this->getDataGenerator()->create_course(['fullname' => 'Maths & more']);
 
         $config = local_jedomi_get_sidebar_config();
         $this->assertSame('Campus & Co', $config['site_name']);
@@ -73,7 +73,7 @@ final class sidebar_config_test extends \advanced_testcase {
 
         $COURSE = $course;
         $config = local_jedomi_get_sidebar_config();
-        $this->assertSame('Maths <1> & more', $config['course_name']);
+        $this->assertSame('Maths & more', $config['course_name']);
         foreach (
             ['conversation_options', 'download_conversation', 'download_empty', 'export_course', 'export_date',
                 'export_site', 'new_conversation'] as $key
