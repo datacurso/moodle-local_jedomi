@@ -85,11 +85,15 @@ class hook_callbacks {
             'pagetype' => (string) $PAGE->pagetype,
             'pagepath' => self::page_path(),
         ];
-        // The page of the Heatmap report is known here, on the server: the panel gets a signed token of it, and the
-        // permissions asked with it are signed as the report's (see report_privacy).
-        if (\local_jedomi\local\report_privacy::is_report_page($params['pagepath'])) {
+        // A page that declared itself the anonymous report of a plugin (see public_api::mark_anonymous_report) gives the
+        // panel a signed token of it, and the permissions asked with it are signed as the report's (see report_privacy).
+        $reportcomponent = \local_jedomi\local\report_privacy::declared_component();
+        if ($reportcomponent !== '') {
             global $USER;
-            $params['reportsig'] = \local_jedomi\local\report_privacy::token((int) $USER->id);
+            $params['reportcomponent'] = $reportcomponent;
+            $reportfunctions = \local_jedomi\local\report_privacy::declared_functions();
+            $params['reportfunctions'] = implode(',', $reportfunctions);
+            $params['reportsig'] = \local_jedomi\local\report_privacy::token((int) $USER->id, $reportcomponent, $reportfunctions);
         }
         $configurl = (new \moodle_url('/local/jedomi/ajax/sidebar_config.php', $params))->out(false);
 

@@ -14,7 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * APIs tab of the Jedomi settings: filters, type pills and pagination of the web service table, loaded through AJAX.
+ * APIs tab of the Jedomi settings: filters, type pills and pagination of the web service table, loaded through AJAX,
+ * and the buttons that enable or disable every function of the filtered component for the role.
  *
  * @module     local_jedomi/admin/apis
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -24,6 +25,7 @@
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
+import {getString} from 'core/str';
 import Selectors from 'local_jedomi/local/admin/selectors';
 import * as Repository from 'local_jedomi/local/admin/repository';
 
@@ -146,12 +148,74 @@ const reload = async(root, state) => {
             counter.textContent = data.counts[counter.dataset.type];
         });
         root.querySelector(Selectors.apis.checkAll).checked = false;
+        syncBulk(root, data.component, data.writes);
         replaceUrl({...state, page: data.pagination.page});
     } catch (error) {
         Notification.exception(error);
     }
     tbody.classList.remove('local_jedomi-admin-loading');
     pending.resolve();
+};
+
+/**
+ * Point the Enable all and Disable all buttons at the filtered component: they need one, and the form that posts them
+ * carries it and the functions of it that change data, which the confirmation lists.
+ *
+ * @param {HTMLElement} root Tab root.
+ * @param {string} component Component chosen in the filter; empty for none.
+ * @param {string[]} writes Functions of that component that change data.
+ */
+const syncBulk = (root, component, writes) => {
+    const form = root.querySelector(Selectors.apis.bulkForm);
+    form.dataset.writes = JSON.stringify(writes);
+    root.querySelector(Selectors.apis.bulkComponent).value = component;
+    root.querySelectorAll(Selectors.apis.bulkAction).forEach((button) => {
+        button.disabled = component === '';
+    });
+    root.querySelector(Selectors.apis.bulkHint).classList.toggle('d-none', component !== '');
+};
+
+/**
+ * Ask for confirmation before every function of a component is enabled, listing the ones that change data.
+ *
+ * @param {HTMLElement} root Tab root.
+ * @param {HTMLElement} button The Enable all button.
+ * @param {HTMLFormElement} form Form that posts the action.
+ */
+const confirmEnableAll = async(root, button, form) => {
+    const component = root.querySelector(Selectors.apis.bulkComponent).value;
+    const writes = JSON.parse(form.dataset.writes || '[]');
+    const strings = {
+        intro: await getString('ws_bulk_confirm_intro', 'local_jedomi', {component, role: root.dataset.roleLabel}),
+        writesintro: await getString('ws_bulk_confirm_writes', 'local_jedomi', writes.length),
+        nowrites: await getString('ws_bulk_confirm_no_writes', 'local_jedomi'),
+    };
+    const body = await Templates.renderForPromise('local_jedomi/admin/ws_bulk_confirm', {
+        ...strings,
+        haswrites: writes.length > 0,
+        writes: writes.map((name) => ({name})),
+    });
+    Notification.saveCancel(
+        await getString('ws_bulk_confirm_title', 'local_jedomi'),
+        body.html,
+        await getString('ws_enable_all', 'local_jedomi'),
+        () => form.requestSubmit(button)
+    );
+};
+
+/**
+ * Enable or disable every function of the filtered component: enabling waits for the confirmation, disabling does not.
+ *
+ * @param {HTMLElement} root Tab root.
+ * @param {HTMLElement} button The button pressed.
+ */
+const handleBulk = (root, button) => {
+    const form = root.querySelector(Selectors.apis.bulkForm);
+    if (button.matches(Selectors.apis.enableAll)) {
+        confirmEnableAll(root, button, form);
+        return;
+    }
+    form.requestSubmit(button);
 };
 
 /**
@@ -219,6 +283,12 @@ const registerEventListeners = (root) => {
     });
 
     root.addEventListener('click', (e) => {
+        const bulk = e.target.closest(Selectors.apis.bulkAction);
+        if (bulk) {
+            e.preventDefault();
+            handleBulk(root, bulk);
+            return;
+        }
         const pill = e.target.closest(Selectors.apis.typePill);
         if (pill) {
             e.preventDefault();

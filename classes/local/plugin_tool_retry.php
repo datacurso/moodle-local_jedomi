@@ -19,14 +19,16 @@ namespace local_jedomi\local;
 use local_jedomi\agent\tool\agent_tool;
 
 /**
- * Runs a plugin tool again, a few times and for a short time, while it answers that its data is still being prepared.
+ * Runs a plugin tool or a web service again, a few times and for a short time, while it answers that its data is still
+ * being prepared.
  *
- * The contract, for any plugin (see {@see \local_jedomi\hook\tool_registry}): a tool whose data is not ready yet
- * answers a JSON object with "meta": {"pending": true, ...} at its top level. Jedomi then waits WAIT_SECONDS and runs
- * the same tool with the same arguments again, at most MAX_ATTEMPTS runs in all and never past MAX_TOTAL_SECONDS since
- * the first run started, and gives the AI the last answer. All the waits of one PHP request (one turn of the chat)
- * together never pass MAX_REQUEST_WAIT_SECONDS, so several pending tools in a turn cannot add their waits up. Only
- * tools that declare they only read are run again; an answer with an "error" key, a failing tool or any other shape is
+ * The contract, for any plugin (see {@see \local_jedomi\hook\tool_registry}): a tool, or a web service function (the
+ * result of the function), whose data is not ready yet answers a JSON object with "meta": {"pending": true, ...} at its
+ * top level. Jedomi then waits WAIT_SECONDS and runs the same tool with the same arguments again, at most MAX_ATTEMPTS
+ * runs in all and never past MAX_TOTAL_SECONDS since the first run started, and gives the AI the last answer. All the
+ * waits of one PHP request (one turn of the chat) together never pass MAX_REQUEST_WAIT_SECONDS, so several pending
+ * tools in a turn cannot add their waits up. Only tools that declare they only read (and the web services, which run
+ * unconfirmed only when they read) are run again; an answer with an "error" key, a failing tool or any other shape is
  * returned at once.
  *
  * @package    local_jedomi
@@ -60,15 +62,32 @@ final class plugin_tool_retry {
      * @return string The last answer of the tool.
      */
     public static function run(agent_tool $tool, array $args): string {
+        return self::run_closure(
+            static fn(): string => plugin_tools::execute($tool, $args),
+            $tool->get_name(),
+            static fn(): bool => plugin_tools::is_read_only($tool)
+        );
+    }
+
+    /**
+     * Run any read call and, while it answers pending, wait and run it again: the same rule for the plugin tools and for
+     * the web services. The call must only read: a call that changes data is never run twice.
+     *
+     * @param \Closure $execute Runs the call and returns its answer (JSON); it may throw, and the error is not caught here.
+     * @param string $name Name of the tool, for the log.
+     * @param \Closure|null $readonly Asked after the first answer when it is pending: fn(): bool. Null for a call that
+     *                                only reads.
+     * @return string The last answer.
+     */
+    public static function run_closure(\Closure $execute, string $name, ?\Closure $readonly = null): string {
         $clock = \core\di::get(\core\clock::class);
         $start = $clock->time();
-        $result = plugin_tools::execute($tool, $args);
+        $result = $execute();
         $pending = self::is_pending($result);
         if (!$pending) {
             return $result;
         }
-        $readonly = plugin_tools::is_read_only($tool);
-        if (!$readonly) {
+        if ($readonly !== null && !$readonly()) {
             return $result;
         }
         $attempt = 1;
@@ -81,9 +100,9 @@ final class plugin_tool_retry {
                 break;
             }
             $attempt++;
-            \local_jedomi_log('PLUGIN_TOOL_PENDING_RETRY', ['tool' => $tool->get_name(), 'attempt' => $attempt]);
+            \local_jedomi_log('PLUGIN_TOOL_PENDING_RETRY', ['tool' => $name, 'attempt' => $attempt]);
             self::wait(self::WAIT_SECONDS);
-            $result = plugin_tools::execute($tool, $args);
+            $result = $execute();
             $pending = self::is_pending($result);
         }
         return $result;

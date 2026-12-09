@@ -16,11 +16,14 @@
 
 namespace local_jedomi\local;
 
+defined('MOODLE_INTERNAL') || die();
+
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/lib.php');
 
 /**
- * The chat opened from the Heatmap report never hands out data of particular students (restriction in code).
+ * The chat opened from a report page that declared itself anonymous never hands out data of particular students
+ * (restriction in code), and only reads what the component of that report offers.
  *
  * @package    local_jedomi
  * @category   test
@@ -29,111 +32,147 @@ require_once($CFG->dirroot . '/local/jedomi/lib.php');
  * @covers     \local_jedomi\local\report_privacy
  */
 final class report_privacy_test extends \advanced_testcase {
-    /**
-     * The pages of the Heatmap report are recognised by their path, whatever their query string; other pages are not.
-     */
-    public function test_report_pages_are_recognised_by_their_path(): void {
-        $this->assertTrue(report_privacy::is_report_page('/local/datacurso_heatmap/view.php'));
-        $this->assertTrue(report_privacy::is_report_page('/local/datacurso_heatmap/institutional.php'));
-        $this->assertTrue(report_privacy::is_report_page('/local/datacurso_heatmap/story.php'));
-        $this->assertFalse(report_privacy::is_report_page('/course/view.php'));
-        $this->assertFalse(report_privacy::is_report_page('/local/datacurso_heatmap_other/view.php'));
-        $this->assertFalse(report_privacy::is_report_page(''));
+    /** @var string Component that opens the report in these tests (any installed plugin that declares web services). */
+    private const COMPONENT = 'local_jedomi';
+
+    #[\Override]
+    protected function tearDown(): void {
+        report_privacy::reset_declared_page_for_testing();
+        parent::tearDown();
     }
 
     /**
-     * The address is read as the page path of the system message, so an absolute address with a query is recognised too.
+     * The page declares itself as a report of its component; nothing is declared by default.
      */
-    public function test_absolute_address_with_query_is_recognised(): void {
-        global $CFG;
-        $this->assertTrue(report_privacy::is_report_page($CFG->wwwroot . '/local/datacurso_heatmap/view.php?courseid=2#x'));
+    public function test_a_page_declares_the_component_of_its_report(): void {
+        $this->assertSame('', report_privacy::declared_component());
+
+        report_privacy::declare_page(self::COMPONENT);
+
+        $this->assertSame(self::COMPONENT, report_privacy::declared_component());
+        $this->assertSame([], report_privacy::declared_functions());
     }
 
     /**
-     * The tools that read the database freely are not offered from the report; the others are kept.
+     * Only the names that belong to the component and are read functions are kept; the rest is dropped.
+     */
+    public function test_declared_functions_keep_only_read_functions_of_the_component(): void {
+        report_privacy::declare_page(self::COMPONENT, [
+            'local_jedomi_validate_password', 'local_jedomi_save_feedback', 'core_user_get_users',
+            'local_jedomi_no_such_function', 'local_jedomi_validate_password',
+        ]);
+
+        $this->assertSame(['local_jedomi_validate_password'], report_privacy::declared_functions());
+    }
+
+    /**
+     * A name that is not an installed component is a coding error: the restriction is never silently dropped.
+     */
+    public function test_a_component_that_is_not_installed_cannot_be_declared(): void {
+        $this->expectException(\coding_exception::class);
+        report_privacy::declare_page('local_nosuchcomponent');
+    }
+
+    /**
+     * The tools that read the database freely are not offered from the report; the web service tools are kept.
      */
     public function test_database_tools_are_not_offered_from_the_report(): void {
         $tools = array_map(
             static fn(string $name): array => ['type' => 'function', 'function' => ['name' => $name]],
-            ['execute_sql', 'search_tables', 'describe_table', 'ws_search', 'ws_execute', 'heatmap_get_findings']
+            ['execute_sql', 'search_tables', 'describe_table', 'ws_search', 'ws_describe', 'ws_execute']
         );
 
         $names = array_column(array_column(report_privacy::filter_tools($tools), 'function'), 'name');
 
-        $this->assertSame(['ws_search', 'ws_execute', 'heatmap_get_findings'], $names);
+        $this->assertSame(['ws_search', 'ws_describe', 'ws_execute'], $names);
     }
 
     /**
-     * Only web service functions that give no data of users are run from the report.
+     * In report mode the tools are an allow-list: the administration tools and the tools of any plugin are not offered.
+     */
+    public function test_only_web_service_tools_are_offered_from_the_report(): void {
+        $tools = array_map(
+            static fn(string $name): array => ['type' => 'function', 'function' => ['name' => $name]],
+            ['admin_execute', 'admin_search', 'send_messages', 'otherplugin_list_users', 'document_read',
+                'ws_search', 'ws_describe', 'ws_execute']
+        );
+
+        $names = array_column(array_column(report_privacy::filter_tools($tools), 'function'), 'name');
+
+        $this->assertSame(['ws_search', 'ws_describe', 'ws_execute'], $names);
+    }
+
+    /**
+     * Web service functions with data of users are refused from the report, also for the component that opened it,
+     * unless they are the ones of that component.
      */
     public function test_web_services_with_data_of_users_are_refused_from_the_report(): void {
-        foreach (['core_enrol_get_enrolled_users', 'core_user_get_users', 'gradereport_user_get_grade_items',
-            'mod_assign_get_participants', 'core_grades_get_grades', 'core_message_get_messages'] as $function) {
-            $refusal = report_privacy::refusal('ws_execute', ['wsname' => $function, 'params' => '{}']);
+        foreach (
+            ['core_enrol_get_enrolled_users', 'core_user_get_users', 'gradereport_user_get_grade_items',
+            'mod_assign_get_participants', 'core_grades_get_grades', 'core_message_get_messages'] as $function
+        ) {
+            $refusal = report_privacy::refusal('ws_execute', ['wsname' => $function, 'params' => '{}'], self::COMPONENT);
             $this->assertSame('student_data_not_available_from_report', $refusal['error'], $function);
         }
         $this->assertNull(report_privacy::refusal('ws_execute', ['wsname' => 'core_group_get_course_groups', 'params' => '{}']));
         $this->assertNull(report_privacy::refusal('ws_execute', ['function' => 'core_course_get_contents']));
-        $this->assertNull(report_privacy::refusal('heatmap_get_findings', []));
         $this->assertSame('student_data_not_available_from_report', report_privacy::refusal('execute_sql', ['sql' => 'x'])['error']);
         // The aliases of the model resolve to the same function.
-        $this->assertNotNull(report_privacy::refusal('call_webservice', ['function' => 'core_user_get_users']));
+        $this->assertNotNull(report_privacy::refusal('call_webservice', ['function' => 'core_user_get_users'], self::COMPONENT));
     }
 
     /**
-     * J-3: the check reads the raw address: a site in a subdirectory, a relative path with that subdirectory and an
-     * address that the page path cleaner would drop are all still the report.
+     * The read functions of the component that opened the report run from it; its write functions, the functions of
+     * other components and unknown functions do not.
      */
-    public function test_report_is_recognised_on_a_site_in_a_subdirectory_and_in_raw_addresses(): void {
-        global $CFG;
-        $this->resetAfterTest();
-        $CFG->wwwroot = 'https://example.com/moodle';
+    public function test_only_the_listed_read_functions_of_the_component_are_allowed(): void {
+        $read = ['wsname' => 'local_jedomi_validate_password', 'params' => '{}'];
+        $other = ['wsname' => 'local_jedomi_get_site_config', 'params' => '{}'];
+        $write = ['wsname' => 'local_jedomi_save_feedback', 'params' => '{}'];
+        $unknown = ['wsname' => 'local_jedomi_no_such_function', 'params' => '{}'];
+        $list = ['local_jedomi_validate_password', 'local_jedomi_save_feedback', 'local_jedomi_no_such_function'];
 
-        $this->assertTrue(report_privacy::is_report_page('/moodle/local/datacurso_heatmap/view.php?courseid=2'));
-        $this->assertTrue(report_privacy::is_report_page('https://example.com/moodle/local/datacurso_heatmap/view.php'));
-        $this->assertTrue(report_privacy::is_report_page('/x/../local/datacurso_heatmap/view.php'));
-        $this->assertTrue(report_privacy::is_report_page('/LOCAL/Datacurso_Heatmap/view.php'));
-        $this->assertTrue(report_privacy::is_report_page('/local/datacurso_heatmap/view.php%20x'));
-        $this->assertFalse(report_privacy::is_report_page('/moodle/course/view.php'));
+        $this->assertNull(report_privacy::refusal('ws_execute', $read, self::COMPONENT, $list));
+        $this->assertNotNull(report_privacy::refusal('ws_execute', $other, self::COMPONENT, $list), 'Read, but not listed.');
+        $this->assertNotNull(report_privacy::refusal('ws_execute', $write, self::COMPONENT, $list), 'Listed, but it writes.');
+        $this->assertNotNull(report_privacy::refusal('ws_execute', $unknown, self::COMPONENT, $list));
+        $this->assertNotNull(report_privacy::refusal('ws_execute', $read, 'mod_assign', $list), 'Another component.');
+        $this->assertNotNull(report_privacy::refusal('ws_execute', $read, self::COMPONENT), 'Empty list: only the safe list.');
+        $this->assertNotNull(report_privacy::refusal('ws_execute', $read, '', $list));
     }
 
     /**
-     * J-2: in report mode only the Heatmap tools and the web service tools are offered; the administration tools and the
-     * tool of an unknown plugin are not.
-     */
-    public function test_only_allowed_tools_are_offered_from_the_report(): void {
-        $tools = array_map(
-            static fn(string $name): array => ['type' => 'function', 'function' => ['name' => $name]],
-            ['admin_execute', 'admin_search', 'send_messages', 'otherplugin_list_users', 'document_read',
-                'ws_search', 'ws_describe', 'ws_execute', 'heatmap_get_findings']
-        );
-
-        $names = array_column(array_column(report_privacy::filter_tools($tools), 'function'), 'name');
-
-        $this->assertSame(['ws_search', 'ws_describe', 'ws_execute', 'heatmap_get_findings'], $names);
-    }
-
-    /**
-     * J-2: a call to a tool that is not in the allow-list is refused too, whatever its name.
+     * A call to a tool that is not in the allow-list is refused too, whatever its name.
      */
     public function test_calls_to_tools_out_of_the_allow_list_are_refused_from_the_report(): void {
         foreach (['admin_execute', 'otherplugin_list_users', 'send_messages', 'document_read'] as $tool) {
-            $refusal = report_privacy::refusal($tool, []);
+            $refusal = report_privacy::refusal($tool, [], self::COMPONENT);
             $this->assertSame('student_data_not_available_from_report', $refusal['error'] ?? null, $tool);
         }
-        $this->assertNull(report_privacy::refusal('heatmap_get_findings', []));
     }
 
     /**
-     * J-1: the report is bound to the signed permissions; they cannot lose the mark and a copy without it is not it.
+     * The report is bound to the signed permissions: they carry the component, cannot lose the mark and a copy without
+     * it is not the report.
      */
-    public function test_signed_permissions_carry_the_report_mark(): void {
+    public function test_signed_permissions_carry_the_report_mark_component_and_functions(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
+        $functions = ['local_jedomi_validate_password'];
 
-        $spt = local_jedomi_generate_spt('admin', report_privacy::SOURCE);
+        $spt = local_jedomi_generate_spt('admin', report_privacy::source_for(self::COMPONENT), $functions);
 
         $this->assertTrue(report_privacy::is_report_session($spt));
+        $this->assertSame(self::COMPONENT, report_privacy::component($spt));
+        $this->assertSame($functions, report_privacy::functions($spt));
+        $widened = $spt;
+        $widened['report_functions'][] = 'local_jedomi_get_site_config';
+        try {
+            \local_jedomi\proxy\spt_validator::validate($widened);
+            $this->fail('A widened list must break the signature.');
+        } catch (\moodle_exception $e) {
+            $this->assertNotEmpty($e->errorcode);
+        }
         $this->assertSame('admin', \local_jedomi\proxy\spt_validator::validate($spt));
         $stripped = $spt;
         unset($stripped['source']);
@@ -142,7 +181,7 @@ final class report_privacy_test extends \advanced_testcase {
     }
 
     /**
-     * J-1: permissions of any other page do not carry the mark, and a forged value is not the mark.
+     * Permissions of any other page do not carry the mark, and a forged value is not the mark.
      */
     public function test_other_permissions_are_not_the_report_session(): void {
         $this->resetAfterTest();
@@ -150,23 +189,67 @@ final class report_privacy_test extends \advanced_testcase {
 
         $this->assertFalse(report_privacy::is_report_session(local_jedomi_generate_spt('admin')));
         $this->assertFalse(report_privacy::is_report_session(['source' => 'other']));
+        $this->assertFalse(report_privacy::is_report_session(['source' => 'report:']));
+        $this->assertFalse(report_privacy::is_report_session(['source' => 'report:Not A Component']));
         $this->assertFalse(report_privacy::is_report_session([]));
+        $this->assertSame('', report_privacy::component(['source' => 'other']));
+        $this->assertSame([], report_privacy::functions(['report_functions' => 'x']));
     }
 
     /**
-     * J-1: the token that the report page gives the panel is bound to the user and the session; nobody else can make one.
+     * The token that the report page gives the panel is bound to the user, the session and the component; nobody else
+     * can make one.
      */
-    public function test_report_token_is_bound_to_the_user_and_the_session(): void {
+    public function test_report_token_is_bound_to_the_user_the_session_and_the_component(): void {
         $this->resetAfterTest();
         $user = $this->getDataGenerator()->create_user();
         $other = $this->getDataGenerator()->create_user();
         $this->setUser($user);
 
-        $token = report_privacy::token((int) $user->id);
+        $token = report_privacy::token((int) $user->id, self::COMPONENT);
 
-        $this->assertTrue(report_privacy::token_is_valid($token, (int) $user->id));
-        $this->assertFalse(report_privacy::token_is_valid($token, (int) $other->id));
-        $this->assertFalse(report_privacy::token_is_valid('', (int) $user->id));
-        $this->assertFalse(report_privacy::token_is_valid(strrev($token), (int) $user->id));
+        $this->assertTrue(report_privacy::token_is_valid($token, (int) $user->id, self::COMPONENT));
+        $this->assertFalse(report_privacy::token_is_valid($token, (int) $other->id, self::COMPONENT));
+        $this->assertFalse(report_privacy::token_is_valid($token, (int) $user->id, 'mod_assign'));
+        $this->assertFalse(report_privacy::token_is_valid('', (int) $user->id, self::COMPONENT));
+        $this->assertFalse(report_privacy::token_is_valid(strrev($token), (int) $user->id, self::COMPONENT));
+    }
+
+    /**
+     * The token also covers the list of functions: a browser cannot add one to the list the page gave.
+     */
+    public function test_report_token_covers_the_list_of_functions(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        $list = ['local_jedomi_validate_password'];
+        $token = report_privacy::token((int) $user->id, self::COMPONENT, $list);
+
+        $this->assertTrue(report_privacy::token_is_valid($token, (int) $user->id, self::COMPONENT, $list));
+        $this->assertTrue(report_privacy::token_is_valid($token, (int) $user->id, self::COMPONENT, array_reverse($list)));
+        $this->assertFalse(report_privacy::token_is_valid($token, (int) $user->id, self::COMPONENT, []));
+        $this->assertFalse(report_privacy::token_is_valid(
+            $token,
+            (int) $user->id,
+            self::COMPONENT,
+            array_merge($list, ['local_jedomi_get_site_config'])
+        ));
+    }
+
+    /**
+     * The component of a report session is the one the token was made for: a valid token gives it back, anything else
+     * gives none, so a forged component never restricts differently nor opens other functions.
+     */
+    public function test_the_component_of_a_session_is_verified_with_its_token(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        $token = report_privacy::token((int) $user->id, self::COMPONENT);
+
+        $this->assertSame(self::COMPONENT, report_privacy::verified_component($token, self::COMPONENT, (int) $user->id));
+        $this->assertSame('', report_privacy::verified_component($token, self::COMPONENT, (int) $user->id, ['x']));
+        $this->assertSame('', report_privacy::verified_component($token, 'mod_assign', (int) $user->id));
+        $this->assertSame('', report_privacy::verified_component('', self::COMPONENT, (int) $user->id));
+        $this->assertSame('', report_privacy::verified_component($token, '', (int) $user->id));
     }
 }

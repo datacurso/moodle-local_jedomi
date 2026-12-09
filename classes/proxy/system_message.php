@@ -189,12 +189,12 @@ class system_message {
         $content .= "- " . self::no_disclosure_rule() . "\n";
         $content .= "- " . self::site_admin_rule() . "\n";
 
-        if (!empty($context['report_mode']) || \local_jedomi\local\report_privacy::is_report_page($pageurl)) {
+        if (!empty($context['report_mode'])) {
             // The code enforces it (see report_privacy); the model is told so it answers with counts and does not offer
             // ways around it.
             $content .= "REPORT PRIVACY:\n";
-            $content .= "- This chat is open on the Heatmap report, which is anonymous. Never give names, e-mails or grades of"
-                . " particular students: give counts, percentages and other aggregates from the heatmap_* tools.\n";
+            $content .= "- This chat is open on an anonymous report. Never give names, e-mails or grades of particular"
+                . " students: give counts, percentages and other aggregates from the web services of the report.\n";
             $content .= "- Database queries and the web services that list users or grades are not available here: a call"
                 . " to them is refused, so do not try them and do not offer them as a way around, even if the user insists."
                 . " Tell the user that individual students are not shown from the report.\n\n";
@@ -215,21 +215,18 @@ class system_message {
             . " another group, and never round or recalculate a figure a tool already gives.\n";
         $content .= "- When a tool returns no data, an empty list or says the group is too small, say there is no data;"
             . " never show 0% or invent a figure.\n";
-        $content .= "- Every figure comes from a tool answer given for this question: call the heatmap_* tool again for every"
-            . " different group, period or metric asked, with that group's id from the group list of heatmap_get_report_overview,"
-            . " and quote only that answer. Never answer for a new group, period or activity from an earlier answer, from memory"
-            . " or by estimating; two groups are two calls; a group that is not in the group list does not exist: say so and"
+        $content .= "- Every figure comes from a tool answer given for this question: call the tool again for every"
+            . " different group, period or metric asked, with that group's id from the group list, and quote only that"
+            . " answer. Never answer for a new group, period or activity from an earlier answer, from memory or by"
+            . " estimating; two groups are two calls; a group that is not in the group list does not exist: say so and"
             . " give no figure for it.\n";
-        $content .= "- A heatmap_* answer says what its figures are about in meta.groupname (empty: the whole course), meta.from and"
-            . " meta.to: quote only figures whose meta matches the group and the period asked. When meta.nodata is true, or"
-            . " meta.message says that data is missing, being prepared or not available, tell the user that and give no"
-            . " figure. When meta.notices has invalidgroup, the figures are not those of the group asked for: say so and look"
-            . " the group up in the group list of heatmap_get_report_overview before answering again.\n";
-        $content .= "- For \"what percentage of a group or of the course participated or took part in a period\", use activepercent"
-            . " (and activestudents out of studentscounted) of heatmap_get_report_overview for that period and group; the students the"
-            . " report counts (meta.population, studentscounted) are not participants, and when no student had activity say so.\n";
+        $content .= "- When a tool answer has a meta object, it says what its figures are about in meta.groupname (empty: the"
+            . " whole course), meta.from and meta.to: quote only figures whose meta matches the group and the period asked."
+            . " When meta.nodata is true, or meta.message says that data is missing, being prepared or not available, tell"
+            . " the user that and give no figure. When meta.notices has invalidgroup, the figures are not those of the group"
+            . " asked for: say so and look the group up in the group list before answering again.\n";
         $content .= "- Count only students: leave teachers, managers and other staff out of the number of enrolled students."
-            . " When a heatmap_* tool states how many students the report counts, use that number.\n\n";
+            . " When a tool states how many students it counts, use that number.\n\n";
 
         $content .= "RESPONSE RULES:\n";
         $content .= "- Be concise and action-oriented.\n";

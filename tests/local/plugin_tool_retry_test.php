@@ -58,7 +58,7 @@ final class plugin_tool_retry_test extends \advanced_testcase {
     }
 
     /**
-     * Answer of a tool whose data is still being prepared, in the shape of local_datacurso_heatmap.
+     * Answer of a tool whose data is still being prepared, in the contract of the tool registry hook.
      *
      * @return string
      */
@@ -199,13 +199,69 @@ final class plugin_tool_retry_test extends \advanced_testcase {
     }
 
     /**
+     * The same retry runs any read call that is not a plugin tool (the web services): the closure is run again while
+     * its answer is pending, and the first ready answer is returned.
+     */
+    public function test_a_closure_answering_pending_runs_again_until_ready(): void {
+        $answers = [$this->pending(), $this->pending(), $this->ready()];
+        $runs = 0;
+
+        $result = plugin_tool_retry::run_closure(function () use (&$runs, $answers): string {
+            return $answers[$runs++];
+        }, 'ws_execute');
+
+        $this->assertSame($this->ready(), $result);
+        $this->assertSame(3, $runs);
+        $this->assertSame(array_fill(0, 2, plugin_tool_retry::WAIT_SECONDS), $this->waits);
+    }
+
+    /**
+     * A closure that stays pending stops at MAX_ATTEMPTS and shares the wait budget of the request with the plugin tools.
+     */
+    public function test_a_closure_that_stays_pending_stops_and_shares_the_request_budget(): void {
+        $runs = 0;
+        $pending = $this->pending();
+        $run = function () use (&$runs, $pending): string {
+            $runs++;
+            return $pending;
+        };
+
+        $this->assertSame($pending, plugin_tool_retry::run_closure($run, 'ws_execute'));
+        $this->assertSame(plugin_tool_retry::MAX_ATTEMPTS, $runs);
+
+        $tool = new fake_plugin_tool('demo_report', answers: [$this->pending()]);
+        plugin_tool_retry::run($tool, []);
+        $this->assertLessThanOrEqual(plugin_tool_retry::MAX_REQUEST_WAIT_SECONDS, array_sum($this->waits));
+    }
+
+    /**
+     * A closure that answers ready, an error or another shape runs once; a failure of the closure is not caught here.
+     */
+    public function test_a_closure_that_is_not_pending_runs_once(): void {
+        $runs = 0;
+        foreach ([$this->ready(), '{"error":"x","meta":{"pending":true}}', 'plain text'] as $answer) {
+            plugin_tool_retry::run_closure(function () use (&$runs, $answer): string {
+                $runs++;
+                return $answer;
+            }, 'ws_execute');
+        }
+
+        $this->assertSame(3, $runs);
+        $this->assertSame([], $this->waits);
+        $this->expectException(\moodle_exception::class);
+        plugin_tool_retry::run_closure(static function (): string {
+            throw new \moodle_exception('nopermissions', 'error', '', 'x');
+        }, 'ws_execute');
+    }
+
+    /**
      * Answers that are pending in the machine-readable contract: a JSON object with meta.pending exactly true.
      *
      * @return array[]
      */
     public static function pending_answers_provider(): array {
         return [
-            'heatmap pending' => ['{"meta":{"pending":true,"notices":["pending"]},"areas":[]}', true],
+            'pending with notices' => ['{"meta":{"pending":true,"notices":["pending"]},"areas":[]}', true],
             'pending false' => ['{"meta":{"pending":false}}', false],
             'pending as text' => ['{"meta":{"pending":"true"}}', false],
             'pending as number' => ['{"meta":{"pending":1}}', false],

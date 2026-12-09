@@ -183,6 +183,17 @@ class pending_action_service {
     }
 
     /**
+     * Whether a web service function changes data: it is not declared as reading or its name has a write word, the
+     * same rule that holds ws_execute calls for confirmation.
+     *
+     * @param string $wsname Web service function name.
+     * @return bool False for a function that only reads and for one that does not exist.
+     */
+    public static function is_write_function(string $wsname): bool {
+        return self::ws_severity($wsname) !== null;
+    }
+
+    /**
      * Hold a call to a tool of another plugin that changes something (see plugin_tools::is_read_only()), with the
      * context it was offered in, so it runs only once the user confirms it.
      *
@@ -196,8 +207,14 @@ class pending_action_service {
         unset($args[self::PLUGIN_CONTEXT_KEY]);
         $coursecontext = $context->get_course_context(false);
         $courseid = $coursecontext ? (int) $coursecontext->instanceid : 0;
-        return self::store($userid, $tool, $args + [self::PLUGIN_CONTEXT_KEY => (int) $context->id], self::SEVERITY_HIGH, 0,
-            $courseid);
+        return self::store(
+            $userid,
+            $tool,
+            $args + [self::PLUGIN_CONTEXT_KEY => (int) $context->id],
+            self::SEVERITY_HIGH,
+            0,
+            $courseid
+        );
     }
 
     /**
@@ -276,8 +293,14 @@ class pending_action_service {
      * @param int $courseid Course the action was held in (kept server side); 0 outside a course.
      * @return array Data for the confirmation card, with the id of the action.
      */
-    private static function store(int $userid, string $tool, array $args, string $severity, int $agentid = 0,
-            int $courseid = 0): array {
+    private static function store(
+        int $userid,
+        string $tool,
+        array $args,
+        string $severity,
+        int $agentid = 0,
+        int $courseid = 0
+    ): array {
         global $DB;
 
         $argsjson = json_encode($args, JSON_UNESCAPED_UNICODE);

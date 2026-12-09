@@ -594,7 +594,7 @@ class admin_settings_service {
      * @param string[] $components Component names (moodle for core).
      * @return array<string, array{type: string, description: string}> Keyed by function name.
      */
-    private static function ws_declarations(array $components): array {
+    public static function ws_declarations(array $components): array {
         $declarations = [];
         foreach ($components as $component) {
             $dir = \core_component::get_component_directory((string) $component);

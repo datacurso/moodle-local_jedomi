@@ -1215,11 +1215,13 @@ function local_jedomi_spt_signing_string(array $payload): string {
  * gateway can verify it.
  *
  * @param  string $role The Jedomi role shortname (admin|manager|teacher|student).
- * @param  string $source Where the chat is opened from, signed with the rest (for example the Heatmap report, see
- *                        \local_jedomi\local\report_privacy); '' for any other page.
+ * @param  string $source Where the chat is opened from, signed with the rest (for example "report:<component>" for the
+ *                        chat opened from an anonymous report page, see \local_jedomi\local\report_privacy); '' for any
+ *                        other page.
+ * @param  string[] $reportfunctions Web service functions the report of a "report:" source may run, signed with the rest.
  * @return array        The signed SPT payload including the 'signature' key.
  */
-function local_jedomi_generate_spt(string $role, string $source = ''): array {
+function local_jedomi_generate_spt(string $role, string $source = '', array $reportfunctions = []): array {
     global $USER, $COURSE, $CFG, $DB;
 
     $sysctx    = context_system::instance();
@@ -1281,6 +1283,7 @@ function local_jedomi_generate_spt(string $role, string $source = ''): array {
     ];
     if ($source !== '') {
         $payload['source'] = $source;
+        $payload['report_functions'] = array_values($reportfunctions);
     }
 
     // HMAC signature with the static secret, the same one the Python gateway uses to verify it.

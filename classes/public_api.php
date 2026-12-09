@@ -56,6 +56,26 @@ final class public_api {
     }
 
     /**
+     * The page being rendered is the anonymous report of a plugin: the Jedomi panel it shows may not hand out data of
+     * particular students.
+     *
+     * Call it on the page, before the footer is rendered. The panel of that page gets permissions signed as those of
+     * the report: the database tools are not offered, and the web service tools run only the functions that give no
+     * data of users and the functions listed here. The list is signed with the permissions, so the browser cannot
+     * widen it.
+     *
+     * @param string $component Frankenstyle name of the plugin that owns the page (for example local_myreport).
+     * @param string[] $functions Web service functions the report may run. Only the names that belong to the component and
+     *                            are read functions are kept; with none, only the safe functions (courses, activities and
+     *                            groups) run.
+     * @return void
+     * @throws \coding_exception When the component is not an installed plugin.
+     */
+    public static function mark_anonymous_report(string $component, array $functions = []): void {
+        \local_jedomi\local\report_privacy::declare_page($component, $functions);
+    }
+
+    /**
      * Whether a user exists and can log in: not the guest, not deleted, not suspended.
      *
      * @param int $userid User.

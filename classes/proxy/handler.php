@@ -93,8 +93,6 @@ class handler {
      */
     public static function run_from_request(array $input, string $role, array $spt, int $userid): void {
         $context = is_array($input['context'] ?? null) ? $input['context'] : [];
-        // The address as the browser sent it, before it is cleaned or anonymised (see report_privacy).
-        $rawpageurl = is_string($context['page_url'] ?? null) ? $context['page_url'] : '';
         // Only user questions and assistant texts come from the browser (JEDOMI-SEC-002); the channel and the output
         // of the system message are fixed by the server for the web chat, never taken from the browser.
         $messages = self::browser_messages(is_array($input['messages'] ?? null) ? $input['messages'] : []);
@@ -154,12 +152,12 @@ class handler {
         // One anonymiser for the whole request: the messages, the page context and the tool results share its
         // placeholders, so the arguments the AI proposes and its answer get the real values back.
         $anonymizer = new \local_jedomi\local\anonymizer();
-        // From the Heatmap report the chat never gives data of particular students (see report_privacy). The mark of the
-        // signed permissions decides; the address of the page, read before it is cleaned, can only add the restriction.
-        // Set by the server on every request: a value of the browser is overwritten.
-        $reportpage = \local_jedomi\local\report_privacy::is_report_session($spt)
-            || \local_jedomi\local\report_privacy::is_report_page($rawpageurl);
-        $context['report_mode'] = $reportpage;
+        // From the report page of a plugin the chat never gives data of particular students (see report_privacy). The mark
+        // of the signed permissions decides, and names the component of the report. Set by the server on every request: a
+        // value of the browser is overwritten.
+        $reportcomponent = \local_jedomi\local\report_privacy::component($spt);
+        $reportfunctions = \local_jedomi\local\report_privacy::functions($spt);
+        $context['report_mode'] = $reportcomponent !== '';
         $context = self::anonymize_context($context, $anonymizer);
 
         $voicemode = !empty($input['voice_mode']) && \local_jedomi\ai\model_settings::is_voice_enabled();
@@ -168,7 +166,7 @@ class handler {
         $requestcontext = $courseid > SITEID
             ? (\context_course::instance($courseid, IGNORE_MISSING) ?: \context_system::instance())
             : \context_system::instance();
-        if (self::run(array_merge([$system], $messages), $role, $userid, $anonymizer, $requestcontext, $courseid, $reportpage)) {
+        if (self::run(array_merge([$system], $messages), $role, $userid, $anonymizer, $requestcontext, $courseid, $reportcomponent, $reportfunctions)) {
             // Audit trail without the conversation: who was answered, where and through which channel.
             \local_jedomi\event\chat_answered::create_for_channel('web', $requestcontext, $userid)->trigger();
         }
@@ -380,8 +378,10 @@ class handler {
      * @param \context|null $toolcontext Context the tools of other plugins are offered in (the signed course or the
      *                                   system); null offers none.
      * @param int    $courseid Course signed in the permissions (0 outside a course): held actions keep it.
-     * @param bool   $reportpage Whether the chat is open on the Heatmap report: no tool gives data of particular students
+     * @param string $reportcomponent Component of the report page the chat is open on; '' for any other page. From a
+     *                           report no tool gives data of particular students
      *                           ({@see \local_jedomi\local\report_privacy}).
+     * @param string[] $reportfunctions Functions that report may run, signed in the permissions.
      * @return bool True when an answer of the AI was sent to the user, false on an error or a stopped answer.
      */
     public static function run(
@@ -391,7 +391,8 @@ class handler {
         ?\local_jedomi\local\anonymizer $anonymizer = null,
         ?\context $toolcontext = null,
         int $courseid = 0,
-        bool $reportpage = false
+        string $reportcomponent = '',
+        array $reportfunctions = []
     ): bool {
         require_once(__DIR__ . '/../../lib.php');
         \local_jedomi_log('RUN_START', ['role' => $role, 'user_message_count' => count($messages)]);
@@ -404,7 +405,7 @@ class handler {
             self::send_event(['_jedomi_heartbeat' => ['elapsed' => self::now() - $started]]);
         }, $abortcheck);
         try {
-            return self::run_rounds($messages, $role, $userid, $anonymizer, $started, $toolcontext, $courseid, $reportpage);
+            return self::run_rounds($messages, $role, $userid, $anonymizer, $started, $toolcontext, $courseid, $reportcomponent, $reportfunctions);
         } finally {
             \local_jedomi\ai\heartbeat::stop();
         }
@@ -429,7 +430,9 @@ class handler {
      * @param int    $started  Time the question started.
      * @param \context|null $toolcontext Context the tools of other plugins are offered in; null offers none.
      * @param int    $courseid Course signed in the permissions (0 outside a course).
-     * @param bool   $reportpage Whether the chat is open on the Heatmap report (no data of particular students).
+     * @param string $reportcomponent Component of the report page the chat is open on (no data of particular students);
+     *                           '' for any other page.
+     * @param string[] $reportfunctions Functions that report may run.
      * @return bool True when an answer of the AI was sent to the user.
      */
     private static function run_rounds(
@@ -440,7 +443,8 @@ class handler {
         int $started,
         ?\context $toolcontext,
         int $courseid = 0,
-        bool $reportpage = false
+        string $reportcomponent = '',
+        array $reportfunctions = []
     ): bool {
 
         $tools = spt_validator::get_tool_definitions($role);
@@ -452,7 +456,7 @@ class handler {
         // can run under their names: a plugin tool that was not offered is an unknown tool.
         $plugintools = $toolcontext !== null ? \local_jedomi\local\plugin_tools::available($userid, $toolcontext, 'web') : [];
         $tools = array_merge($tools, \local_jedomi\local\plugin_tools::definitions($plugintools));
-        if ($reportpage) {
+        if ($reportcomponent !== '') {
             // The tools that read the database freely are not offered from the report; a call to any of them, or to a
             // web service with data of users, is refused below.
             $tools = \local_jedomi\local\report_privacy::filter_tools($tools);
@@ -466,13 +470,9 @@ class handler {
         $retriedcall = false;
         $retriedfigures = false;
         $retriednoactivity = false;
-        // Heatmap tools offered: the figures of the answer must come from their answers in this question (3279).
-        $checkfigures = array_reduce(
-            array_column(array_column($tools, 'function'), 'name'),
-            static fn(bool $found, string $name): bool => $found || \local_jedomi\ai\figure_check::is_heatmap_tool($name),
-            false
-        );
-        $heatmapresults = [];
+        // Once a data tool (a web service or a plugin tool) answered, the figures of the answer must come from the tool
+        // answers of this question (3279).
+        $figureturn = new \local_jedomi\ai\figure_turn();
         // Names of every tool, offered or not: a call written as text with any of them is never shown.
         $toolnames = array_merge(
             \local_jedomi\local\plugin_tools::RESERVED_NAMES,
@@ -551,10 +551,12 @@ class handler {
                 continue;
             }
 
-            if ($response['type'] === 'text' && $checkfigures
-                    && \local_jedomi\ai\figure_check::no_activity($heatmapresults)
-                    && \local_jedomi\ai\figure_check::figures($response['content']) !== []) {
-                // Every Heatmap answer says nobody had activity in the period and the model still gives figures (the
+            if (
+                $response['type'] === 'text' && $figureturn->active()
+                    && $figureturn->no_activity()
+                    && \local_jedomi\ai\figure_check::figures($response['content']) !== []
+            ) {
+                // Every data answer says nobody had activity in the period and the model still gives figures (the
                 // students the report counts taken as participants, 3383): it is asked once to say there was none; a
                 // second answer with figures is replaced by a plain message.
                 \local_jedomi_log('AI_FIGURES_WITHOUT_ACTIVITY', ['iteration' => $i, 'retried' => $retriednoactivity]);
@@ -567,9 +569,8 @@ class handler {
                 continue;
             }
 
-            if ($response['type'] === 'text' && $checkfigures
-                    && \local_jedomi\ai\figure_check::ungrounded($response['content'], $heatmapresults) !== []) {
-                // Figures that no Heatmap tool gave in this question (a follow-up answered from an earlier answer or from
+            if ($response['type'] === 'text' && $figureturn->ungrounded($response['content']) !== []) {
+                // Figures that no tool gave in this question (a follow-up answered from an earlier answer or from
                 // nothing): the tool is asked for once; a second answer with them is not shown.
                 \local_jedomi_log('AI_UNGROUNDED_FIGURES', ['iteration' => $i, 'retried' => $retriedfigures]);
                 if ($retriedfigures) {
@@ -620,8 +621,11 @@ class handler {
 
                 // JEDOMI-SEC-008: a tool that was not offered to the role is neither held nor run.
                 $offered = self::is_offered_tool($name, $tools);
-                // From the Heatmap report no call gives data of particular students, whatever the user asks.
-                $refusal = $reportpage ? \local_jedomi\local\report_privacy::refusal($name, $args) : null;
+                // From a report page no call gives data of particular students, whatever the user asks.
+                $refusal = null;
+                if ($reportcomponent !== '') {
+                    $refusal = \local_jedomi\local\report_privacy::refusal($name, $args, $reportcomponent, $reportfunctions);
+                }
 
                 // A tool that changes data does not run now: it waits for the user's confirmation
                 // and the turn ends, so the model cannot act on a result that does not exist yet.
@@ -696,9 +700,7 @@ class handler {
                     }
                 }
 
-                if ($checkfigures && \local_jedomi\ai\figure_check::is_heatmap_tool($name)) {
-                    $heatmapresults[] = (string) $result;
-                }
+                $figureturn->record($name, (string) $result, self::is_data_tool($name, $plugintools));
 
                 // Send result summary to client.
                 echo "data: " . json_encode([
@@ -750,6 +752,18 @@ class handler {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether a tool gives data of the site to the question: a web service or a tool of a plugin.
+     *
+     * @param string $name Tool name as the model called it.
+     * @param array $plugintools Tools of plugins offered in this turn, keyed by name.
+     * @return bool
+     */
+    private static function is_data_tool(string $name, array $plugintools): bool {
+        [$resolved] = pending_action_service::normalise($name, []);
+        return $resolved === 'ws_execute' || isset($plugintools[$name]);
     }
 
     /**
@@ -1140,11 +1154,21 @@ class handler {
                 throw new \moodle_exception('ws_not_in_allowlist', 'local_jedomi');
             }
             $decoded = json_decode((string) $params, true);
-            $result = \local_jedomi\local\ws_runner::call(
-                \local_jedomi\local\ws_runner::resolve((string) $wsname),
-                is_array($decoded) ? $decoded : []
+            $method = \local_jedomi\local\ws_runner::resolve((string) $wsname);
+            $callargs = is_array($decoded) ? $decoded : [];
+            // As the plugin tools: data still being prepared (meta.pending) is asked again, and an answer over the size
+            // limit never reaches the AI service.
+            $answer = \local_jedomi\local\plugin_tool_retry::run_closure(
+                static fn(): string => json_encode(\local_jedomi\local\ws_runner::call($method, $callargs)),
+                'ws_execute',
+                // A function that changes data runs once, also when the user confirmed it.
+                static fn(): bool => !pending_action_service::is_write_function((string) $wsname)
             );
-            return json_encode(['result' => json_encode($result)]);
+            $limited = \local_jedomi\local\plugin_tools::limit_result($answer, 'ws_execute');
+            if ($limited !== $answer) {
+                return $limited;
+            }
+            return json_encode(['result' => $answer]);
         } catch (\Throwable $e) {
             // JEDOMI-SEC-009: the log gets the class and the error code, the model a message without debug details.
             \local_jedomi_log('WS_EXECUTE_ERROR', ['wsname' => $wsname ?? '']
