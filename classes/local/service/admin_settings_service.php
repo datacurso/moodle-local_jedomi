@@ -152,12 +152,11 @@ class admin_settings_service {
     /**
      * Settings of the Privacy tab.
      *
-     * @return array{anonymization_level: string, hidden_role_ids: int[]}
+     * @return array{anonymization_level: string}
      */
     public static function get_privacy_settings(): array {
         return [
             'anonymization_level' => (string) (get_config('local_jedomi', 'anonymization_level') ?: 'basic'),
-            'hidden_role_ids' => self::parse_ids((string) (get_config('local_jedomi', 'hidden_roles') ?: '')),
         ];
     }
 
@@ -184,15 +183,13 @@ class admin_settings_service {
      * Save the settings of the Privacy tab.
      *
      * @param string $level One of {@see self::ANONYMIZATION_LEVELS}; anything else is stored as "basic".
-     * @param int[] $visibleroleids Roles that can use the chat; every other role is hidden.
      * @return void
      */
-    public static function save_privacy_settings(string $level, array $visibleroleids): void {
+    public static function save_privacy_settings(string $level): void {
         if (!in_array($level, self::ANONYMIZATION_LEVELS, true)) {
             $level = 'basic';
         }
         self::save_logged('anonymization_level', $level);
-        self::save_logged('hidden_roles', implode(',', self::hidden_role_ids($visibleroleids)));
         \local_jedomi\event\settings_updated::create_for_tab('privacy')->trigger();
     }
 

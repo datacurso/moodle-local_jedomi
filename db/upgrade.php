@@ -636,5 +636,12 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026120401, 'local', 'jedomi');
     }
 
+    if ($oldversion < 2026120800) {
+        // Who can use the chat is a capability now (local/jedomi:usechat): the hidden roles become overrides of it.
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_hidden_roles_to_capability();
+        upgrade_plugin_savepoint(true, 2026120800, 'local', 'jedomi');
+    }
+
     return true;
 }

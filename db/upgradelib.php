@@ -393,3 +393,45 @@ function local_jedomi_upgrade_encrypt_secrets(): void {
         \local_jedomi\local\secret_store::encrypt_legacy($name);
     }
 }
+
+/**
+ * Take the chat capability away from roles, so that their users lose the chat.
+ *
+ * Moodle adds the permissions of the roles of a user: a prevent on one role does nothing while another role of the user
+ * allows. To keep the rule of the retired "hidden roles" setting (a user is blocked only when every role they hold is hidden)
+ * the hidden roles and the authenticated user role are prevented and every other role is allowed explicitly. Guest roles
+ * are left as installed.
+ *
+ * @param int[] $roleids Roles whose users lose the chat.
+ * @return void
+ */
+function local_jedomi_hide_roles_from_chat(array $roleids): void {
+    global $CFG, $DB;
+
+    $roleids = array_values(array_unique(array_map('intval', $roleids)));
+    if (!$roleids) {
+        return;
+    }
+    $system = \context_system::instance();
+    $skip = array_filter([(int) ($CFG->guestroleid ?? 0), (int) ($CFG->defaultfrontpageroleid ?? 0)]);
+    $authenticated = (int) ($CFG->defaultuserroleid ?? 0);
+    foreach ($DB->get_records('role', null, '', 'id') as $role) {
+        $id = (int) $role->id;
+        if (in_array($id, $skip, true)) {
+            continue;
+        }
+        $permission = in_array($id, $roleids, true) || $id === $authenticated ? CAP_PREVENT : CAP_ALLOW;
+        assign_capability('local/jedomi:usechat', $permission, $id, $system->id, true);
+    }
+}
+
+/**
+ * Replace the retired "hidden roles" setting by overrides of the chat capability (local/jedomi:usechat), and remove it.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_hidden_roles_to_capability(): void {
+    $hidden = array_filter(array_map('intval', explode(',', (string) get_config('local_jedomi', 'hidden_roles'))));
+    local_jedomi_hide_roles_from_chat($hidden);
+    unset_config('hidden_roles', 'local_jedomi');
+}

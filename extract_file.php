@@ -57,7 +57,7 @@ if ($disabled !== null) {
     local_jedomi_extract_file_error(403, $disabled);
 }
 
-// Same access rules as the panel: guests, an unavailable course or hidden roles are refused. The course is the one
+// Same access rules as the panel: guests, an unavailable course or a user without the chat capability are refused. The course is the one
 // signed in the permissions of the panel, never the course the browser names (a different one is refused).
 $signed = local_jedomi_request_signed_course();
 if ($signed['error'] !== null) {

@@ -59,7 +59,7 @@ try {
         $PAGE->set_course(get_course($courseid));
     }
 
-    // Same access rules as the panel: an unavailable course or hidden roles get no chat permissions.
+    // Same access rules as the panel: an unavailable course or a user without the chat capability get no chat permissions.
     $denied = local_jedomi_chat_access_error((int) $COURSE->id);
     if ($denied !== null) {
         http_response_code(403);

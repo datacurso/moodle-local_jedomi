@@ -786,6 +786,18 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * Take the chat capability away from roles, as the upgrade does for the roles of the retired hidden roles setting.
+     *
+     * @param int[] $roleids Roles whose users lose the chat.
+     */
+    private function hide_roles(array $roleids): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_hide_roles_from_chat($roleids);
+        accesslib_clear_all_caches_for_unit_testing();
+    }
+
+    /**
      * MDL-INT-010: the server rejects the chat queries of a user whose roles are all hidden.
      */
     public function test_chat_query_of_a_user_with_every_role_hidden_is_rejected(): void {
@@ -794,7 +806,7 @@ final class handler_test extends \advanced_testcase {
         $user = $this->getDataGenerator()->create_user();
         $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'coursecreator']);
         role_assign($roleid, $user->id, \context_system::instance());
-        set_config('hidden_roles', (string) $roleid, 'local_jedomi');
+        $this->hide_roles([$roleid]);
         $this->setUser($user);
         $this->assertFalse(\local_jedomi_is_role_allowed(), 'Precondition: the panel is hidden for this user');
         $fake = new fake_ai_client();
@@ -1342,10 +1354,7 @@ final class handler_test extends \advanced_testcase {
     private function tool_result_with_level(string $level): array {
         $this->resetAfterTest();
         $this->setAdminUser();
-        \local_jedomi\local\service\admin_settings_service::save_privacy_settings(
-            $level,
-            array_column(\local_jedomi\local\service\admin_settings_service::get_roles(), 'id')
-        );
+        \local_jedomi\local\service\admin_settings_service::save_privacy_settings($level);
         $named = $this->getDataGenerator()->create_user(['firstname' => 'Ximena', 'lastname' => 'Quintanilla',
             'email' => 'ximena.quintanilla@example.com', 'idnumber' => 'ID-778899']);
         $fake = new fake_ai_client();
@@ -1386,10 +1395,7 @@ final class handler_test extends \advanced_testcase {
     public function test_basic_level_tool_call_with_an_identifier_placeholder_runs_with_the_real_value(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        \local_jedomi\local\service\admin_settings_service::save_privacy_settings(
-            'basic',
-            array_column(\local_jedomi\local\service\admin_settings_service::get_roles(), 'id')
-        );
+        \local_jedomi\local\service\admin_settings_service::save_privacy_settings('basic');
         $named = $this->getDataGenerator()->create_user(['idnumber' => 'ID-778899', 'city' => 'Cartagena']);
         $fake = new fake_ai_client();
         $fake->enqueue_tool_calls([['id' => 'call_1', 'type' => 'function', 'function' => ['name' => 'execute_sql',
@@ -1994,10 +2000,7 @@ final class handler_test extends \advanced_testcase {
         foreach (['basic', 'strict'] as $level) {
             $this->resetAfterTest();
             $this->setAdminUser();
-            \local_jedomi\local\service\admin_settings_service::save_privacy_settings(
-                $level,
-                array_column(\local_jedomi\local\service\admin_settings_service::get_roles(), 'id')
-            );
+            \local_jedomi\local\service\admin_settings_service::save_privacy_settings($level);
             $this->getDataGenerator()->create_user(['firstname' => 'Ximena', 'lastname' => 'Quintanilla',
                 'email' => 'ximena.quintanilla@example.com']);
             $fake = new fake_ai_client();

@@ -114,22 +114,14 @@ switch ($tab) {
         break;
 
     case 'privacy':
-        $roles = admin_settings_service::get_roles();
-        $form = new privacy_settings_form($pageurl, ['roles' => $roles]);
+        $form = new privacy_settings_form($pageurl);
         if ($data = $form->get_data()) {
             require_sesskey();
-            admin_settings_service::save_privacy_settings(
-                $data->anonymization_level,
-                privacy_settings_form::visible_role_ids($data, $roles)
-            );
+            admin_settings_service::save_privacy_settings($data->anonymization_level);
             redirect($pageurl, $saved, null, notification::NOTIFY_SUCCESS);
         }
         $privacy = admin_settings_service::get_privacy_settings();
-        $defaults = ['anonymization_level' => $privacy['anonymization_level']];
-        foreach ($roles as $role) {
-            $defaults['role_visible_' . $role['id']] = (int) !in_array($role['id'], $privacy['hidden_role_ids'], true);
-        }
-        $form->set_data($defaults);
+        $form->set_data(['anonymization_level' => $privacy['anonymization_level']]);
         $content = new privacy_tab($form->render());
         break;
 

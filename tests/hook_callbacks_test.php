@@ -29,6 +29,18 @@ use core\hook\output\before_footer_html_generation;
  */
 final class hook_callbacks_test extends \advanced_testcase {
     /**
+     * Take the chat capability away from roles, as the upgrade does for the roles of the retired hidden roles setting.
+     *
+     * @param int[] $roleids Roles whose users lose the chat.
+     */
+    private function hide_roles(array $roleids): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_hide_roles_from_chat($roleids);
+        accesslib_clear_all_caches_for_unit_testing();
+    }
+
+    /**
      * Create a course with a quiz and a student enrolled in it, logged in.
      *
      * @return array{0: \stdClass, 1: \stdClass} Course and quiz.
@@ -195,10 +207,9 @@ final class hook_callbacks_test extends \advanced_testcase {
 
         $hiddenuser = $this->getDataGenerator()->create_user();
         role_assign($this->role_id('coursecreator'), $hiddenuser->id, \context_system::instance());
-        set_config('hidden_roles', (string) $this->role_id('coursecreator'), 'local_jedomi');
+        $this->hide_roles([$this->role_id('coursecreator')]);
         $this->setUser($hiddenuser);
         $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'Every role hidden');
-        set_config('hidden_roles', '', 'local_jedomi');
 
         $this->setGuestUser();
         $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'Guest');
@@ -211,7 +222,7 @@ final class hook_callbacks_test extends \advanced_testcase {
      */
     public function test_student_with_the_role_hidden_sees_no_panel_in_course_or_activity(): void {
         [$course, $quiz] = $this->student_in_course_with_quiz();
-        set_config('hidden_roles', (string) $this->role_id('student'), 'local_jedomi');
+        $this->hide_roles([$this->role_id('student')]);
 
         $courseurl = new \moodle_url('/course/view.php', ['id' => $course->id]);
         $this->assertFalse(
@@ -236,14 +247,14 @@ final class hook_callbacks_test extends \advanced_testcase {
 
         $categorymanager = $this->getDataGenerator()->create_user();
         role_assign($this->role_id('manager'), $categorymanager->id, \context_coursecat::instance($category->id));
-        set_config('hidden_roles', implode(',', [$this->role_id('manager'), $this->role_id('user')]), 'local_jedomi');
+        $this->hide_roles([$this->role_id('manager'), $this->role_id('user')]);
         $this->setUser($categorymanager);
         $this->assertFalse(
             $this->panel_injected($url, 'course-view-topics', 'course', $course),
             'A user whose only roles (category manager and authenticated user) are hidden must not see the panel'
         );
 
-        set_config('hidden_roles', (string) $this->role_id('user'), 'local_jedomi');
+        $this->hide_roles([$this->role_id('user')]);
         $this->setUser($this->getDataGenerator()->create_user());
         $this->assertFalse(
             $this->panel_injected($url, 'course-view-topics', 'course', $course),

@@ -37,6 +37,8 @@ namespace local_jedomi;
  * @covers     ::local_jedomi_upgrade_media_defaults
  * @covers     ::local_jedomi_upgrade_voice_defaults
  * @covers     ::local_jedomi_upgrade_force_custom_service
+ * @covers     ::local_jedomi_upgrade_hidden_roles_to_capability
+ * @covers     ::local_jedomi_hide_roles_from_chat
  */
 final class upgradelib_test extends \advanced_testcase {
     #[\Override]
@@ -973,5 +975,93 @@ final class upgradelib_test extends \advanced_testcase {
         $this->assertTrue(xmldb_local_jedomi_upgrade(2026120400));
 
         $this->assertSame('custom', get_config('local_jedomi', 'ai_service'));
+    }
+
+    /**
+     * Id of a role.
+     *
+     * @param string $shortname Role short name.
+     * @return int
+     */
+    private function role_id(string $shortname): int {
+        global $DB;
+        return (int) $DB->get_field('role', 'id', ['shortname' => $shortname], MUST_EXIST);
+    }
+
+    /**
+     * The hidden roles become a prevent of the chat capability that really blocks their users, the other roles keep it
+     * and the setting is removed.
+     */
+    public function test_hidden_roles_become_chat_capability_overrides(): void {
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $creator = $this->getDataGenerator()->create_user();
+        role_assign($this->role_id('coursecreator'), $creator->id, \context_system::instance());
+        set_config('hidden_roles', $this->role_id('student') . ',' . $this->role_id('coursecreator'), 'local_jedomi');
+
+        local_jedomi_upgrade_hidden_roles_to_capability();
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $coursecontext = \context_course::instance($course->id);
+        $system = \context_system::instance();
+        $this->assertFalse(\local_jedomi\local\access::can_use_chat((int) $student->id, $coursecontext));
+        $this->assertFalse(\local_jedomi\local\access::can_use_chat((int) $creator->id, $system));
+        $this->assertTrue(\local_jedomi\local\access::can_use_chat((int) $teacher->id, $coursecontext));
+        $this->assertTrue(\local_jedomi\local\access::can_use_chat((int) get_admin()->id, $coursecontext));
+        $this->assertFalse(get_config('local_jedomi', 'hidden_roles'));
+    }
+
+    /**
+     * Without hidden roles the capabilities stay as installed, and the step can run again.
+     */
+    public function test_no_hidden_roles_changes_nothing(): void {
+        global $DB;
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        set_config('hidden_roles', '', 'local_jedomi');
+        $before = $DB->count_records('role_capabilities', ['capability' => 'local/jedomi:usechat']);
+
+        local_jedomi_upgrade_hidden_roles_to_capability();
+        local_jedomi_upgrade_hidden_roles_to_capability();
+
+        $this->assertSame($before, $DB->count_records('role_capabilities', ['capability' => 'local/jedomi:usechat']));
+        $this->assertTrue(\local_jedomi\local\access::can_use_chat((int) $student->id, \context_course::instance($course->id)));
+        $this->assertFalse(get_config('local_jedomi', 'hidden_roles'));
+    }
+
+    /**
+     * Hiding the authenticated user role blocks a user without roles but not a teacher.
+     */
+    public function test_hiding_the_authenticated_user_role(): void {
+        $course = $this->getDataGenerator()->create_course();
+        $plain = $this->getDataGenerator()->create_user();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        set_config('hidden_roles', (string) $this->role_id('user'), 'local_jedomi');
+
+        local_jedomi_upgrade_hidden_roles_to_capability();
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $this->assertFalse(\local_jedomi\local\access::can_use_chat((int) $plain->id, \context_system::instance()));
+        $this->assertTrue(\local_jedomi\local\access::can_use_chat((int) $teacher->id, \context_course::instance($course->id)));
+    }
+
+    /**
+     * The upgrade step 2026120800 runs the migration.
+     */
+    public function test_upgrade_step_migrates_the_hidden_roles(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/local/jedomi/db/upgrade.php');
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        set_config('version', 2026120401, 'local_jedomi');
+        set_config('hidden_roles', (string) $this->role_id('student'), 'local_jedomi');
+
+        $this->assertTrue(xmldb_local_jedomi_upgrade(2026120401));
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $this->assertFalse(get_config('local_jedomi', 'hidden_roles'));
+        $this->assertFalse(\local_jedomi\local\access::can_use_chat((int) $student->id, \context_course::instance($course->id)));
     }
 }

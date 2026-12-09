@@ -242,21 +242,18 @@ final class admin_settings_service_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-UNIT-010: privacy settings record every role that is not marked visible as hidden.
+     * MDL-UNIT-010: privacy settings keep the anonymization level, and no longer store hidden roles.
      *
      * @return void
      */
-    public function test_save_privacy_settings_hides_roles_not_visible(): void {
+    public function test_save_privacy_settings_stores_the_level_only(): void {
         $this->resetAfterTest();
-        $roleids = array_column(admin_settings_service::get_roles(), 'id');
-        $visible = array_slice($roleids, 1);
 
-        admin_settings_service::save_privacy_settings('strict', $visible);
+        admin_settings_service::save_privacy_settings('strict');
 
         $settings = admin_settings_service::get_privacy_settings();
-        $this->assertArrayNotHasKey('hide_from_guests', $settings);
-        $this->assertSame('strict', $settings['anonymization_level']);
-        $this->assertSame([$roleids[0]], $settings['hidden_role_ids']);
+        $this->assertSame(['anonymization_level' => 'strict'], $settings);
+        $this->assertFalse(get_config('local_jedomi', 'hidden_roles'));
     }
 
     /**
@@ -267,7 +264,7 @@ final class admin_settings_service_test extends \advanced_testcase {
     public function test_save_privacy_settings_rejects_unknown_level(): void {
         $this->resetAfterTest();
 
-        admin_settings_service::save_privacy_settings('everything', []);
+        admin_settings_service::save_privacy_settings('everything');
 
         $this->assertSame('basic', get_config('local_jedomi', 'anonymization_level'));
         $this->assertFalse(get_config('local_jedomi', 'hide_from_guests'));
@@ -288,7 +285,7 @@ final class admin_settings_service_test extends \advanced_testcase {
         $roleids = array_column(admin_settings_service::get_roles(), 'id');
         $count = static fn(string $name): int => $DB->count_records('config_log', ['plugin' => 'local_jedomi', 'name' => $name]);
 
-        admin_settings_service::save_privacy_settings('strict', $roleids);
+        admin_settings_service::save_privacy_settings('strict');
         admin_settings_service::save_course_settings('exclude', ['9']);
         admin_settings_service::save_telegram_settings(30, 5, 10, 45, array_slice($roleids, 1));
 
@@ -299,13 +296,13 @@ final class admin_settings_service_test extends \advanced_testcase {
         $mode = $DB->get_record('config_log', ['plugin' => 'local_jedomi', 'name' => 'course_mode'], '*', MUST_EXIST);
         $this->assertSame('all', $mode->oldvalue);
         $this->assertSame('exclude', $mode->value);
-        foreach (['hidden_roles', 'course_list', 'telegram_hidden_roles'] as $name) {
+        foreach (['course_list', 'telegram_hidden_roles'] as $name) {
             $this->assertSame(1, $count($name), $name);
         }
 
-        admin_settings_service::save_privacy_settings('strict', $roleids);
+        admin_settings_service::save_privacy_settings('strict');
         admin_settings_service::save_course_settings('exclude', ['9']);
-        foreach (['anonymization_level', 'hidden_roles', 'course_mode', 'course_list'] as $name) {
+        foreach (['anonymization_level', 'course_mode', 'course_list'] as $name) {
             $this->assertSame(1, $count($name), "{$name} unchanged: no new row");
         }
     }

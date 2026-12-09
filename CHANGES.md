@@ -6,6 +6,12 @@
 
 ### Added
 
+- Capabilities `local/jedomi:usechat`, `local/jedomi:viewcatalogue` and `local/jedomi:viewowndata`: who can use the chat
+  and the tools that read the own courses, grades and assignments is decided with Moodle permissions, per role and per
+  course; `local_jedomi\local\access` is the single place that checks them. Students without `viewowndata` get no own
+  data tools nor grade and assignment quick actions, and the student role gets an orientation-only system prompt
+- Upgrade step `2026120800` turns the retired `hidden_roles` setting into prevents of `usechat` and removes it; the
+  Privacy tab points to the role definitions instead of listing roles
 - The "AI service" tab of the Jedomi settings (`admin_settings.php?tab=aiservice`) holds the endpoint, the API key,
   the models, the feature switches, the AI request timeout and the "Enabled" switch of Jedomi
 - `local_jedomi\plugin_state` owns the enabled flag of Jedomi; changes are written to the Moodle config log

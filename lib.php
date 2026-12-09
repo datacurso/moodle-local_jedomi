@@ -88,7 +88,7 @@ function local_jedomi_pluginfile($course, $cm, $context, $filearea, $args, $forc
  * @return array
  */
 function local_jedomi_get_sidebar_config(array $page = []): array {
-    global $USER, $CFG;
+    global $USER, $CFG, $COURSE;
 
     $context = local_jedomi_get_page_context($page);
     $voiceenabled = \local_jedomi\ai\model_settings::is_voice_enabled();
@@ -377,6 +377,13 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'qa_student_this_week_msg'       => get_string('qa_student_this_week_msg', 'local_jedomi'),
         ],
     ];
+    if (!\local_jedomi\local\access::can_view_own_data((int) $USER->id, \local_jedomi\local\access::context_for_course((int) ($COURSE->id ?? 0)))) {
+        // Without own data tools there is nothing to ask about grades, assignments or courses: those buttons are not sent
+        // (the panel shows only the quick actions that have a label).
+        foreach (['my_courses', 'my_grade', 'my_grades', 'my_progress', 'my_tasks', 'this_week'] as $action) {
+            unset($config['strings']['qa_student_' . $action . '_label'], $config['strings']['qa_student_' . $action . '_msg']);
+        }
+    }
     if ($voiceenabled) {
         // The endpoint of the spoken answers is only handed out while the voice conversation is on; it refuses otherwise.
         $config['speech_url'] = $CFG->wwwroot . '/local/jedomi/speech.php';
@@ -628,8 +635,8 @@ function local_jedomi_is_available_in_course(): bool {
 }
 
 /**
- * Returns true when the sidebar should be shown to the current user
- * based on admin-configured per-role visibility, in the context of the current page.
+ * Returns true when the sidebar should be shown to the current user: they have the chat capability in the context of
+ * the current page.
  *
  * @return bool Whether the role can use the chat.
  */
@@ -646,50 +653,24 @@ function local_jedomi_is_role_allowed(): bool {
 }
 
 /**
- * Whether the per-role visibility lets a user use Jedomi in a context.
+ * Whether a user can use Jedomi in a context: the capability local/jedomi:usechat there.
  *
- * Site admins are always allowed. Every role of the user in the context and in its parent
- * contexts (course, category, system) counts. A user without any assigned role is judged by
- * the authenticated user role. A user is blocked only if ALL of those roles are hidden.
+ * Site admins are always allowed. Administrators take the chat away from a role on the site, or in a course, with the
+ * permissions of Moodle (Prohibit wins over any allow of the other roles of the user).
  *
  * @param int $userid User to check.
  * @param \context $context Context of the page or request.
  * @return bool Whether the user can use the chat.
  */
 function local_jedomi_is_role_allowed_for_user(int $userid, \context $context): bool {
-    global $CFG;
-
-    if (is_siteadmin($userid)) {
-        return true;
-    }
-
-    $hiddenids = array_filter(array_map('intval', explode(',', (string) get_config('local_jedomi', 'hidden_roles'))));
-    if (empty($hiddenids)) {
-        return true;
-    }
-
-    $userroleids = [];
-    foreach (get_user_roles($context, $userid, true) as $r) {
-        $userroleids[] = (int) $r->roleid;
-    }
-    if (empty($userroleids) && !empty($CFG->defaultuserroleid)) {
-        // No assigned role: the user only has the authenticated user role.
-        $userroleids[] = (int) $CFG->defaultuserroleid;
-    }
-
-    if (empty($userroleids)) {
-        return true;
-    }
-
-    // If AT LEAST ONE role is not hidden → allow; if EVERY role is hidden → block.
-    return !empty(array_diff(array_unique($userroleids), $hiddenids));
+    return \local_jedomi\local\access::can_use_chat($userid, $context);
 }
 
 /**
  * Error to answer a chat request (configuration, query, history or file) the server must refuse.
  *
  * Applies the same rules as the panel: guests and users not logged in never use the chat, the
- * course must be available and the user must have a visible role in it.
+ * course must be available and the user must have the chat capability there.
  *
  * @param int $courseid Course the request comes from (0 or the site course outside a course).
  * @return array|null ['code' => ..., 'message' => ...], or null when the request is allowed.
@@ -787,7 +768,7 @@ function local_jedomi_request_signed_course(): array {
  * signed only for a course the user can enter, that the signed course is checked again on every request and that a
  * course of the page different from the signed one is refused. A client that asks for the permissions of the site
  * home while on the page of an excluded course cannot be told apart from a panel on the site home, so it gets only
- * what the site home grants. The course availability settings and the hidden roles therefore control where the panel
+ * what the site home grants. The course availability settings and the chat capability therefore control where the panel
  * is shown, not what a request may do: the role and the tools always come from the capabilities of the user in the
  * signed course ({@see local_jedomi_effective_chat_role()}).
  *
@@ -845,9 +826,15 @@ function local_jedomi_effective_chat_role(string $presented, int $userid, int $c
  * @param  string   $role User role: admin, manager, teacher, student.
  * @param  int|null $userid User the tools are offered to; null for the current user.
  * @param  string   $channel Channel the tools are offered in (web, telegram or agent): the query tool tells its limits.
+ * @param  int      $courseid Course of the request, for the capabilities of the tools; 0 outside a course.
  * @return array        Array of OpenAI-style tool definitions.
  */
-function local_jedomi_get_tool_definitions(string $role, ?int $userid = null, string $channel = 'web'): array {
+function local_jedomi_get_tool_definitions(
+    string $role,
+    ?int $userid = null,
+    string $channel = 'web',
+    int $courseid = 0
+): array {
     global $USER;
     $tools = [];
     $userid = $userid ?? (int) ($USER->id ?? 0);
@@ -1164,7 +1151,8 @@ function local_jedomi_get_tool_definitions(string $role, ?int $userid = null, st
 
     // Own data, never of another user (the user is never an argument): students get their courses, visible grades,
     // assignments and deadlines; teachers, managers and administrators get their courses with their role in each one.
-    $tools = array_merge($tools, \local_jedomi\agent\tool\own_data_tool::definitions($role));
+    // Only users with the capability local/jedomi:viewowndata in the course (or on the site) get them.
+    $tools = array_merge($tools, \local_jedomi\agent\tool\own_data_tool::definitions($role, $userid, $courseid));
 
     // Document reader — teacher / editingteacher and above, while file and image processing is on.
     if (\local_jedomi\agent\tool\document_read_tool::is_offered($role)) {

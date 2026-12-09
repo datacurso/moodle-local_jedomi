@@ -356,4 +356,22 @@ final class system_message_test extends \advanced_testcase {
         $this->assertStringContainsString('This is a scheduled agent', $agent);
         $this->assertStringContainsString('TELEGRAM FORMAT', $agent);
     }
+
+    /**
+     * The student role is told to do orientation only; the staff roles are not.
+     */
+    public function test_orientation_block_is_only_for_the_student_role(): void {
+        $this->resetAfterTest();
+
+        $student = system_message::build('student', [])['content'];
+        $this->assertStringContainsString('ORIENTATION ONLY:', $student);
+        $this->assertStringContainsString('Do not tutor', $student);
+        $this->assertStringContainsString('Do not grade', $student);
+        $this->assertStringContainsString('Do not enrol', $student);
+        $this->assertStringContainsString('support channels', $student);
+
+        foreach (['teacher', 'manager', 'admin'] as $role) {
+            $this->assertStringNotContainsString('ORIENTATION ONLY:', system_message::build($role, [])['content'], $role);
+        }
+    }
 }

@@ -519,10 +519,18 @@ JS;
      */
     public function the_role_is_hidden_from_jedomi(string $shortname): void {
         global $DB;
-        $roleid = $DB->get_field('role', 'id', ['shortname' => $shortname], MUST_EXIST);
-        $hidden = array_filter(explode(',', (string) get_config('local_jedomi', 'hidden_roles')));
-        $hidden[] = (string) $roleid;
-        set_config('hidden_roles', implode(',', array_unique($hidden)), 'local_jedomi');
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => $shortname], MUST_EXIST);
+        require_once(__DIR__ . '/../../db/upgradelib.php');
+        // The roles already hidden by an earlier step keep it: they are the ones prevented from the chat on the site.
+        $systemid = \context_system::instance()->id;
+        $hidden = $DB->get_fieldset_select(
+            'role_capabilities',
+            'roleid',
+            'capability = :capability AND contextid = :contextid AND permission = :permission',
+            ['capability' => 'local/jedomi:usechat', 'contextid' => $systemid, 'permission' => CAP_PREVENT]
+        );
+        $hidden[] = $roleid;
+        local_jedomi_hide_roles_from_chat($hidden);
     }
 
     /**

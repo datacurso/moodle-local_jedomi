@@ -390,4 +390,32 @@ final class sidebar_config_test extends \advanced_testcase {
             $config['strings']['file_error_upload_too_large']
         );
     }
+
+    /**
+     * The grade, assignment and course quick actions of a student are sent only with the own data capability.
+     */
+    public function test_student_quick_actions_follow_the_own_data_capability(): void {
+        global $PAGE, $DB;
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
+        $data = ['qa_student_my_courses_label', 'qa_student_my_grade_label', 'qa_student_my_grades_label',
+            'qa_student_my_progress_label', 'qa_student_my_tasks_label', 'qa_student_this_week_label'];
+
+        $strings = local_jedomi_get_sidebar_config()['strings'];
+        foreach ($data as $key) {
+            $this->assertArrayHasKey($key, $strings, $key);
+        }
+
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'user']);
+        assign_capability('local/jedomi:viewowndata', CAP_PROHIBIT, $roleid, \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $strings = local_jedomi_get_sidebar_config()['strings'];
+        foreach ($data as $key) {
+            $this->assertArrayNotHasKey($key, $strings, $key);
+        }
+        $this->assertArrayHasKey('qa_student_help_label', $strings);
+    }
 }

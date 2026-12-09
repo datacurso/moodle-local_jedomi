@@ -82,9 +82,11 @@ class spt_validator {
      * Get tool definitions for a given role in OpenAI function-calling format.
      *
      * @param  string $role User role: admin, manager, teacher, student.
+     * @param  int|null $userid User the tools are offered to; null for the current user.
+     * @param  int $courseid Course of the request, for the capabilities of the tools; 0 outside a course.
      * @return array        Array of OpenAI-style tool definitions.
      */
-    public static function get_tool_definitions(string $role): array {
-        return \local_jedomi_get_tool_definitions($role);
+    public static function get_tool_definitions(string $role, ?int $userid = null, int $courseid = 0): array {
+        return \local_jedomi_get_tool_definitions($role, $userid, 'web', $courseid);
     }
 }

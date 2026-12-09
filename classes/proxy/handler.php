@@ -107,7 +107,7 @@ class handler {
         // (context.course_id); a different one is refused, and a request without it is taken as sent outside a course,
         // so only permissions signed for the site accept it. The signed course is then checked again on every request
         // with the same rules as the panel: the user must still be able to enter it, it must be available and the
-        // user must have a visible role. Nothing is sent to the AI otherwise.
+        // user must have the chat capability. Nothing is sent to the AI otherwise.
         $courseid = (int) ($spt['course_id'] ?? 0);
         $pagecourseid = is_numeric($context['course_id'] ?? null) ? (int) $context['course_id'] : 0;
         $denied = \local_jedomi_signed_course_error($courseid, $pagecourseid);
@@ -421,7 +421,7 @@ class handler {
         int $courseid = 0
     ): bool {
 
-        $tools = spt_validator::get_tool_definitions($role);
+        $tools = spt_validator::get_tool_definitions($role, $userid, $courseid);
         if (message_service::can_send($userid)) {
             // Offered only in the web chat, where the user confirms each send.
             $tools[] = message_service::tool_definition();

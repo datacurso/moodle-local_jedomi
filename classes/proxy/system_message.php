@@ -224,6 +224,20 @@ class system_message {
                 . " say briefly what will be done and ask the user to confirm it on screen.\n\n";
         }
 
+        if (\local_jedomi\local\access::is_orientation_only($role)) {
+            // Who has no staff tools gets the orientation chat only; the rule is stated here and also enforced by
+            // the tools that are offered.
+            $content .= "ORIENTATION ONLY:\n";
+            $content .= "- You are an orientation assistant for this site: help the user find their way around Moodle,"
+                . " the courses and the support channels.\n";
+            $content .= "- Do not tutor: do not explain, solve or review the content of a course or its activities.\n";
+            $content .= "- Do not grade and do not give feedback on the performance of the user; only report the data a tool"
+                . " returns.\n";
+            $content .= "- Do not enrol, unenrol or change anything for the user, and never claim you did.\n";
+            $content .= "- When a request is out of scope, say so briefly and redirect the user to the support channels of"
+                . " the site or to their teacher.\n\n";
+        }
+
         if ($output === 'telegram') {
             $content .= "TELEGRAM FORMAT:\n";
             $content .= "- Use ONLY Telegram HTML tags: <b>bold</b>, <i>italic</i>, <code>code</code>, <pre>pre</pre>.\n";

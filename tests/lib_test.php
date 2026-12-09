@@ -356,6 +356,18 @@ final class lib_test extends \advanced_testcase {
     }
 
     /**
+     * Take the chat capability away from roles, as the upgrade does for the roles of the retired hidden roles setting.
+     *
+     * @param int[] $roleids Roles whose users lose the chat.
+     */
+    private function hide_roles(array $roleids): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_hide_roles_from_chat($roleids);
+        accesslib_clear_all_caches_for_unit_testing();
+    }
+
+    /**
      * MDL-UNIT-011: a user whose roles are all hidden does not see the panel.
      *
      * The roles are site-level assignments, which the rule reads on every page.
@@ -364,7 +376,7 @@ final class lib_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $user = $this->getDataGenerator()->create_user();
         role_assign($this->role_id('coursecreator'), $user->id, \context_system::instance());
-        set_config('hidden_roles', (string) $this->role_id('coursecreator'), 'local_jedomi');
+        $this->hide_roles([$this->role_id('coursecreator')]);
         $this->setUser($user);
         $this->set_course_page($course);
 
@@ -379,7 +391,7 @@ final class lib_test extends \advanced_testcase {
         $user = $this->getDataGenerator()->create_user();
         role_assign($this->role_id('coursecreator'), $user->id, \context_system::instance());
         role_assign($this->role_id('manager'), $user->id, \context_system::instance());
-        set_config('hidden_roles', (string) $this->role_id('coursecreator'), 'local_jedomi');
+        $this->hide_roles([$this->role_id('coursecreator')]);
         $this->setUser($user);
         $this->set_course_page($course);
 
@@ -393,7 +405,7 @@ final class lib_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $admin = get_admin();
         role_assign($this->role_id('manager'), $admin->id, \context_system::instance());
-        set_config('hidden_roles', (string) $this->role_id('manager'), 'local_jedomi');
+        $this->hide_roles([$this->role_id('manager')]);
         $this->setAdminUser();
         $this->set_course_page($course);
 
@@ -407,7 +419,6 @@ final class lib_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $user = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($user->id, $course->id, 'student');
-        unset_config('hidden_roles', 'local_jedomi');
         $this->setUser($user);
         $this->set_course_page($course);
 
