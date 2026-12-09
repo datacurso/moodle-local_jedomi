@@ -113,14 +113,18 @@ final class upload_service_test extends \advanced_testcase {
     }
 
     /**
-     * The provider upload methods are gone: nothing sends a file to a provider.
+     * The old provider upload class stays gone; the upload service sends files to the Datacurso client of Jedomi, and the
+     * status of a Datacurso HTTP error is read as the one of the custom service.
      *
      * @return void
      */
-    public function test_provider_upload_methods_are_gone(): void {
+    public function test_files_are_sent_only_to_the_datacurso_client_of_jedomi(): void {
         $this->assertFalse(class_exists('local_jedomi\\local\\service\\provider_upload_service'));
         foreach (['send', 'send_stored_file', 'set_api_for_testing'] as $method) {
-            $this->assertFalse(method_exists(upload_service::class, $method), $method);
+            $this->assertTrue(method_exists(upload_service::class, $method), $method);
         }
+        $this->assertSame(413, upload_service::http_status(new \moodle_exception('datacurso_error_http', 'local_jedomi', '', 413)));
+        $this->assertSame(429, upload_service::http_status(new \moodle_exception('custom_error_http', 'local_jedomi', '', 429)));
+        $this->assertNull(upload_service::http_status(new \moodle_exception('datacurso_error_curl', 'local_jedomi', '', 7)));
     }
 }

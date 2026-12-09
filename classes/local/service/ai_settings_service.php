@@ -20,13 +20,17 @@ use local_jedomi\ai\ai_service;
 use local_jedomi\ai\client;
 use local_jedomi\ai\custom_endpoint;
 use local_jedomi\ai\model_settings;
+use local_jedomi\datacurso\license;
+use local_jedomi\datacurso\license_region;
 use local_jedomi\local\secret_store;
 use local_jedomi\plugin_state;
 
 /**
- * Settings of the "AI service" tab: the OpenAI-compatible custom service Jedomi talks to.
+ * Settings of the "AI service" tab: the service Jedomi talks to, Datacurso or an OpenAI-compatible custom one.
  *
- * The service has an address, an API key (never sent back to the page: an empty field keeps the saved key), "Allow HTTP
+ * With Datacurso, the fields are the license key (saved encrypted, and shown back in the masked field; an empty field
+ * keeps the saved key), the chat model, a switch per feature (files and images, audio, voice conversation) with the model
+ * of each (and the voice) from the catalogue of {@see model_settings}, and the max tokens. With the custom service, the service has an address, an API key (never sent back to the page: an empty field keeps the saved key), "Allow HTTP
  * for local models" and a "Verify connection" button. Saving requires the address and key to be the last verified
  * pair. Below them: the chat model, then a switch per feature (images, documents, audio and voice) whose fields are
  * required only while it is on; then the max tokens and the context window. The AI request timeout (ai_timeout) closes
@@ -57,6 +61,12 @@ class ai_settings_service {
         ],
     ];
 
+    /** @var array<string, string> Capability of the model of each feature switch of the Datacurso service. */
+    public const DATACURSO_SWITCHES = [
+        'files_enabled' => model_settings::CAPABILITY_VISION,
+        'audio_enabled' => model_settings::CAPABILITY_AUDIO,
+    ];
+
     /** @var string[] Model and voice id fields of the custom service that hang from a switch. */
     public const CUSTOM_ID_FIELDS = ['custom_vision_model', 'custom_audio_model', 'custom_speech_model', 'custom_speech_voice'];
 
@@ -67,7 +77,8 @@ class ai_settings_service {
     public const MAX_CONTEXT_WINDOW = 10000000;
 
     /**
-     * Values Jedomi uses now, to prefill the form. The key never goes back to the page.
+     * Values Jedomi uses now, to prefill the form. The saved license of Datacurso goes back to the page, in its masked
+     * field; the API key of the custom service never does.
      *
      * @return array<string, mixed>
      */
@@ -75,6 +86,7 @@ class ai_settings_service {
         $url = ai_service::get_custom_url();
         $data = [
             'enabled' => (int) plugin_state::is_enabled(),
+            ai_service::CONFIG => ai_service::get_active(),
             'custom_gateway_url' => $url,
             'custom_allow_http' => (int) ai_service::allows_custom_http(),
             'custom_verified' => (int) ($url !== '' && ai_service::is_verified($url, ai_service::get_custom_key())),
@@ -93,6 +105,26 @@ class ai_settings_service {
             : (string) ai_service::default_custom_max_tokens(ai_service::get_custom_context_window());
         $data['custom_context_window'] = trim((string) get_config(self::COMPONENT, 'custom_context_window'));
         $data['ai_timeout'] = client::configured_timeout();
+        return $data + ['datacurso_license_key' => license::get_key()] + self::get_datacurso_data();
+    }
+
+    /**
+     * Values of the Datacurso fields now: the models, the switches, the voice of the speech model in use and the max
+     * tokens.
+     *
+     * @return array<string, mixed>
+     */
+    private static function get_datacurso_data(): array {
+        $data = [
+            'files_enabled' => (int) model_settings::is_switch_on('files_enabled', true),
+            'audio_enabled' => (int) model_settings::is_switch_on('audio_enabled', true),
+            'voice_enabled' => (int) model_settings::is_switch_on('voice_enabled', true),
+        ];
+        foreach (model_settings::MODEL_SETTINGS as $capability => $field) {
+            $data[$field] = model_settings::get_configured_model($capability);
+        }
+        $data[model_settings::voice_field($data['speech_model'])] = model_settings::get_configured_voice();
+        $data['max_tokens'] = (string) model_settings::get_configured_max_tokens();
         return $data;
     }
 
@@ -103,12 +135,86 @@ class ai_settings_service {
      * @return array<string, string> Error messages keyed by element name; empty when valid.
      */
     public static function validate(array $data): array {
-        $errors = self::validate_custom($data);
+        $errors = self::selected_service($data) === ai_service::DATACURSO
+            ? self::validate_datacurso($data)
+            : self::validate_custom($data);
         // A submission without the timeout (an older caller) keeps the saved value.
         if (array_key_exists('ai_timeout', $data) && self::parse_timeout($data['ai_timeout']) === null) {
             $errors['ai_timeout'] = get_string('error_invalid_ai_timeout', self::COMPONENT);
         }
         return $errors;
+    }
+
+    /**
+     * Service chosen in a submission.
+     *
+     * @param array|\stdClass $data Submitted form data.
+     * @return string ai_service::DATACURSO or ai_service::CUSTOM (also when the field is missing or has any other value).
+     */
+    public static function selected_service(array|\stdClass $data): string {
+        $data = (array) $data;
+        return ($data[ai_service::CONFIG] ?? '') === ai_service::DATACURSO ? ai_service::DATACURSO : ai_service::CUSTOM;
+    }
+
+    /**
+     * Validate the Datacurso service: a license key is needed, typed now or saved before; the models must be in the
+     * catalogue (those behind a switch that is off are not checked), the voice conversation needs audio and one of the
+     * voices of its model, and the max tokens must be a whole number. A field missing from the submission (an older
+     * caller) keeps its saved value.
+     *
+     * @param array $data Submitted form data.
+     * @return array Error messages keyed by element name; empty when valid.
+     */
+    private static function validate_datacurso(array $data): array {
+        $errors = [];
+        if (trim((string) ($data['datacurso_license_key'] ?? '')) === '' && !license::has_key()) {
+            $errors['datacurso_license_key'] = get_string('error_datacurso_license_required', self::COMPONENT);
+        }
+        $invalid = get_string('error_invalid_model', self::COMPONENT);
+        if (array_key_exists('model', $data) && !model_settings::is_available(trim((string) $data['model']))) {
+            $errors['model'] = $invalid;
+        }
+        foreach (self::DATACURSO_SWITCHES as $switch => $capability) {
+            $field = model_settings::MODEL_SETTINGS[$capability];
+            if (
+                !empty($data[$switch]) && array_key_exists($field, $data)
+                && !model_settings::is_available(trim((string) $data[$field]), $capability)
+            ) {
+                $errors[$field] = $invalid;
+            }
+        }
+        $errors += self::validate_datacurso_voice($data);
+        if (array_key_exists('max_tokens', $data) && !preg_match('/^\d+$/', trim((string) $data['max_tokens']))) {
+            $errors['max_tokens'] = get_string('error_invalid_max_tokens', self::COMPONENT);
+        }
+        return $errors;
+    }
+
+    /**
+     * Validate the voice conversation of Datacurso: it needs audio processing, a listed speech model and a voice of it.
+     *
+     * @param array $data Submitted form data.
+     * @return array<string, string> Error messages keyed by element name; empty when valid or switched off.
+     */
+    private static function validate_datacurso_voice(array $data): array {
+        if (empty($data['voice_enabled'])) {
+            return [];
+        }
+        if (empty($data['audio_enabled'])) {
+            return ['voice_enabled' => get_string('error_voice_requires_audio', self::COMPONENT)];
+        }
+        if (!array_key_exists('speech_model', $data)) {
+            return [];
+        }
+        $model = trim((string) $data['speech_model']);
+        if (!model_settings::is_available($model, model_settings::CAPABILITY_SPEECH)) {
+            return ['speech_model' => get_string('error_invalid_model', self::COMPONENT)];
+        }
+        $field = model_settings::voice_field($model);
+        if (array_key_exists($field, $data) && !in_array(trim((string) $data[$field]), model_settings::get_voices($model), true)) {
+            return [$field => get_string('error_invalid_voice', self::COMPONENT)];
+        }
+        return [];
     }
 
     /**
@@ -305,9 +411,9 @@ class ai_settings_service {
     }
 
     /**
-     * Save the values in the local_jedomi config. The service is always the custom one. The Enabled switch goes through
-     * plugin_state. An empty key keeps the saved one; the key is logged masked. A changed value is written to the config
-     * log.
+     * Save the values in the local_jedomi config: the service chosen and its own settings. The Enabled switch goes
+     * through plugin_state. An empty key keeps the saved one; the keys are logged masked. A changed value is written to the
+     * config log.
      *
      * @param \stdClass $data Validated form data.
      * @return void
@@ -316,7 +422,87 @@ class ai_settings_service {
         if (property_exists($data, 'enabled')) {
             plugin_state::set_enabled(!empty($data->enabled));
         }
-        self::save_value(ai_service::CONFIG, ai_service::CUSTOM);
+        $service = self::selected_service($data);
+        self::save_value(ai_service::CONFIG, $service);
+        if ($service === ai_service::DATACURSO) {
+            self::save_datacurso($data);
+        } else {
+            self::save_custom($data);
+        }
+        $timeout = property_exists($data, 'ai_timeout') ? self::parse_timeout($data->ai_timeout) : null;
+        if ($timeout !== null) {
+            self::save_value('ai_timeout', (string) $timeout);
+        }
+    }
+
+    /**
+     * Save the settings of the Datacurso service: the license key, the models, the switches, the voice and the max
+     * tokens. A field missing from the data keeps its saved value; a model that is not in the catalogue is replaced
+     * with the default one. The settings of the custom service are left as they are.
+     *
+     * An empty key keeps the saved one, and so does the saved key sent back by the masked field; a new key is logged
+     * masked and makes the region of the license be resolved again.
+     *
+     * @param \stdClass $data Validated form data.
+     * @return void
+     */
+    private static function save_datacurso(\stdClass $data): void {
+        $typed = trim((string) ($data->datacurso_license_key ?? ''));
+        if ($typed !== '' && $typed !== license::get_key()) {
+            self::save_secret(license::SETTING, $typed);
+            license_region::forget();
+        }
+        if (property_exists($data, 'model')) {
+            self::save_model($data, model_settings::CAPABILITY_CHAT);
+        }
+        foreach (self::DATACURSO_SWITCHES as $switch => $capability) {
+            if (property_exists($data, $switch)) {
+                self::save_value($switch, empty($data->{$switch}) ? '0' : '1');
+            }
+            if (property_exists($data, model_settings::MODEL_SETTINGS[$capability])) {
+                self::save_model($data, $capability);
+            }
+        }
+        if (property_exists($data, 'voice_enabled')) {
+            self::save_value('voice_enabled', empty($data->voice_enabled) ? '0' : '1');
+        }
+        if (property_exists($data, 'speech_model')) {
+            $model = self::save_model($data, model_settings::CAPABILITY_SPEECH);
+            $voice = trim((string) ($data->{model_settings::voice_field($model)} ?? ''));
+            if (!in_array($voice, model_settings::get_voices($model), true)) {
+                $voice = model_settings::get_default_voice($model);
+            }
+            self::save_value('speech_voice', $voice);
+        }
+        if (property_exists($data, 'max_tokens')) {
+            self::save_value('max_tokens', (string) model_settings::clamp_max_tokens((int) $data->max_tokens));
+        }
+    }
+
+    /**
+     * Save the Datacurso model of a capability, or the default one when the submitted one is not in its list.
+     *
+     * @param \stdClass $data Validated form data.
+     * @param string $capability One of the model_settings::CAPABILITY_* constants.
+     * @return string The model saved.
+     */
+    private static function save_model(\stdClass $data, string $capability): string {
+        $field = model_settings::MODEL_SETTINGS[$capability];
+        $model = trim((string) ($data->{$field} ?? ''));
+        if (!model_settings::is_available($model, $capability)) {
+            $model = model_settings::get_default_model($capability);
+        }
+        self::save_value($field, $model);
+        return $model;
+    }
+
+    /**
+     * Save the settings of the custom service.
+     *
+     * @param \stdClass $data Validated form data.
+     * @return void
+     */
+    private static function save_custom(\stdClass $data): void {
         $url = custom_endpoint::normalise((string) ($data->custom_gateway_url ?? ''));
         self::save_value('custom_gateway_url', $url);
         self::save_secret('custom_api_key', ai_service::effective_key($url, (string) ($data->custom_api_key ?? '')) ?? '');
@@ -340,10 +526,6 @@ class ai_settings_service {
         $known = $window > 0 ? $window : ai_service::get_detected_context_window(trim((string) ($data->custom_model ?? '')));
         $maxtokens = self::custom_max_tokens(trim((string) ($data->custom_max_tokens ?? '')), $known);
         self::save_value('custom_max_tokens', (string) $maxtokens);
-        $timeout = property_exists($data, 'ai_timeout') ? self::parse_timeout($data->ai_timeout) : null;
-        if ($timeout !== null) {
-            self::save_value('ai_timeout', (string) $timeout);
-        }
     }
 
     /**

@@ -67,21 +67,59 @@ final class client_test extends \advanced_testcase {
     }
 
     /**
-     * ACL-S1: the client takes only an optional factory of the custom service, and nothing of a provider exists.
+     * The client takes an optional factory of the custom service and one of the Datacurso client, and nothing else.
      */
-    public function test_client_has_no_provider_factory_or_class(): void {
+    public function test_client_takes_the_custom_and_the_datacurso_factories(): void {
         $constructor = new \ReflectionMethod(client::class, '__construct');
-        $properties = array_map(
-            static fn(\ReflectionProperty $p): string => $p->getName(),
-            (new \ReflectionClass(client::class))->getProperties()
+        $names = array_map(static fn(\ReflectionParameter $p): string => $p->getName(), $constructor->getParameters());
+
+        $this->assertSame(['customfactory', 'apifactory'], $names);
+        $this->assertTrue($constructor->getParameters()[0]->allowsNull());
+        $this->assertTrue($constructor->getParameters()[1]->allowsNull());
+        $this->assertSame('/jedomi/v1/chat/completions', client::PATH);
+    }
+
+    /**
+     * With the Datacurso service, the call goes through the Datacurso client to the Jedomi chat route, with the model of the
+     * service and the user, and never to the custom service.
+     */
+    public function test_complete_uses_the_datacurso_service_when_chosen(): void {
+        set_config('ai_service', ai_service::DATACURSO, 'local_jedomi');
+        $api = new class (30) extends provider_api {
+            /** @var array|null Request received. */
+            public ?array $seen = null;
+
+            public function __construct(int $timeout) {
+                // No region lookup or license in the double.
+            }
+
+            #[\Override]
+            public function request(string $method, string $path, array $body = []): ?array {
+                $this->seen = [$method, $path, $body];
+                return ['choices' => [['message' => ['role' => 'assistant', 'content' => 'from datacurso'], 'finish_reason' => 'stop']]];
+            }
+        };
+        $built = [];
+        $client = new client(
+            function (): custom_api {
+                $this->fail('The custom service must not be used');
+            },
+            function (int $timeout) use ($api, &$built): provider_api {
+                $built[] = $timeout;
+                return $api;
+            }
         );
 
-        $this->assertCount(1, $constructor->getParameters());
-        $this->assertSame('customfactory', $constructor->getParameters()[0]->getName());
-        $this->assertTrue($constructor->getParameters()[0]->allowsNull());
-        $this->assertNotContains('apifactory', $properties);
-        $this->assertFalse(defined(client::class . '::PATH'));
-        $this->assertFalse(class_exists('local_jedomi\\ai\\provider_api'));
+        $result = $client->complete([['role' => 'user', 'content' => 'Hi']], 9, [], 45);
+
+        $this->assertSame('from datacurso', $result['content']);
+        $this->assertSame([45], $built);
+        [$method, $path, $body] = $api->seen;
+        $this->assertSame('POST', $method);
+        $this->assertSame('/jedomi/v1/chat/completions', $path);
+        $this->assertSame(model_settings::DATACURSO_MODEL, $body['model']);
+        $this->assertSame(9, $body['userid']);
+        $this->assertFalse($body['stream']);
     }
 
     /**

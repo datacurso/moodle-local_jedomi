@@ -203,6 +203,29 @@ final class provider_test extends provider_testcase {
     }
 
     /**
+     * The Datacurso AI services and the shop are declared as external locations, with a pseudonym of the user and the
+     * license key and no Moodle user id.
+     */
+    public function test_metadata_declares_the_datacurso_service_and_the_shop(): void {
+        $service = $this->declared_fields('jedomi_datacurso_ai_service');
+        $this->assertNotNull($service, 'The data sent to the Datacurso AI services must be declared');
+        foreach (['messages', 'text', 'files', 'filename', 'mimetype', 'question', 'language', 'userid', 'siteid', 'siteurl',
+            'timezone'] as $field) {
+            $this->assertContains($field, $service, $field);
+        }
+        $this->assertStringContainsString(
+            'pseudonym',
+            get_string('privacy:metadata:jedomi_datacurso_ai_service:userid', 'local_jedomi')
+        );
+        $shop = $this->declared_fields('jedomi_datacurso_shop');
+        $this->assertSame(['licensekey'], $shop);
+        // The locations of the old provider plugin stay gone.
+        foreach (['jedomi_ai_service', 'jedomi_speech_service', 'jedomi_file_service'] as $name) {
+            $this->assertNull($this->declared_fields($name), $name);
+        }
+    }
+
+    /**
      * JEDOMI-SEC-007: every string of the privacy declaration exists in English and in Spanish.
      */
     public function test_every_privacy_string_exists_in_both_languages(): void {

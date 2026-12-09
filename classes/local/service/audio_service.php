@@ -16,17 +16,22 @@
 
 namespace local_jedomi\local\service;
 
+use local_jedomi\ai\ai_service;
 use local_jedomi\ai\custom_api;
 use local_jedomi\ai\model_settings;
 
 /**
- * Transcribes audio with the audio model of the custom service, through POST {url}/v1/audio/transcriptions.
+ * Transcribes audio with the audio model of the service in use, through POST /jedomi/v1/audio/transcriptions of the
+ * Datacurso service, or POST {url}/v1/audio/transcriptions of the custom service.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class audio_service {
+    /** @var string Datacurso service endpoint. */
+    public const ENDPOINT = '/jedomi/v1/audio/transcriptions';
+
     /** @var string[] Audio extensions the service transcribes. */
     public const EXTENSIONS = ['ogg', 'oga', 'opus', 'webm', 'mp3', 'm4a', 'mp4', 'wav'];
 
@@ -64,7 +69,7 @@ class audio_service {
      * @return array{text: string, model: string, duration_seconds: float}
      * @throws \moodle_exception audio_error_disabled, audio_error_unsupported, audio_error_too_short (smaller than
      *         {@see self::MIN_BYTES}, refused without calling the service), audio_error_unreadable (nothing was
-     *         understood), or any custom service error.
+     *         understood), or any custom service or Datacurso error.
      */
     public static function transcribe_upload(int $userid, string $path, string $filename): array {
         if (!model_settings::is_audio_enabled()) {
@@ -87,8 +92,12 @@ class audio_service {
             $fields['language'] = $language;
         }
 
-        $response = custom_api::from_settings()->transcribe($path, $filename, $fields, self::TIMEOUT);
-        $response['model'] = $fields['model'];
+        if (ai_service::is_custom()) {
+            $response = custom_api::from_settings()->transcribe($path, $filename, $fields, self::TIMEOUT);
+            $response['model'] = $fields['model'];
+        } else {
+            $response = upload_service::send($userid, $path, $filename, self::ENDPOINT, $fields, self::TIMEOUT);
+        }
 
         $text = trim((string) ($response['text'] ?? ''));
         if ($text === '') {

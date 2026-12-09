@@ -140,6 +140,26 @@ class provider implements
             'language' => 'privacy:metadata:jedomi_custom_ai_service:language',
         ], 'privacy:metadata:jedomi_custom_ai_service');
 
+        // The Datacurso service, when the administrator chooses it: the conversations, the speech text and the files go to
+        // its AI services with a pseudonym of the user, and the shop is asked for the balance with the license key.
+        $collection->add_external_location_link('jedomi_datacurso_ai_service', [
+            'messages' => 'privacy:metadata:jedomi_datacurso_ai_service:messages',
+            'text' => 'privacy:metadata:jedomi_datacurso_ai_service:text',
+            'files' => 'privacy:metadata:jedomi_datacurso_ai_service:files',
+            'filename' => 'privacy:metadata:jedomi_datacurso_ai_service:filename',
+            'mimetype' => 'privacy:metadata:jedomi_datacurso_ai_service:mimetype',
+            'question' => 'privacy:metadata:jedomi_datacurso_ai_service:question',
+            'language' => 'privacy:metadata:jedomi_datacurso_ai_service:language',
+            'userid' => 'privacy:metadata:jedomi_datacurso_ai_service:userid',
+            'siteid' => 'privacy:metadata:jedomi_datacurso_ai_service:siteid',
+            'siteurl' => 'privacy:metadata:jedomi_datacurso_ai_service:siteurl',
+            'timezone' => 'privacy:metadata:jedomi_datacurso_ai_service:timezone',
+        ], 'privacy:metadata:jedomi_datacurso_ai_service');
+
+        $collection->add_external_location_link('jedomi_datacurso_shop', [
+            'licensekey' => 'privacy:metadata:jedomi_datacurso_shop:licensekey',
+        ], 'privacy:metadata:jedomi_datacurso_shop');
+
         // Only with the documents switch on: the PDF files go to the document service set by the administrator.
         $collection->add_external_location_link('jedomi_custom_document_service', [
             'files' => 'privacy:metadata:jedomi_custom_document_service:files',

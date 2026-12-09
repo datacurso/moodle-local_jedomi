@@ -16,9 +16,11 @@
 
 namespace local_jedomi\local\service;
 
+use local_jedomi\ai\ai_service;
 use local_jedomi\ai\custom_api;
 use local_jedomi\ai\error_message;
 use local_jedomi\ai\model_settings;
+use local_jedomi\ai\provider_api;
 use local_jedomi\proxy\spt_validator;
 
 defined('MOODLE_INTERNAL') || die();
@@ -26,8 +28,8 @@ defined('MOODLE_INTERNAL') || die();
 require_once(__DIR__ . '/../../../lib.php');
 
 /**
- * Reads a sentence of an answer aloud for the voice conversation, through POST {url}/v1/audio/speech of the
- * custom service.
+ * Reads a sentence of an answer aloud for the voice conversation, through POST /jedomi/v1/audio/speech of the Datacurso
+ * service, or POST {url}/v1/audio/speech of the custom service.
  *
  * Every request to speech.php goes through {@see handle_request()}, which applies the same protections
  * as the chat proxy (session, session key, signed permissions, plugin and chat access) plus the voice
@@ -47,6 +49,9 @@ require_once(__DIR__ . '/../../../lib.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class speech_service {
+    /** @var string Datacurso service endpoint. */
+    public const ENDPOINT = '/jedomi/v1/audio/speech';
+
     /** @var int Longest text read aloud in one request, in characters. */
     public const MAX_CHARS = 1000;
 
@@ -64,6 +69,22 @@ class speech_service {
 
     /** @var string[] Kinds of placeholder of the anonymiser, each spoken with a string "speech_placeholder_<kind>". */
     private const PLACEHOLDER_KINDS = ['person', 'email', 'id', 'text'];
+
+    /** @var provider_api|null Datacurso client used instead of Jedomi's own in PHPUnit tests. */
+    private static ?provider_api $testapi = null;
+
+    /**
+     * Replace the Datacurso client. Only for PHPUnit tests.
+     *
+     * @param provider_api|null $api Client to use; null to restore Jedomi's own.
+     * @return void
+     */
+    public static function set_api_for_testing(?provider_api $api): void {
+        if (!defined('PHPUNIT_TEST') || !PHPUNIT_TEST) {
+            throw new \coding_exception('speech_service::set_api_for_testing() is only for PHPUnit tests');
+        }
+        self::$testapi = $api;
+    }
 
     /** @var \core\lock\lock_factory|null Lock factory of the rate limit used instead of Moodle's own in PHPUnit tests. */
     private static ?\core\lock\lock_factory $testlockfactory = null;
@@ -190,7 +211,14 @@ class speech_service {
         $start = microtime(true);
         $body = ['model' => $model, 'input' => $text, 'voice' => model_settings::get_speech_voice()];
         try {
-            $audio = custom_api::from_settings()->speech($body, self::TIMEOUT);
+            if (ai_service::is_custom()) {
+                $audio = custom_api::from_settings()->speech($body, self::TIMEOUT);
+            } else {
+                $audio = (self::$testapi ?? new provider_api(self::TIMEOUT))->request_audio(
+                    self::ENDPOINT,
+                    $body + ['userid' => $userid]
+                );
+            }
         } catch (\moodle_exception $e) {
             \local_jedomi_log('SPEECH_ERROR', [
                 'code' => $e->errorcode,

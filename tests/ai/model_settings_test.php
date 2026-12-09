@@ -47,24 +47,114 @@ final class model_settings_test extends \advanced_testcase {
     }
 
     /**
-     * M44-R5: the catalogue of models of the retired service, its defaults, voices and legacy helpers are gone; only the
-     * settings of the custom service remain.
+     * M44-R5: the provider-only helpers (legacy migration, upgrade defaults, routing check) stay gone; the Datacurso
+     * catalogue of Phase 1 is back for the fields of the Datacurso service.
      */
-    public function test_the_model_catalogue_is_gone(): void {
+    public function test_provider_helpers_are_gone_and_the_catalogue_is_back(): void {
         foreach (
-            ['get_catalogue', 'get_available_models', 'get_default_model', 'is_available', 'is_routable', 'get_configured_model',
-                'get_configured_voice', 'get_configured_max_tokens', 'get_voices', 'get_default_voice', 'voice_field',
-                'migrate_legacy_settings', 'reset_unlisted_model', 'apply_media_defaults', 'apply_voice_defaults'] as $method
+            ['is_routable', 'migrate_legacy_settings', 'reset_unlisted_model', 'apply_media_defaults', 'apply_voice_defaults']
+            as $method
         ) {
             $this->assertFalse(method_exists(model_settings::class, $method), $method);
         }
         foreach (
-            ['MODEL_PREFIX', 'DEFAULT_MODEL', 'DEFAULT_VISION_MODEL', 'DEFAULT_AUDIO_MODEL', 'DEFAULT_SPEECH_MODEL',
-                'MODEL_SETTINGS', 'VOICE_FIELD_PREFIX'] as $constant
+            ['get_catalogue', 'get_available_models', 'get_default_model', 'is_available', 'get_configured_model',
+                'get_configured_voice', 'get_configured_max_tokens', 'get_voices', 'get_default_voice', 'voice_field'] as $method
         ) {
-            $this->assertFalse(defined(model_settings::class . '::' . $constant), $constant);
+            $this->assertTrue(method_exists(model_settings::class, $method), $method);
         }
         $this->assertSame(['chat', 'vision', 'audio', 'speech'], model_settings::CAPABILITIES);
+    }
+
+    /**
+     * The catalogue lists the models of each capability with the default first, and the voices of a speech model.
+     */
+    public function test_catalogue_lists_models_and_voices(): void {
+        $chat = model_settings::get_available_models(model_settings::CAPABILITY_CHAT);
+        $this->assertSame(model_settings::DATACURSO_MODEL, array_key_first($chat));
+        $this->assertSame('DeepSeek V4.1 Flash', $chat['jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017']);
+        $this->assertSame(
+            model_settings::DATACURSO_VISION_MODEL,
+            array_key_first(model_settings::get_available_models(model_settings::CAPABILITY_VISION))
+        );
+        $this->assertSame(
+            'Whisper large-v3 turbo',
+            model_settings::get_available_models(model_settings::CAPABILITY_AUDIO)[model_settings::DATACURSO_AUDIO_MODEL]
+        );
+        $this->assertTrue(model_settings::is_available(model_settings::DATACURSO_SPEECH_MODEL, model_settings::CAPABILITY_SPEECH));
+        $this->assertFalse(model_settings::is_available(model_settings::DATACURSO_AUDIO_MODEL));
+        $this->assertFalse(model_settings::is_available('nope'));
+        $this->assertSame(
+            ['Rafael', 'Diego', 'Lupita', 'Miguel'],
+            model_settings::get_voices(model_settings::DATACURSO_SPEECH_MODEL)
+        );
+        $this->assertSame([], model_settings::get_voices(model_settings::DATACURSO_MODEL));
+        $this->assertSame('Rafael', model_settings::get_default_voice(model_settings::DATACURSO_SPEECH_MODEL));
+        $this->assertSame('speech_voice_qwen_qwen3_tts', model_settings::voice_field('jedomi/Qwen/Qwen3-TTS'));
+    }
+
+    /**
+     * With Datacurso, the getters answer the saved models, voice and max tokens, and the defaults while nothing (or an
+     * unlisted value) is saved.
+     */
+    public function test_datacurso_getters_honour_the_saved_settings(): void {
+        $this->resetAfterTest();
+        $this->configure_custom();
+        set_config('ai_service', ai_service::DATACURSO, 'local_jedomi');
+        $this->assertSame(model_settings::DATACURSO_MODEL, model_settings::get_model());
+        $this->assertSame(model_settings::DATACURSO_SPEECH_VOICE, model_settings::get_speech_voice());
+        $this->assertSame(model_settings::DEFAULT_MAX_TOKENS, model_settings::get_max_tokens());
+
+        set_config('model', 'jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017', 'local_jedomi');
+        set_config('vision_model', 'jedomi/Qwen/Qwen3-VL-235B-A22B-Instruct', 'local_jedomi');
+        set_config('audio_model', 'jedomi/Qwen/Qwen3-ASR-1.7B', 'local_jedomi');
+        set_config('speech_model', 'jedomi/Qwen/Qwen3-TTS', 'local_jedomi');
+        set_config('speech_voice', 'Serena', 'local_jedomi');
+        set_config('max_tokens', '4096', 'local_jedomi');
+        $this->assertSame('jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017', model_settings::get_model());
+        $this->assertSame('jedomi/Qwen/Qwen3-VL-235B-A22B-Instruct', model_settings::get_vision_model());
+        $this->assertSame('jedomi/Qwen/Qwen3-ASR-1.7B', model_settings::get_audio_model());
+        $this->assertSame('jedomi/Qwen/Qwen3-TTS', model_settings::get_speech_model());
+        $this->assertSame('Serena', model_settings::get_speech_voice());
+        $this->assertSame(4096, model_settings::get_max_tokens());
+
+        // Unlisted model, a voice of another model and a too small limit fall back to the defaults.
+        set_config('model', 'bogus', 'local_jedomi');
+        set_config('speech_voice', 'Rafael', 'local_jedomi');
+        set_config('max_tokens', '10', 'local_jedomi');
+        $this->assertSame(model_settings::DATACURSO_MODEL, model_settings::get_model());
+        $this->assertSame('Vivian', model_settings::get_speech_voice());
+        $this->assertSame(model_settings::DEFAULT_MAX_TOKENS, model_settings::get_max_tokens());
+
+        // The custom service is not affected.
+        set_config('ai_service', ai_service::CUSTOM, 'local_jedomi');
+        $this->assertSame('chat-model', model_settings::get_model());
+        $this->assertSame('alloy', model_settings::get_speech_voice());
+    }
+
+    /**
+     * With Datacurso the saved switches decide; unsaved they are on, and the voice conversation needs audio.
+     */
+    public function test_datacurso_features_follow_the_saved_switches(): void {
+        $this->resetAfterTest();
+        set_config('ai_service', ai_service::DATACURSO, 'local_jedomi');
+        $this->assertTrue(model_settings::is_files_enabled());
+        $this->assertTrue(model_settings::is_audio_enabled());
+        $this->assertTrue(model_settings::is_voice_enabled());
+
+        set_config('files_enabled', '0', 'local_jedomi');
+        $this->assertFalse(model_settings::is_files_enabled());
+        $this->assertFalse(model_settings::is_documents_enabled());
+        set_config('files_enabled', '1', 'local_jedomi');
+        $this->assertTrue(model_settings::is_documents_enabled());
+
+        set_config('voice_enabled', '0', 'local_jedomi');
+        $this->assertFalse(model_settings::is_voice_enabled());
+        $this->assertTrue(model_settings::is_audio_enabled());
+        set_config('voice_enabled', '1', 'local_jedomi');
+        set_config('audio_enabled', '0', 'local_jedomi');
+        $this->assertFalse(model_settings::is_audio_enabled());
+        $this->assertFalse(model_settings::is_voice_enabled());
     }
 
     /**
@@ -82,9 +172,9 @@ final class model_settings_test extends \advanced_testcase {
         $this->assertSame('', model_settings::get_speech_voice());
 
         $this->configure_custom();
-        // The settings of the retired service never matter.
+        // The old settings of the Datacurso service never matter while the custom service is in use.
         set_config('model', 'jedomi/google/gemma-4-26B-A4B-it', 'local_jedomi');
-        set_config('ai_service', 'datacurso', 'local_jedomi');
+        set_config('ai_service', 'custom', 'local_jedomi');
 
         $this->assertSame('chat-model', model_settings::get_model());
         $this->assertSame('vision-model', model_settings::get_vision_model());

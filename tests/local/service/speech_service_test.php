@@ -682,7 +682,7 @@ final class speech_service_test extends \advanced_testcase {
     }
 
     /**
-     * The service has no provider client to pass: the request and the synthesis take no client argument.
+     * The request and the synthesis take no client argument: the Datacurso client is replaced only in tests.
      *
      * @return void
      */
@@ -694,6 +694,6 @@ final class speech_service_test extends \advanced_testcase {
 
         $this->assertSame(['input'], $names('handle_request'));
         $this->assertSame(['userid', 'text'], $names('synthesise'));
-        $this->assertFalse(method_exists(speech_service::class, 'set_api_for_testing'));
+        $this->assertTrue(method_exists(speech_service::class, 'set_api_for_testing'), 'The Datacurso client of a test');
     }
 }

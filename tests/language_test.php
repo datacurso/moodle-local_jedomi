@@ -97,25 +97,27 @@ final class language_test extends \basic_testcase {
     }
 
     /**
-     * M44-S12: the strings of the retired Datacurso provider (credit, licence and quota errors, the model catalogue and
-     * the service select) are gone in both languages, and the help texts do not describe the provider.
+     * M44-S12: the strings of the retired Datacurso provider plugin that no longer apply (its per-model prices, the
+     * model listing note of the provider and its legacy switches) are gone in both languages, and the help texts do not
+     * describe the provider plugin. The Datacurso service brought back its own strings: the service select, the license,
+     * the credit errors and the models, switches, voice and max tokens of its fields.
      *
      * @return void
      */
-    public function test_provider_strings_are_pruned(): void {
+    public function test_provider_strings_are_pruned_and_the_datacurso_field_strings_are_back(): void {
         $root = dirname(__DIR__);
-        $pruned = [
-            'ai_error_license', 'ai_error_nocredit', 'ai_error_quota', 'ai_error_ratelimit',
-            'ai_service', 'ai_service_help',
-            'audio_model', 'audio_model_help', 'speech_model', 'speech_model_help',
-            'speech_voice', 'speech_voice_help', 'vision_model', 'vision_model_help',
-            'files_enabled', 'files_enabled_help', 'audio_enabled', 'audio_enabled_help',
-            'voice_enabled', 'voice_enabled_help',
+        $back = [
+            'model', 'model_help', 'vision_model', 'vision_model_help', 'audio_model', 'audio_model_help',
+            'speech_model', 'speech_model_help', 'speech_voice', 'speech_voice_help', 'files_enabled', 'files_enabled_help',
+            'files_processing', 'audio_enabled', 'audio_enabled_help', 'audio_processing', 'voice_enabled',
+            'voice_enabled_help', 'voice_conversation', 'max_tokens', 'max_tokens_help', 'error_invalid_model',
+            'error_invalid_voice',
         ];
         foreach (['en', 'es'] as $lang) {
             $string = [];
             include($root . "/lang/{$lang}/local_jedomi.php");
-            $this->assertSame([], array_values(array_intersect($pruned, array_keys($string))), "Pruned strings left in {$lang}");
+            $this->assertSame([], array_values(array_diff($back, array_keys($string))), "Datacurso field strings missing in {$lang}");
+            $this->assertArrayNotHasKey('datacurso_license_key_saved', $string, "The 'key is saved' placeholder is gone in {$lang}");
             foreach ($string as $key => $value) {
                 if (str_starts_with($key, 'privacy:metadata:jedomi_custom')) {
                     continue;

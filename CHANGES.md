@@ -11,11 +11,19 @@
 - `local_jedomi\plugin_state` owns the enabled flag of Jedomi; changes are written to the Moodle config log
 - Upgrade step `2026120400` copies the previous enabled flag into the plugin settings
 - Guard tests that fail if a plugin file names the retired Datacurso provider plugin outside the upgrade code
+- The Datacurso service is back as an alternative to the custom service, with its own client in `local_jedomi\datacurso`
+  (no provider plugin): the "AI service" tab has a service select, the license key (stored encrypted, masked in the
+  config log, never shown again) and the read-only credit balance; chat, audio, speech, image and file requests use the
+  `/jedomi/v1/*` routes with the `License-Key` header, HTTPS only, and a pseudonym of the user instead of the user id
+- Errors of the Datacurso service (license, site, subscription, credits, usage limit and plugin update required) have
+  their own messages in English and Spanish
+- Privacy provider: the Datacurso AI services and the Datacurso shop are declared as external locations
 
 ### Changed
 
 - Jedomi is standalone: it requires Moodle 4.4 only and no longer depends on a Moodle AI provider plugin
-- Every AI request goes to the custom (OpenAI-compatible) service; PDF files are read through the document service
+- Every AI request goes to the service chosen in the "AI service" tab: the custom (OpenAI-compatible) service by default,
+  or Datacurso; with the custom service PDF files are read through the document service
 - The slowest queries report of the Query profiler groups the runs with a derived table, because system reports of
   Moodle 4.4 do not group rows
 - The Agents link of managers who cannot configure the site is in the plugins category of the administration menu,
@@ -26,8 +34,8 @@
 
 ### Removed
 
-- The Datacurso service, its licence, credit and quota errors, the model catalogue and the settings extension of the
-  provider
+- The model catalogue and the settings extension of the Datacurso provider plugin; the consumption reports of Datacurso
+  are not part of this build
 - Unused language strings of the retired provider in English and Spanish
 
 ### Fixed

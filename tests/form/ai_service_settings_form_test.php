@@ -17,8 +17,16 @@
 namespace local_jedomi\form;
 
 use local_jedomi\ai\ai_service;
+use local_jedomi\ai\fake_curl;
 use local_jedomi\ai\model_settings;
+use local_jedomi\datacurso\datacurso_api_base;
+use local_jedomi\datacurso\license;
 use local_jedomi\local\secret_store;
+
+defined('MOODLE_INTERNAL') || die();
+
+global $CFG;
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
 
 /**
  * Tests for the form of the "AI service" tab.
@@ -39,6 +47,12 @@ final class ai_service_settings_form_test extends \advanced_testcase {
         $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php', ['tab' => 'aiservice']));
     }
 
+    #[\Override]
+    protected function tearDown(): void {
+        datacurso_api_base::set_transport_for_testing(null);
+        parent::tearDown();
+    }
+
     /**
      * Build the form and return its MoodleQuickForm.
      *
@@ -51,17 +65,33 @@ final class ai_service_settings_form_test extends \advanced_testcase {
     }
 
     /**
-     * The form builds on a site without any AI provider and has the fields of the custom service, no service select.
+     * The form builds on a site without any AI provider plugin, with the service select (custom or Datacurso), the fields of
+     * the custom service and the license key of Datacurso.
      *
      * @return void
      */
-    public function test_form_builds_without_a_provider_or_service_select(): void {
+    public function test_form_builds_with_the_service_select_and_both_services(): void {
         $mform = $this->mform();
 
-        $this->assertFalse($mform->elementExists('ai_service'));
-        foreach (['model', 'files_enabled', 'vision_model', 'audio_enabled', 'speech_model', 'max_tokens'] as $absent) {
-            $this->assertFalse($mform->elementExists($absent), $absent);
+        $this->assertSame('select', $mform->getElement('ai_service')->getType());
+        $options = array_column($mform->getElement('ai_service')->_options, 'attr');
+        $this->assertSame(['custom', 'datacurso'], array_column($options, 'value'));
+        $this->assertSame('custom', $mform->getElement('ai_service')->getValue()[0]);
+        $this->assertSame('passwordunmask', $mform->getElement('datacurso_license_key')->getType());
+        $this->assertFalse($mform->elementExists('datacurso_balance'), 'The balance is only read for Datacurso');
+        foreach (['model', 'files_enabled', 'vision_model', 'audio_enabled', 'audio_model', 'voice_enabled', 'speech_model',
+            'speech_voice_inworld_ai_inworld_tts_1_5_mini', 'speech_voice_qwen_qwen3_tts', 'max_tokens'] as $present) {
+            $this->assertTrue($mform->elementExists($present), $present);
         }
+        foreach (['model', 'vision_model', 'audio_model', 'speech_model'] as $select) {
+            $this->assertSame('select', $mform->getElement($select)->getType(), $select);
+        }
+        foreach (['files_enabled', 'audio_enabled', 'voice_enabled'] as $switch) {
+            $this->assertSame('advcheckbox', $mform->getElement($switch)->getType(), $switch);
+        }
+        $this->assertContains('DeepSeek V4.1 Flash', array_column($mform->getElement('model')->_options, 'text'));
+        $this->assertSame(model_settings::DATACURSO_MODEL, $mform->getElement('model')->getValue()[0]);
+        $this->assertSame((string) model_settings::DEFAULT_MAX_TOKENS, $mform->exportValue('max_tokens'));
         foreach (['enabled', 'custom_gateway_url', 'custom_api_key', 'custom_allow_http', 'custom_verify', 'custom_verified',
             'custom_model', 'custom_files_enabled', 'custom_vision_model', 'custom_documents_enabled',
             'custom_docservice_url', 'custom_audio_enabled', 'custom_audio_model', 'custom_voice_enabled',
@@ -84,7 +114,6 @@ final class ai_service_settings_form_test extends \advanced_testcase {
         [, $dependencies] = $mform->getLockOptionObject();
         $hide = \MoodleQuickForm::DEP_HIDE;
 
-        $this->assertArrayNotHasKey('ai_service', $dependencies);
         $models = ['custom_model', 'custom_files_enabled', 'custom_vision_model', 'custom_documents_enabled',
             'custom_docservice_url', 'custom_audio_enabled', 'custom_audio_model', 'custom_voice_enabled', 'custom_speech_model',
             'custom_speech_voice', 'custom_max_tokens', 'custom_context_window'];
@@ -99,9 +128,92 @@ final class ai_service_settings_form_test extends \advanced_testcase {
         array_walk_recursive($dependencies, static function ($name) use (&$hidden): void {
             $hidden[] = $name;
         });
-        foreach (['enabled', 'custom_gateway_url', 'custom_api_key', 'custom_allow_http', 'custom_verify', 'ai_timeout'] as $shown) {
+        foreach (['enabled', 'ai_service', 'ai_timeout'] as $shown) {
             $this->assertNotContains($shown, $hidden, $shown);
         }
+        // The fields of the custom service show only for it, and the license of Datacurso only for Datacurso.
+        $customonly = $dependencies['ai_service']['neq']['custom'][$hide];
+        foreach (['custom_gateway_url', 'custom_api_key', 'custom_allow_http', 'custom_verify', 'custom_model',
+            'custom_context_window'] as $field) {
+            $this->assertContains($field, $customonly, $field);
+        }
+        $this->assertNotContains('custom_verified', $customonly, 'A hidden field is not hidden');
+        $datacursoonly = $dependencies['ai_service']['neq']['datacurso'][$hide];
+        foreach (['datacurso_license_key', 'model', 'files_enabled', 'vision_model', 'audio_enabled', 'audio_model',
+            'voice_enabled', 'speech_model', 'speech_voice_inworld_ai_inworld_tts_1_5_mini', 'speech_voice_qwen_qwen3_tts',
+            'max_tokens'] as $field) {
+            $this->assertContains($field, $datacursoonly, $field);
+        }
+        $this->assertNotContains('ai_timeout', $datacursoonly, 'The timeout is shared');
+        $this->assertContains('vision_model', $dependencies['files_enabled']['notchecked'][1][$hide]);
+        $this->assertContains('audio_model', $dependencies['audio_enabled']['notchecked'][1][$hide]);
+        foreach (['speech_model', 'speech_voice_inworld_ai_inworld_tts_1_5_mini', 'speech_voice_qwen_qwen3_tts'] as $field) {
+            $this->assertContains($field, $dependencies['voice_enabled']['notchecked'][1][$hide], $field);
+        }
+        $this->assertSame(
+            ['speech_voice_inworld_ai_inworld_tts_1_5_mini'],
+            $dependencies['speech_model']['neq'][model_settings::DATACURSO_SPEECH_MODEL][$hide]
+        );
+        $this->assertSame(
+            ['speech_voice_qwen_qwen3_tts'],
+            $dependencies['speech_model']['neq']['jedomi/Qwen/Qwen3-TTS'][$hide]
+        );
+    }
+
+    /**
+     * The saved license key is shown, masked with the eye toggle: the field is filled with it, and with no key saved
+     * the field is empty with its placeholder.
+     *
+     * @return void
+     */
+    public function test_saved_license_key_is_shown_in_the_masked_field(): void {
+        $form = new ai_service_settings_form(null);
+        $form->set_data(\local_jedomi\local\service\ai_settings_service::get_data());
+        $this->assertStringContainsString(s(get_string('datacurso_license_key_placeholder', 'local_jedomi')), $form->render());
+
+        secret_store::set(license::SETTING, 'lic-secret-value');
+        $form = new ai_service_settings_form(null);
+        $form->set_data(\local_jedomi\local\service\ai_settings_service::get_data());
+        $html = $form->render();
+
+        $this->assertMatchesRegularExpression('/<input[^>]*type="password"[^>]*value="lic-secret-value"/', $html);
+        $this->assertDoesNotMatchRegularExpression('/type="text"[^>]*value="lic-secret-value"/', $html);
+    }
+
+    /**
+     * With Datacurso saved and a license, the credit balance is shown read-only; with an error, its text; without a license
+     * the shop is not called.
+     *
+     * @return void
+     */
+    public function test_credit_balance_is_shown_for_datacurso(): void {
+        $curl = new fake_curl();
+        datacurso_api_base::set_transport_for_testing(fn(): \curl => $curl);
+        set_config('ai_service', 'datacurso', 'local_jedomi');
+
+        $this->assertCount(0, $curl->calls);
+        $mform = $this->mform();
+        $this->assertSame(0, count($curl->calls), 'No license: the shop is not asked');
+        $this->assertStringContainsString(
+            get_string('datacurso_balance_nolicense', 'local_jedomi'),
+            $mform->getElement('datacurso_balance')->toHtml()
+        );
+
+        secret_store::set(license::SETTING, 'lic-1');
+        $curl->enqueue('{"status":"success","saldo_actual":1234}');
+        $mform = $this->mform();
+        $this->assertStringContainsString(
+            get_string('datacurso_balance_value', 'local_jedomi', '1,234'),
+            $mform->getElement('datacurso_balance')->toHtml()
+        );
+
+        $curl->enqueue('', 500);
+        $mform = $this->mform();
+        $this->assertStringContainsString(
+            get_string('datacurso_balance_error', 'local_jedomi'),
+            $mform->getElement('datacurso_balance')->toHtml()
+        );
+        $this->assertDebuggingCalled();
     }
 
     /**

@@ -18,6 +18,8 @@ namespace local_jedomi\local\service;
 
 use local_jedomi\ai\ai_service;
 use local_jedomi\ai\model_settings;
+use local_jedomi\datacurso\license;
+use local_jedomi\datacurso\license_region;
 use local_jedomi\plugin_state;
 
 /**
@@ -280,7 +282,8 @@ final class ai_settings_service_test extends \advanced_testcase {
     }
 
     /**
-     * Saving stores the values, forces the custom service and applies the Enabled switch through plugin_state.
+     * Saving stores the values, keeps the custom service when none is chosen and applies the Enabled switch through
+     * plugin_state.
      *
      * @return void
      */
@@ -289,6 +292,7 @@ final class ai_settings_service_test extends \advanced_testcase {
         $this->setAdminUser();
         set_config('ai_service', 'datacurso', 'local_jedomi');
 
+        // A submission that chooses no service is the custom one.
         ai_settings_service::save((object) $this->valid_data([
             'enabled' => 0,
             'custom_vision_model' => ' Qwen/Qwen2.5-VL-7B-Instruct ',
@@ -307,6 +311,282 @@ final class ai_settings_service_test extends \advanced_testcase {
 
         ai_settings_service::save((object) $this->valid_data(['enabled' => 1]));
         $this->assertTrue(plugin_state::is_enabled());
+    }
+
+    /**
+     * Choosing Datacurso needs a license key, typed now or saved before; the fields of the custom service are not
+     * validated.
+     *
+     * @return void
+     */
+    public function test_datacurso_needs_a_license_key(): void {
+        $this->resetAfterTest();
+        $data = ['ai_service' => 'datacurso', 'ai_timeout' => '60'];
+
+        $errors = ai_settings_service::validate($data);
+        $this->assertSame(['datacurso_license_key'], array_keys($errors));
+        $this->assertSame(get_string('error_datacurso_license_required', 'local_jedomi'), $errors['datacurso_license_key']);
+
+        $this->assertSame([], ai_settings_service::validate($data + ['datacurso_license_key' => 'lic-1']));
+        $this->assertSame(
+            ['datacurso_license_key'],
+            array_keys(ai_settings_service::validate($data + ['datacurso_license_key' => '   ']))
+        );
+
+        \local_jedomi\local\secret_store::set(license::SETTING, 'lic-saved');
+        $this->assertSame([], ai_settings_service::validate($data));
+        $this->assertSame(
+            ['ai_timeout'],
+            array_keys(ai_settings_service::validate(['ai_timeout' => 'x'] + $data))
+        );
+    }
+
+    /**
+     * Saving Datacurso keeps the license encrypted, logs it masked once, forgets the region of the old license, and leaves
+     * the custom service as it was; an empty key keeps the saved one.
+     *
+     * @return void
+     */
+    public function test_save_datacurso_stores_the_license_encrypted_and_masked(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('custom_model', 'llama', 'local_jedomi');
+        license_region::remember(true, 'old');
+
+        ai_settings_service::save((object) [
+            'enabled' => 1,
+            'ai_service' => 'datacurso',
+            'datacurso_license_key' => ' lic-secret-1 ',
+            'ai_timeout' => '90',
+        ]);
+
+        $this->assertSame(ai_service::DATACURSO, ai_service::get_active());
+        $this->assertSame('lic-secret-1', license::get_key());
+        $this->assertStringNotContainsString('lic-secret', (string) get_config('local_jedomi', license::SETTING));
+        $this->assertMatchesRegularExpression('/^sodium:/', (string) get_config('local_jedomi', license::SETTING));
+        $this->assertFalse(get_config('local_jedomi', license_region::REGION), 'The region of the old license is forgotten');
+        $this->assertSame('https://api.example.com', get_config('local_jedomi', 'custom_gateway_url'));
+        $this->assertSame('llama', get_config('local_jedomi', 'custom_model'));
+        $this->assertSame('90', get_config('local_jedomi', 'ai_timeout'));
+        $logs = $DB->get_records('config_log', ['plugin' => 'local_jedomi', 'name' => license::SETTING]);
+        $this->assertCount(1, $logs);
+        $this->assertSame('********', reset($logs)->value);
+
+        // Blank keeps the license, and the region it resolved.
+        license_region::remember(false, license::fingerprint());
+        ai_settings_service::save((object) ['ai_service' => 'datacurso', 'datacurso_license_key' => '']);
+        $this->assertSame('lic-secret-1', license::get_key());
+        $this->assertSame('0', get_config('local_jedomi', license_region::REGION));
+        $this->assertCount(1, $DB->get_records('config_log', ['plugin' => 'local_jedomi', 'name' => license::SETTING]));
+
+        // A new key replaces it, still masked.
+        ai_settings_service::save((object) ['ai_service' => 'datacurso', 'datacurso_license_key' => 'lic-secret-2']);
+        $this->assertSame('lic-secret-2', license::get_key());
+        $logs = $DB->get_records('config_log', ['plugin' => 'local_jedomi', 'name' => license::SETTING]);
+        $this->assertCount(2, $logs);
+        foreach ($logs as $log) {
+            $this->assertSame('********', $log->value);
+            $this->assertStringNotContainsString('lic-', (string) $log->oldvalue);
+        }
+    }
+
+    /**
+     * Going back to the custom service saves its settings and keeps the license of Datacurso.
+     *
+     * @return void
+     */
+    public function test_switching_back_to_custom_keeps_the_license(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->verify_pair();
+        ai_settings_service::save((object) ['ai_service' => 'datacurso', 'datacurso_license_key' => 'lic-1']);
+
+        ai_settings_service::save((object) $this->valid_data(['ai_service' => 'custom']));
+
+        $this->assertSame(ai_service::CUSTOM, ai_service::get_active());
+        $this->assertSame('https://api.example.com/v1', get_config('local_jedomi', 'custom_gateway_url'));
+        $this->assertSame('lic-1', license::get_key());
+    }
+
+    /**
+     * The form data tell the service in use and the saved license, decrypted, so the masked field shows it.
+     *
+     * @return void
+     */
+    public function test_get_data_tells_the_service_and_the_saved_license(): void {
+        $this->resetAfterTest();
+        $this->assertSame('custom', ai_settings_service::get_data()['ai_service']);
+        $this->assertSame('', ai_settings_service::get_data()['datacurso_license_key']);
+
+        set_config('ai_service', 'datacurso', 'local_jedomi');
+        \local_jedomi\local\secret_store::set(license::SETTING, 'lic-secret-9');
+        $data = ai_settings_service::get_data();
+
+        $this->assertSame('datacurso', $data['ai_service']);
+        $this->assertSame('lic-secret-9', $data['datacurso_license_key']);
+    }
+
+    /**
+     * The form data carry the Datacurso fields with the saved values, or the defaults while nothing is saved.
+     *
+     * @return void
+     */
+    public function test_get_data_carries_the_datacurso_fields(): void {
+        $this->resetAfterTest();
+        $data = ai_settings_service::get_data();
+        $this->assertSame(model_settings::DATACURSO_MODEL, $data['model']);
+        $this->assertSame(1, $data['files_enabled']);
+        $this->assertSame(model_settings::DATACURSO_VISION_MODEL, $data['vision_model']);
+        $this->assertSame(1, $data['audio_enabled']);
+        $this->assertSame(model_settings::DATACURSO_AUDIO_MODEL, $data['audio_model']);
+        $this->assertSame(1, $data['voice_enabled']);
+        $this->assertSame(model_settings::DATACURSO_SPEECH_MODEL, $data['speech_model']);
+        $this->assertSame('Rafael', $data[model_settings::voice_field(model_settings::DATACURSO_SPEECH_MODEL)]);
+        $this->assertSame((string) model_settings::DEFAULT_MAX_TOKENS, $data['max_tokens']);
+
+        set_config('model', 'jedomi/zai-org/GLM-5.3-Flash', 'local_jedomi');
+        set_config('files_enabled', '0', 'local_jedomi');
+        set_config('speech_model', 'jedomi/Qwen/Qwen3-TTS', 'local_jedomi');
+        set_config('speech_voice', 'Dylan', 'local_jedomi');
+        set_config('max_tokens', '2048', 'local_jedomi');
+        $data = ai_settings_service::get_data();
+        $this->assertSame('jedomi/zai-org/GLM-5.3-Flash', $data['model']);
+        $this->assertSame(0, $data['files_enabled']);
+        $this->assertSame('Dylan', $data['speech_voice_qwen_qwen3_tts']);
+        $this->assertSame('2048', $data['max_tokens']);
+    }
+
+    /**
+     * Valid Datacurso fields; the models must be in the catalogue of their capability, the voice in the list of the
+     * chosen speech model, and the max tokens a whole number. The fields of a switch that is off are not checked.
+     *
+     * @return void
+     */
+    public function test_datacurso_fields_are_validated(): void {
+        $this->resetAfterTest();
+        \local_jedomi\local\secret_store::set(license::SETTING, 'lic-1');
+        $speech = model_settings::DATACURSO_SPEECH_MODEL;
+        $valid = [
+            'ai_service' => 'datacurso', 'ai_timeout' => '60', 'model' => model_settings::DATACURSO_MODEL,
+            'files_enabled' => 1, 'vision_model' => model_settings::DATACURSO_VISION_MODEL,
+            'audio_enabled' => 1, 'audio_model' => model_settings::DATACURSO_AUDIO_MODEL,
+            'voice_enabled' => 1, 'speech_model' => $speech, model_settings::voice_field($speech) => 'Diego',
+            'max_tokens' => '4096',
+        ];
+        $this->assertSame([], ai_settings_service::validate($valid));
+
+        $invalid = get_string('error_invalid_model', 'local_jedomi');
+        $this->assertSame(['model' => $invalid], ai_settings_service::validate(['model' => 'bogus'] + $valid));
+        // A vision model is not a chat model, and an audio model is not a vision model.
+        $this->assertSame(
+            ['model' => $invalid],
+            ai_settings_service::validate(['model' => model_settings::DATACURSO_AUDIO_MODEL] + $valid)
+        );
+        $this->assertSame(['vision_model' => $invalid], ai_settings_service::validate(
+            ['vision_model' => model_settings::DATACURSO_AUDIO_MODEL] + $valid
+        ));
+        $this->assertSame(['audio_model' => $invalid], ai_settings_service::validate(['audio_model' => 'x'] + $valid));
+        $this->assertSame(['speech_model' => $invalid], ai_settings_service::validate(['speech_model' => 'x'] + $valid));
+        $this->assertSame(
+            [model_settings::voice_field($speech) => get_string('error_invalid_voice', 'local_jedomi')],
+            ai_settings_service::validate([model_settings::voice_field($speech) => 'Vivian'] + $valid)
+        );
+        $this->assertSame(
+            ['max_tokens' => get_string('error_invalid_max_tokens', 'local_jedomi')],
+            ai_settings_service::validate(['max_tokens' => 'many'] + $valid)
+        );
+        $this->assertSame(
+            ['voice_enabled' => get_string('error_voice_requires_audio', 'local_jedomi')],
+            ai_settings_service::validate(['audio_enabled' => 0] + $valid)
+        );
+        // Models behind a switch that is off are not checked.
+        $this->assertSame([], ai_settings_service::validate(['files_enabled' => 0, 'vision_model' => 'x'] + $valid));
+        $this->assertSame([], ai_settings_service::validate(
+            ['voice_enabled' => 0, 'audio_enabled' => 0, 'audio_model' => 'x', 'speech_model' => 'x'] + $valid
+        ));
+        // The timeout is shared with the custom service.
+        $this->assertSame(['ai_timeout'], array_keys(ai_settings_service::validate(['ai_timeout' => '5'] + $valid)));
+    }
+
+    /**
+     * Saving Datacurso stores every field under its original config name; the max tokens are clamped, an unlisted
+     * value falls back to the default, and the switches are saved as 0 or 1.
+     *
+     * @return void
+     */
+    public function test_save_datacurso_stores_the_fields(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $qwen = 'jedomi/Qwen/Qwen3-TTS';
+        ai_settings_service::save((object) [
+            'ai_service' => 'datacurso', 'datacurso_license_key' => 'lic-1', 'ai_timeout' => '90',
+            'model' => 'jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017',
+            'files_enabled' => 0, 'vision_model' => 'jedomi/Qwen/Qwen3-VL-235B-A22B-Instruct',
+            'audio_enabled' => 1, 'audio_model' => 'jedomi/Qwen/Qwen3-ASR-1.7B',
+            'voice_enabled' => 1, 'speech_model' => $qwen, model_settings::voice_field($qwen) => 'Ryan',
+            'max_tokens' => '999999',
+        ]);
+        $this->assertSame('jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017', get_config('local_jedomi', 'model'));
+        $this->assertSame('0', get_config('local_jedomi', 'files_enabled'));
+        $this->assertSame('jedomi/Qwen/Qwen3-VL-235B-A22B-Instruct', get_config('local_jedomi', 'vision_model'));
+        $this->assertSame('1', get_config('local_jedomi', 'audio_enabled'));
+        $this->assertSame('jedomi/Qwen/Qwen3-ASR-1.7B', get_config('local_jedomi', 'audio_model'));
+        $this->assertSame('1', get_config('local_jedomi', 'voice_enabled'));
+        $this->assertSame($qwen, get_config('local_jedomi', 'speech_model'));
+        $this->assertSame('Ryan', get_config('local_jedomi', 'speech_voice'));
+        $this->assertSame((string) model_settings::MAX_MAX_TOKENS, get_config('local_jedomi', 'max_tokens'));
+        $this->assertSame('90', get_config('local_jedomi', 'ai_timeout'));
+        $this->assertSame('Ryan', model_settings::get_speech_voice());
+
+        ai_settings_service::save((object) [
+            'ai_service' => 'datacurso', 'model' => 'bogus', 'speech_model' => 'bogus', 'voice_enabled' => 0,
+            'files_enabled' => 1, 'vision_model' => 'bogus', 'max_tokens' => '1',
+        ]);
+        $this->assertSame(model_settings::DATACURSO_MODEL, get_config('local_jedomi', 'model'));
+        $this->assertSame(model_settings::DATACURSO_VISION_MODEL, get_config('local_jedomi', 'vision_model'));
+        $this->assertSame(model_settings::DATACURSO_SPEECH_MODEL, get_config('local_jedomi', 'speech_model'));
+        $this->assertSame('Rafael', get_config('local_jedomi', 'speech_voice'));
+        $this->assertSame('0', get_config('local_jedomi', 'voice_enabled'));
+        $this->assertSame((string) model_settings::MIN_MAX_TOKENS, get_config('local_jedomi', 'max_tokens'));
+    }
+
+    /**
+     * The Datacurso fields of a submission for the custom service (or absent) are not saved.
+     *
+     * @return void
+     */
+    public function test_datacurso_fields_are_left_alone_by_the_custom_service(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->verify_pair();
+        set_config('model', 'jedomi/zai-org/GLM-5.3-Flash', 'local_jedomi');
+        ai_settings_service::save((object) $this->valid_data(['model' => 'jedomi/moonshotai/Kimi-K3.1-Pro']));
+        $this->assertSame('jedomi/zai-org/GLM-5.3-Flash', get_config('local_jedomi', 'model'));
+
+        ai_settings_service::save((object) ['ai_service' => 'datacurso', 'datacurso_license_key' => 'lic-1']);
+        $this->assertSame('jedomi/zai-org/GLM-5.3-Flash', get_config('local_jedomi', 'model'));
+        $this->assertFalse(get_config('local_jedomi', 'max_tokens'));
+    }
+
+    /**
+     * Saving the unchanged license again (what the form posts now that the field shows it) neither rewrites it nor logs it.
+     *
+     * @return void
+     */
+    public function test_saving_the_shown_license_again_is_not_logged(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        ai_settings_service::save((object) ['ai_service' => 'datacurso', 'datacurso_license_key' => 'lic-same']);
+        $stored = get_config('local_jedomi', license::SETTING);
+        $this->assertCount(1, $DB->get_records('config_log', ['plugin' => 'local_jedomi', 'name' => license::SETTING]));
+
+        ai_settings_service::save((object) ['ai_service' => 'datacurso', 'datacurso_license_key' => 'lic-same']);
+
+        $this->assertSame($stored, get_config('local_jedomi', license::SETTING), 'The ciphertext is not rewritten');
+        $this->assertCount(1, $DB->get_records('config_log', ['plugin' => 'local_jedomi', 'name' => license::SETTING]));
     }
 
     /**
@@ -511,7 +791,7 @@ final class ai_settings_service_test extends \advanced_testcase {
         $this->assertSame('', $data['custom_gateway_url']);
         $this->assertSame(0, $data['custom_verified']);
         $this->assertSame(\local_jedomi\ai\client::configured_timeout(), $data['ai_timeout']);
-        $this->assertArrayNotHasKey('ai_service', $data);
+        $this->assertSame('custom', $data['ai_service']);
         foreach (array_keys(ai_settings_service::CUSTOM_SWITCHES) as $switch) {
             $this->assertSame(0, $data[$switch], $switch);
         }

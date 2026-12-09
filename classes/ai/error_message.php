@@ -27,6 +27,24 @@ namespace local_jedomi\ai;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class error_message {
+    /** @var string Code: the organisation has no AI credit left. */
+    public const CODE_NO_CREDIT = 'no_credit';
+
+    /** @var string Code: the Datacurso license is missing, invalid or not allowed. */
+    public const CODE_LICENSE = 'license';
+
+    /** @var string Code: the Datacurso license is not allowed on this site. */
+    public const CODE_SITE_NOT_ALLOWED = 'site_not_allowed';
+
+    /** @var string Code: the subscription of the Datacurso license is not active. */
+    public const CODE_SUBSCRIPTION_INACTIVE = 'subscription_inactive';
+
+    /** @var string Code: the Datacurso service refuses this version of the plugin (HTTP 426). */
+    public const CODE_UPDATE_REQUIRED = 'update_required';
+
+    /** @var string Code: the Datacurso service reached its usage budget (HTTP 402). */
+    public const CODE_QUOTA_EXCEEDED = 'quota_exceeded';
+
     /** @var string Code: the per-user rate limit was reached. */
     public const CODE_RATE_LIMITED = 'rate_limited';
 
@@ -63,9 +81,58 @@ class error_message {
      */
     private static function classify(\Throwable $e): array {
         if ($e instanceof \moodle_exception && $e->module === 'local_jedomi') {
-            return self::classify_custom_service($e);
+            return str_starts_with($e->errorcode, 'datacurso_error_')
+                ? self::classify_datacurso($e)
+                : self::classify_custom_service($e);
         }
         return [self::CODE_GENERIC, 'ai_error_generic', null];
+    }
+
+    /**
+     * Map a failure of the Datacurso service to its code, string key and parameter.
+     *
+     * The answer of the service, the status and the cURL error are never shown to the user.
+     *
+     * @param \moodle_exception $e Failure with a datacurso_error_* code.
+     * @return array
+     */
+    private static function classify_datacurso(\moodle_exception $e): array {
+        switch ($e->errorcode) {
+            case 'datacurso_error_notokens':
+                return [self::CODE_NO_CREDIT, 'ai_error_nocredit', null];
+            case 'datacurso_error_ratelimit':
+                $retryat = is_scalar($e->a) ? trim((string) $e->a) : '';
+                return $retryat !== ''
+                    ? [self::CODE_RATE_LIMITED, 'ai_error_ratelimit', $retryat]
+                    : [self::CODE_RATE_LIMITED, 'ai_error_ratelimit_noretry', null];
+            case 'datacurso_error_invalidlicense':
+            case 'datacurso_error_licensenotallowed':
+                return [self::CODE_LICENSE, 'ai_error_license', null];
+            case 'datacurso_error_sitenotallowed':
+                return [self::CODE_SITE_NOT_ALLOWED, 'ai_error_sitenotallowed', null];
+            case 'datacurso_error_subscription':
+                return [self::CODE_SUBSCRIPTION_INACTIVE, 'ai_error_subscription', null];
+            case 'datacurso_error_updaterequired':
+            case 'datacurso_error_versionrequired':
+                return [self::CODE_UPDATE_REQUIRED, 'ai_error_updaterequired', null];
+            case 'datacurso_error_curl':
+                return self::is_timeout($e)
+                    ? [self::CODE_TIMEOUT, 'ai_error_timeout', null]
+                    : [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null];
+            case 'datacurso_error_emptyresponse':
+            case 'datacurso_error_insecuretransport':
+            case 'datacurso_error_plugindisabled':
+                return [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null];
+            case 'datacurso_error_http':
+                if ((int) $e->a === 402) {
+                    return [self::CODE_QUOTA_EXCEEDED, 'ai_error_quota', null];
+                }
+                return (int) $e->a >= 500
+                    ? [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null]
+                    : [self::CODE_GENERIC, 'ai_error_generic', null];
+            default:
+                return [self::CODE_GENERIC, 'ai_error_generic', null];
+        }
     }
 
     /**
@@ -101,10 +168,10 @@ class error_message {
     }
 
     /**
-     * Detail of a failure of the custom AI service for the technical log of the administrator.
+     * Detail of a failure of the AI service for the technical log of the administrator.
      *
-     * The HTTP status (custom_error_http), the cURL error number (custom_error_unreachable) or the reason the address
-     * was refused (custom_error_url) is kept, so the failures can be told apart in the log. These parameters never
+     * The HTTP status (custom_error_http, datacurso_error_http), the cURL error number (custom_error_unreachable,
+     * datacurso_error_curl) or the reason the address was refused (custom_error_url) is kept, so the failures can be told apart in the log. These parameters never
      * contain the key, the answer, the address or the text of libcurl; the user message is unchanged
      * ({@see self::classify_custom_service()}). Any other failure, whose parameter may be a free text, adds nothing.
      *
@@ -112,7 +179,9 @@ class error_message {
      * @return array ['detail' => string] for a custom service failure, else empty.
      */
     public static function log_detail(\Throwable $e): array {
-        $codes = ['custom_error_http', 'custom_error_unreachable', 'custom_error_url'];
+        $codes = [
+            'custom_error_http', 'custom_error_unreachable', 'custom_error_url', 'datacurso_error_http', 'datacurso_error_curl',
+        ];
         if (
             !$e instanceof \moodle_exception || $e->module !== 'local_jedomi'
             || !in_array($e->errorcode, $codes, true) || !is_scalar($e->a)
@@ -134,6 +203,7 @@ class error_message {
         if (!$e instanceof \moodle_exception || (int) $e->a !== CURLE_OPERATION_TIMEDOUT) {
             return false;
         }
-        return $e->module === 'local_jedomi' && $e->errorcode === 'custom_error_unreachable';
+        return $e->module === 'local_jedomi'
+            && in_array($e->errorcode, ['custom_error_unreachable', 'datacurso_error_curl'], true);
     }
 }

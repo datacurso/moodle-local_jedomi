@@ -2,10 +2,11 @@
 
 **Jedomi AI Sidebar** (`local_jedomi`) adds an AI assistant to Moodle as a side panel available on every page. Administrators, managers, teachers and students ask questions in natural language and Jedomi answers with real data from the site, according to the role and permissions of each user. It can also run actions that change data after the user confirms them, read attached files, images and audio, answer from Telegram, and run scheduled AI agents that send their results to Telegram.
 
-This build is **standalone** and targets **Moodle 4.4**. It needs no Moodle AI provider plugin and no Datacurso
-license: every AI request goes straight to the **custom AI service** of the site, an OpenAI-compatible endpoint of your
-choice (OpenAI, DeepInfra, Ollama, LM Studio, vLLM...) with your own API key. PDF files are read through a **document
-service** that turns their pages into images (see "Documents" below).
+This build is **standalone** and targets **Moodle 4.4**. It needs no Moodle AI provider plugin. In the "AI service" tab
+you choose where every AI request goes: the **custom AI service** (the default), an OpenAI-compatible endpoint of your
+choice (OpenAI, DeepInfra, Ollama, LM Studio, vLLM...) with your own API key, or the **Datacurso service**, which needs
+only a Datacurso license key and uses the credits of the license (the tab shows the balance). With the custom service,
+PDF files are read through a **document service** that turns their pages into images (see "Documents" below).
 
 ### Cost and licensing
 
@@ -32,9 +33,10 @@ This plugin is part of the **Datacurso AI Plugin Suite**.
 ### Upgrading from a version that used the Datacurso service
 
 Upgrade step `2026120401` forces the AI service of the site to the custom service. A site that used the Datacurso
-service (or never chose a service) has **no AI until the custom service is configured**: open the Jedomi settings,
+service (or never chose a service) has **no AI until a service is configured**: open the Jedomi settings,
 go to the "AI service" tab (`admin_settings.php?tab=aiservice`), enter the endpoint and the API key, press "Verify
-connection" and save. The "Enabled" switch of Jedomi now lives in that tab too. The settings kept by the old service
+connection" and save, or choose "Datacurso" and enter the license key of the site. The "Enabled" switch of Jedomi now
+lives in that tab too. The settings kept by the old service
 are left in place and are not read any more.
 
 ## Installing via uploaded ZIP file

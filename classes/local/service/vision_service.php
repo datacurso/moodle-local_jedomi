@@ -16,6 +16,7 @@
 
 namespace local_jedomi\local\service;
 
+use local_jedomi\ai\ai_service;
 use local_jedomi\ai\client;
 use local_jedomi\ai\custom_api;
 use local_jedomi\ai\docservice_client;
@@ -23,7 +24,10 @@ use local_jedomi\ai\model_settings;
 use local_jedomi\local\anonymizer;
 
 /**
- * Reads images and PDF files with the vision model of the custom service. The chat model never receives images.
+ * Reads images and PDF files with the vision model of the service in use. The chat model never receives images.
+ *
+ * With the Datacurso service, the file goes to POST /jedomi/v1/files/read, which returns only text: PDF pages with text
+ * are read directly and only the pages without text (or the requested ones) go to the vision model.
  *
  * An image is sent as image_url content of POST {url}/v1/chat/completions to the custom
  * vision model, which answers its text. A PDF file is first turned into page images by the document service of the
@@ -36,6 +40,9 @@ use local_jedomi\local\anonymizer;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class vision_service {
+    /** @var string Datacurso service endpoint. */
+    public const ENDPOINT = '/jedomi/v1/files/read';
+
     /** @var string[] Image extensions the service reads. */
     public const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
@@ -118,6 +125,17 @@ class vision_service {
         if (!is_readable($path)) {
             throw new \moodle_exception('image_error_unsupported', 'local_jedomi');
         }
+        if (!ai_service::is_custom()) {
+            $response = upload_service::send(
+                $userid,
+                $path,
+                $filename,
+                self::ENDPOINT,
+                self::params($question, ''),
+                self::TIMEOUT
+            );
+            return self::normalise($response);
+        }
         if (self::is_pdf($filename)) {
             return self::read_pdf_with_custom_service($path, $filename, '', $question);
         }
@@ -145,6 +163,15 @@ class vision_service {
         self::require_enabled();
         $question = self::anonymize_question($question, $anonymizer);
         $filename = self::check_filename($file->get_filename());
+        if (!ai_service::is_custom()) {
+            $response = upload_service::send_stored_file(
+                $file,
+                self::ENDPOINT,
+                self::params($question, $pages),
+                self::TIMEOUT
+            );
+            return self::normalise($response);
+        }
         if (self::is_pdf($filename)) {
             self::require_custom_documents();
             if ((int) $file->get_filesize() > docservice_client::MAX_PDF_BYTES) {
@@ -472,6 +499,21 @@ class vision_service {
             return $question;
         }
         return ($anonymizer ?? new anonymizer())->anonymize_text($question);
+    }
+
+    /**
+     * Form fields of the Datacurso request.
+     *
+     * @param string $question Question about the file.
+     * @param string $pages Pages to read.
+     * @return array<string, string>
+     */
+    private static function params(string $question, string $pages): array {
+        return [
+            'model' => model_settings::get_vision_model(),
+            'question' => trim($question),
+            'pages' => trim($pages),
+        ];
     }
 
     /**

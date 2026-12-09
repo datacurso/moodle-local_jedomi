@@ -19,8 +19,10 @@ namespace local_jedomi\form;
 use local_jedomi\ai\ai_service;
 use local_jedomi\ai\client;
 use local_jedomi\ai\model_settings;
+use local_jedomi\datacurso\license;
 use local_jedomi\local\secret_store;
 use local_jedomi\local\service\ai_settings_service;
+use local_jedomi\local\service\credit_balance_service;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -28,9 +30,15 @@ global $CFG;
 require_once($CFG->libdir . '/formslib.php');
 
 /**
- * Form of the "AI service" tab of the Jedomi settings: the Enabled switch and the OpenAI-compatible custom service.
+ * Form of the "AI service" tab of the Jedomi settings: the Enabled switch, the choice of service (custom or Datacurso) and
+ * the fields of the one chosen.
  *
- * Below "Enabled" come the address, the API key (never sent back to the page: an empty field keeps the saved key),
+ * With Datacurso, the fields are the license key (masked, with the eye toggle, and filled with the saved key; an empty
+ * field keeps it), the credit balance of the license, read-only, the chat model, a switch per feature (files and images,
+ * audio, voice conversation) whose model (and voice) is shown only while it is on, and the max tokens. The fields of
+ * the custom service are hidden.
+ *
+ * With the custom service, below "Enabled" come the address, the API key (never sent back to the page: an empty field keeps the saved key),
  * "Allow HTTP for local models" and a "Verify connection" button, which calls local_jedomi_verify_custom_service. The
  * rest of the fields appear once the connection is verified (custom_verified): the chat model, then a switch per
  * feature (images, documents, audio and voice) whose fields are shown only while it is on, then the max tokens and the
@@ -59,8 +67,23 @@ class ai_service_settings_form extends \moodleform {
         $mform->setDefault('enabled', 1);
         $mform->addHelpButton('enabled', 'ai_enabled', self::COMPONENT);
 
+        $mform->addElement('select', ai_service::CONFIG, get_string('ai_service', self::COMPONENT), [
+            ai_service::CUSTOM => get_string('ai_service_custom', self::COMPONENT),
+            ai_service::DATACURSO => get_string('ai_service_datacurso', self::COMPONENT),
+        ]);
+        $mform->setType(ai_service::CONFIG, PARAM_ALPHA);
+        $mform->setDefault(ai_service::CONFIG, ai_service::get_active());
+        $mform->addHelpButton(ai_service::CONFIG, 'ai_service', self::COMPONENT);
+
+        $before = $this->element_names();
         $this->add_connection_fields();
         $this->add_verified_fields();
+        foreach (array_diff($this->element_names(), $before) as $field) {
+            if ($mform->getElementType($field) !== 'hidden') {
+                $mform->hideIf($field, ai_service::CONFIG, 'neq', ai_service::CUSTOM);
+            }
+        }
+        $this->add_datacurso_fields();
 
         $mform->addElement('text', 'ai_timeout', get_string('ai_timeout', self::COMPONENT), ['size' => 6]);
         $mform->setType('ai_timeout', PARAM_RAW_TRIMMED);
@@ -73,6 +96,122 @@ class ai_service_settings_form extends \moodleform {
         ]]);
 
         $this->add_action_buttons(false);
+    }
+
+    /**
+     * Add the fields of the Datacurso service, shown only for Datacurso: the license key, the credit balance, the chat
+     * model, the feature switches with their models and voice, and the max tokens.
+     *
+     * The key field is filled with the saved key by the page (masked, with the eye toggle); it shows a placeholder when
+     * none is saved or the saved one cannot be read. The balance is read only when Datacurso is the saved service and a
+     * license is saved, so the shop is not asked otherwise.
+     *
+     * @return void
+     */
+    private function add_datacurso_fields(): void {
+        $mform = $this->_form;
+        $before = $this->element_names();
+        $this->add_license_fields();
+
+        $this->add_model_select(model_settings::CAPABILITY_CHAT);
+        $labels = ['files_enabled' => 'files_processing', 'audio_enabled' => 'audio_processing'];
+        foreach (ai_settings_service::DATACURSO_SWITCHES as $switch => $capability) {
+            $mform->addElement('advcheckbox', $switch, get_string($labels[$switch], self::COMPONENT), get_string($switch, self::COMPONENT));
+            $mform->setType($switch, PARAM_BOOL);
+            $mform->setDefault($switch, 1);
+            $mform->addHelpButton($switch, $switch, self::COMPONENT);
+            $mform->hideIf($this->add_model_select($capability), $switch, 'notchecked');
+        }
+        $this->add_voice_fields();
+
+        $mform->addElement('text', 'max_tokens', get_string('max_tokens', self::COMPONENT), ['size' => 10]);
+        $mform->setType('max_tokens', PARAM_RAW_TRIMMED);
+        $mform->setDefault('max_tokens', (string) model_settings::DEFAULT_MAX_TOKENS);
+        $mform->addHelpButton('max_tokens', 'max_tokens', self::COMPONENT);
+
+        foreach (array_diff($this->element_names(), $before) as $field) {
+            $mform->hideIf($field, ai_service::CONFIG, 'neq', ai_service::DATACURSO);
+        }
+    }
+
+    /**
+     * Add the license key and the credit balance.
+     *
+     * @return void
+     */
+    private function add_license_fields(): void {
+        $mform = $this->_form;
+        if (secret_store::is_unreadable(license::SETTING)) {
+            $placeholder = get_string('datacurso_license_key_unreadable', self::COMPONENT);
+        } else {
+            $placeholder = get_string('datacurso_license_key_placeholder', self::COMPONENT);
+        }
+        $mform->addElement('passwordunmask', 'datacurso_license_key', get_string('datacurso_license_key', self::COMPONENT), [
+            'placeholder' => $placeholder,
+            'autocomplete' => 'new-password',
+        ]);
+        $mform->setType('datacurso_license_key', PARAM_RAW_TRIMMED);
+        $mform->addHelpButton('datacurso_license_key', 'datacurso_license_key', self::COMPONENT);
+
+        $balance = ai_service::get_active() === ai_service::DATACURSO ? credit_balance_service::get_balance() : null;
+        if ($balance !== null) {
+            $text = $balance['status'] === credit_balance_service::STATUS_SUCCESS
+                ? get_string('datacurso_balance_value', self::COMPONENT, number_format($balance['balance']))
+                : $balance['message'];
+            $mform->addElement('static', 'datacurso_balance', get_string('datacurso_balance', self::COMPONENT), s($text));
+            $mform->addHelpButton('datacurso_balance', 'datacurso_balance', self::COMPONENT);
+        }
+    }
+
+    /**
+     * Add the model selector of a capability of the Datacurso service, with only the models of that capability.
+     *
+     * @param string $capability One of the model_settings::CAPABILITY_* constants.
+     * @return string Name of the added field.
+     */
+    private function add_model_select(string $capability): string {
+        $mform = $this->_form;
+        $field = model_settings::MODEL_SETTINGS[$capability];
+        $mform->addElement('select', $field, get_string($field, self::COMPONENT), model_settings::get_available_models($capability));
+        $mform->setType($field, PARAM_RAW_TRIMMED);
+        $mform->setDefault($field, model_settings::get_default_model($capability));
+        $mform->addHelpButton($field, $field, self::COMPONENT);
+        return $field;
+    }
+
+    /**
+     * Add the voice conversation switch, its speech model and one voice selector per speech model, which lists only the
+     * voices of its model and shows only while the switch is on and that model is chosen.
+     *
+     * @return void
+     */
+    private function add_voice_fields(): void {
+        $mform = $this->_form;
+        $mform->addElement(
+            'advcheckbox',
+            'voice_enabled',
+            get_string('voice_conversation', self::COMPONENT),
+            get_string('voice_enabled', self::COMPONENT)
+        );
+        $mform->setType('voice_enabled', PARAM_BOOL);
+        $mform->setDefault('voice_enabled', 1);
+        $mform->addHelpButton('voice_enabled', 'voice_enabled', self::COMPONENT);
+
+        $modelfield = $this->add_model_select(model_settings::CAPABILITY_SPEECH);
+        $mform->hideIf($modelfield, 'voice_enabled', 'notchecked');
+        foreach (array_keys(model_settings::get_available_models(model_settings::CAPABILITY_SPEECH)) as $model) {
+            $field = model_settings::voice_field($model);
+            $voices = [];
+            foreach (model_settings::get_voices($model) as $voice) {
+                $voices[$voice] = str_replace('_', ' ', $voice);
+            }
+            $mform->addElement('select', $field, get_string('speech_voice', self::COMPONENT), $voices);
+            $mform->setType($field, PARAM_RAW_TRIMMED);
+            $mform->setDefault($field, model_settings::get_default_voice($model));
+            $mform->addHelpButton($field, 'speech_voice', self::COMPONENT);
+            $mform->hideIf($field, 'voice_enabled', 'notchecked');
+            $mform->hideIf($field, $modelfield, 'neq', $model);
+        }
     }
 
     /**

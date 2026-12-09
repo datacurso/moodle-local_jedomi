@@ -59,6 +59,22 @@ final class error_message_test extends \advanced_testcase {
             'model without tools' => ['ai_error_tools_unsupported', null, 'tools_unsupported', 'ai_error_tools_unsupported'],
             'telegram file' => ['telegram_file_unavailable', null, 'unavailable', 'ai_error_unavailable'],
             'bad request' => ['custom_error_http', 400, 'generic', 'ai_error_generic'],
+            'datacurso no credit' => ['datacurso_error_notokens', null, 'no_credit', 'ai_error_nocredit'],
+            'datacurso rate limit without a time' => ['datacurso_error_ratelimit', '', 'rate_limited', 'ai_error_ratelimit_noretry'],
+            'datacurso license not allowed' => ['datacurso_error_licensenotallowed', null, 'license', 'ai_error_license'],
+            'datacurso empty license' => ['datacurso_error_invalidlicense', null, 'license', 'ai_error_license'],
+            'datacurso site not allowed' => ['datacurso_error_sitenotallowed', null, 'site_not_allowed', 'ai_error_sitenotallowed'],
+            'datacurso subscription inactive' => ['datacurso_error_subscription', null, 'subscription_inactive', 'ai_error_subscription'],
+            'datacurso update required' => ['datacurso_error_updaterequired', null, 'update_required', 'ai_error_updaterequired'],
+            'datacurso version required' => ['datacurso_error_versionrequired', null, 'update_required', 'ai_error_updaterequired'],
+            'datacurso quota' => ['datacurso_error_http', 402, 'quota_exceeded', 'ai_error_quota'],
+            'datacurso server error' => ['datacurso_error_http', 502, 'unavailable', 'ai_error_unavailable'],
+            'datacurso bad request' => ['datacurso_error_http', 400, 'generic', 'ai_error_generic'],
+            'datacurso network error' => ['datacurso_error_curl', 7, 'unavailable', 'ai_error_unavailable'],
+            'datacurso timeout' => ['datacurso_error_curl', CURLE_OPERATION_TIMEDOUT, 'timeout', 'ai_error_timeout'],
+            'datacurso empty answer' => ['datacurso_error_emptyresponse', null, 'unavailable', 'ai_error_unavailable'],
+            'datacurso insecure address' => ['datacurso_error_insecuretransport', null, 'unavailable', 'ai_error_unavailable'],
+            'datacurso refused 403' => ['datacurso_error_forbidden', null, 'generic', 'ai_error_generic'],
             'unknown error' => ['forbidden', null, 'generic', 'ai_error_generic'],
         ];
     }
@@ -94,13 +110,33 @@ final class error_message_test extends \advanced_testcase {
     }
 
     /**
-     * M44-R4: the error codes of a provider are gone: the constants and the classification of its exceptions, so any
-     * failure of another component is a generic one.
+     * The rate limit of the Datacurso service tells when to try again, in both languages.
      */
-    public function test_provider_error_codes_are_gone(): void {
-        foreach (['CODE_NO_CREDIT', 'CODE_LICENSE', 'CODE_QUOTA_EXCEEDED', 'CODE_PROVIDER_DISABLED'] as $constant) {
-            $this->assertFalse(defined(error_message::class . '::' . $constant), $constant);
-        }
+    public function test_datacurso_rate_limit_tells_when_to_retry(): void {
+        $e = new \moodle_exception('datacurso_error_ratelimit', 'local_jedomi', '', '5 Dec 2026, 10:30');
+
+        $result = error_message::from_exception($e, 'en');
+
+        $this->assertSame('rate_limited', $result['code']);
+        $this->assertStringContainsString('5 Dec 2026, 10:30', $result['message']);
+    }
+
+    /**
+     * The details of a Datacurso failure never reach the message, but the status is kept for the technical log.
+     */
+    public function test_datacurso_status_is_logged_but_not_shown(): void {
+        $e = new \moodle_exception('datacurso_error_http', 'local_jedomi', '', 503);
+
+        $this->assertSame(['detail' => '503'], error_message::log_detail($e));
+        $this->assertStringNotContainsString('503', error_message::from_exception($e, 'en')['message']);
+    }
+
+    /**
+     * M44-R4: the failures of another component, such as the old provider plugin, are a generic one; only the Jedomi
+     * failures of the Datacurso service have their own message.
+     */
+    public function test_failures_of_other_components_are_generic(): void {
+        $this->assertFalse(defined(error_message::class . '::CODE_PROVIDER_DISABLED'));
         foreach (['notenoughtokens', 'license_not_allowed', 'httperror', 'curlerror', 'providerdisabled'] as $code) {
             $result = error_message::from_exception(new \moodle_exception($code, 'tool_other', '', 503));
             $this->assertSame('generic', $result['code'], $code);
@@ -108,12 +144,13 @@ final class error_message_test extends \advanced_testcase {
     }
 
     /**
-     * A timed-out request is detected for the custom service only.
+     * A timed-out request is detected for the services of Jedomi only.
      */
     public function test_timeout_is_detected_for_the_custom_service_only(): void {
         $timedout = CURLE_OPERATION_TIMEDOUT;
 
         $this->assertTrue(error_message::is_timeout(new \moodle_exception('custom_error_unreachable', 'local_jedomi', '', $timedout)));
+        $this->assertTrue(error_message::is_timeout(new \moodle_exception('datacurso_error_curl', 'local_jedomi', '', $timedout)));
         $this->assertFalse(error_message::is_timeout(new \moodle_exception('curlerror', 'tool_other', '', $timedout)));
     }
 

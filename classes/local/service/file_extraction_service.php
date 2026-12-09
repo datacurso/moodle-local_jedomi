@@ -16,15 +16,18 @@
 
 namespace local_jedomi\local\service;
 
+use local_jedomi\ai\ai_service;
 use local_jedomi\ai\model_settings;
 
 /**
- * Text of a file attached in the web chat, read with the custom service.
+ * Text of a file attached in the web chat, read with the service in use.
  *
- * Audio files and microphone recordings are transcribed by the custom audio model. Each kind is refused when its
- * feature is off in the Jedomi settings.
+ * With the Datacurso service, documents (.pdf, .csv, .txt, .md, and Word and PowerPoint .doc, .docx, .ppt, .pptx) go to
+ * POST /jedomi/v1/files/extract, which reads their text without a model; a PDF without text (scanned) is read again by
+ * the vision model through files/read. Audio files and microphone recordings are transcribed by the audio model. Each
+ * kind is refused when its feature is off in the Jedomi settings.
  *
- * Documents are read only while the documents of the custom service are on
+ * With the custom service, documents are read only while the documents of the custom service are on
  * ({@see model_settings::is_documents_enabled()}, otherwise documents_error_custom): a PDF goes to its document service
  * and its pages to its vision model ({@see vision_service}); a text file (.txt, .csv, .md) is read on the site, up to
  * MAX_TEXT_BYTES and cut at MAX_TEXT_CHARS characters; Word and PowerPoint files are refused
@@ -35,6 +38,12 @@ use local_jedomi\ai\model_settings;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class file_extraction_service {
+    /** @var string Datacurso service endpoint. */
+    public const ENDPOINT = '/jedomi/v1/files/extract';
+
+    /** @var int Total request timeout of the Datacurso service, in seconds. */
+    private const TIMEOUT = 120;
+
     /** @var string[] Word and PowerPoint extensions, recognised to be refused with a clear message. */
     public const OFFICE_EXTENSIONS = ['doc', 'docx', 'ppt', 'pptx'];
 
@@ -98,7 +107,22 @@ class file_extraction_service {
         if (!model_settings::is_documents_enabled()) {
             throw new \moodle_exception('documents_error_custom', 'local_jedomi');
         }
-        return self::extract_with_custom_service($userid, $path, $filename, $extension);
+        if (ai_service::is_custom()) {
+            return self::extract_with_custom_service($userid, $path, $filename, $extension);
+        }
+
+        try {
+            $response = upload_service::send($userid, $path, $filename, self::ENDPOINT, [], self::TIMEOUT);
+        } catch (\moodle_exception $e) {
+            if ($extension !== 'pdf' || upload_service::http_status($e) !== 422) {
+                throw $e;
+            }
+            // A scanned PDF has no text: its pages are read by the vision model.
+            $read = vision_service::read_upload($userid, $path, $filename);
+            return self::result(['text' => $read['text'], 'format' => 'pdf', 'pages' => (int) $read['pages_total']]);
+        }
+
+        return self::result($response);
     }
 
     /**

@@ -130,7 +130,8 @@ class context_window {
      * @return array The messages to send.
      */
     public static function fit_for_custom_service(array $messages, array $tools): array {
-        $window = ai_service::get_custom_context_window();
+        // The Datacurso service trims on its side: only the context window of the custom service is known here.
+        $window = ai_service::is_custom() ? ai_service::get_custom_context_window() : 0;
         if ($window <= 0) {
             return $messages;
         }
@@ -179,7 +180,7 @@ class context_window {
      */
     public static function answer_tokens(): int {
         $maxtokens = model_settings::get_max_tokens();
-        $window = ai_service::get_custom_context_window();
+        $window = ai_service::is_custom() ? ai_service::get_custom_context_window() : 0;
         return $window > 0 ? self::answer_reservation($window, $maxtokens) : $maxtokens;
     }
 

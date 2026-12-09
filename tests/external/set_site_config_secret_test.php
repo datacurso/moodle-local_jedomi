@@ -62,6 +62,8 @@ final class set_site_config_secret_test extends \advanced_testcase {
     public static function secret_provider(): array {
         return [
             'AI API key' => ['custom_api_key', 'local_jedomi'],
+            'Datacurso license key' => ['datacurso_licensekey', 'local_jedomi'],
+            'Datacurso pseudonym secret' => ['datacurso_pseudonym_secret', 'local_jedomi'],
             'Telegram bot token' => ['telegram_bot_token', 'local_jedomi'],
             'Telegram webhook secret' => ['telegram_webhook_secret', 'local_jedomi'],
             'chat token secret' => ['spt_secret', 'local_jedomi'],
@@ -162,5 +164,6 @@ final class set_site_config_secret_test extends \advanced_testcase {
             $this->assertStringStartsNotWith('aiprovider_', $component);
         }
         $this->assertContains('custom_api_key', $keys['local_jedomi']);
+        $this->assertContains('datacurso_licensekey', $keys['local_jedomi']);
     }
 }

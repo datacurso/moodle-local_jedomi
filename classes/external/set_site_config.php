@@ -76,6 +76,7 @@ class set_site_config extends external_api {
     private const SECRET_KEYS = [
         'core' => ['smtppass', 'proxypassword', 'cronremotepassword', 'recaptchaprivatekey'],
         'local_jedomi' => ['custom_api_key', 'telegram_bot_token', 'telegram_webhook_secret', 'spt_secret', 'hmac_secret',
+            'datacurso_licensekey', 'datacurso_pseudonym_secret',
             'log_key'],
     ];
 
