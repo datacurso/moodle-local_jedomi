@@ -72,6 +72,7 @@ final class language_test extends \basic_testcase {
             '/_help$/',
             '/^anon_[a-z_]+_desc$/',
             '/^api_role_/',
+            '/^adherence_level_/',
             '/^course_mode_/',
             '/^agent_disabled_reason_creator_/',
             '/^query_profiler_origin_/',
