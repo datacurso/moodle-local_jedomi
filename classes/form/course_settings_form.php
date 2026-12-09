@@ -70,6 +70,26 @@ class course_settings_form extends \moodleform {
         $mform->hideIf('course_ids', 'course_mode', 'eq', 'all');
         $this->add_card_end();
 
+        $this->add_card_start(
+            'adherenceheader',
+            get_string('adherence_heading', 'local_jedomi'),
+            get_string('adherence_default_help', 'local_jedomi'),
+            'i/course',
+            'blue'
+        );
+        foreach (\local_jedomi\local\course_adherence::LEVELS as $level) {
+            $mform->addElement(
+                'radio',
+                'adherence_default',
+                get_string('adherence_level_' . $level, 'local_jedomi'),
+                get_string('adherence_level_' . $level . '_desc', 'local_jedomi'),
+                $level
+            );
+        }
+        $mform->setType('adherence_default', PARAM_ALPHAEXT);
+        $mform->setDefault('adherence_default', \local_jedomi\local\course_adherence::DEFAULT_LEVEL);
+        $this->add_card_end();
+
         $this->add_action_buttons(false);
     }
 
