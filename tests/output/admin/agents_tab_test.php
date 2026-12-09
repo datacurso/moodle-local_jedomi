@@ -181,7 +181,10 @@ final class agents_tab_test extends \advanced_testcase {
 
         $body = $renderer->render_from_template('local_jedomi/admin/agent_details', $row);
         foreach (['executions', 'errors'] as $figure) {
-            $this->assertStringContainsString('data-region="local_jedomi/admin/agents/figure" data-figure="' . $figure . '"', $body);
+            $this->assertStringContainsString(
+                'data-region="local_jedomi/admin/agents/figure" data-figure="' . $figure . '"',
+                $body
+            );
         }
         $this->assertStringContainsString('data-region="local_jedomi/admin/agents/run-chart"', $body);
         $this->assertStringContainsString('data-region="local_jedomi/admin/agents/log-note"', $body);
