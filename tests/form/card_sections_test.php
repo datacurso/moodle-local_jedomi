@@ -67,6 +67,7 @@ final class card_sections_test extends \advanced_testcase {
             ]],
             'Course availability' => [course_settings_form::class, [], [
                 ['course_availability_heading', 'course_availability_heading_help', 'green'],
+                ['adherence_heading', 'adherence_default_help', 'blue'],
             ]],
             'Privacy' => [privacy_settings_form::class, ['roles' => self::roles()], [
                 ['privacy_access_heading', 'privacy_access_heading_help', 'blue'],
