@@ -243,7 +243,9 @@ switch ($tab) {
                 (string) $data->assistant_name,
                 (string) $data->welcome_message,
                 (string) $data->custom_prompt,
-                (int) $data->customavatar
+                (int) $data->customavatar,
+                (string) $data->welcome_message_visitor,
+                (string) $data->welcome_message_student
             );
             redirect($pageurl, $saved, null, notification::NOTIFY_SUCCESS);
         }
@@ -267,7 +269,9 @@ switch ($tab) {
                     'global' => (int) $data->visitor_limit_global,
                     'chars' => (int) $data->visitor_max_chars,
                 ],
-                (int) $data->catalogue_upcoming_days
+                (int) $data->catalogue_upcoming_days,
+                (int) $data->faq_glossary_cmid,
+                (string) $data->support_channels
             );
             redirect($pageurl, $saved, null, notification::NOTIFY_SUCCESS);
         }

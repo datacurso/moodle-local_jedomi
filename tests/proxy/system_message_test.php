@@ -374,4 +374,18 @@ final class system_message_test extends \advanced_testcase {
             $this->assertStringNotContainsString('ORIENTATION ONLY:', system_message::build($role, [])['content'], $role);
         }
     }
+
+    /**
+     * Students and visitors are told to call faq_search first and to give the support channels it returns.
+     */
+    public function test_orientation_block_points_to_the_faq_tool(): void {
+        $this->resetAfterTest();
+
+        foreach (['student', 'visitor'] as $role) {
+            $content = system_message::build($role, [])['content'];
+            $this->assertStringContainsString('call faq_search', $content, $role);
+            $this->assertStringContainsString('give the support channels that faq_search returns', $content, $role);
+        }
+        $this->assertStringNotContainsString('faq_search', system_message::build('teacher', [])['content']);
+    }
 }

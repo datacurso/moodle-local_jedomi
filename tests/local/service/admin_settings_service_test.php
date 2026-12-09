@@ -88,7 +88,8 @@ final class admin_settings_service_test extends \advanced_testcase {
         $this->assertSame(
             ['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30, 'sql_row_limit_web' => 100,
                 'chat_rate_limit' => 10, 'visitor_limit_session' => 20, 'visitor_limit_ip' => 40,
-                'visitor_limit_global' => 500, 'visitor_max_chars' => 1000, 'catalogue_upcoming_days' => 90],
+                'visitor_limit_global' => 500, 'visitor_max_chars' => 1000, 'catalogue_upcoming_days' => 90,
+                'faq_glossary_cmid' => 0, 'support_channels' => ''],
             admin_settings_service::get_general_settings()
         );
     }
@@ -111,7 +112,8 @@ final class admin_settings_service_test extends \advanced_testcase {
         $this->assertSame(
             ['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30, 'sql_row_limit_web' => 100,
                 'chat_rate_limit' => 10, 'visitor_limit_session' => 20, 'visitor_limit_ip' => 40,
-                'visitor_limit_global' => 500, 'visitor_max_chars' => 1000, 'catalogue_upcoming_days' => 90],
+                'visitor_limit_global' => 500, 'visitor_max_chars' => 1000, 'catalogue_upcoming_days' => 90,
+                'faq_glossary_cmid' => 0, 'support_channels' => ''],
             admin_settings_service::get_general_settings()
         );
     }
@@ -132,6 +134,32 @@ final class admin_settings_service_test extends \advanced_testcase {
         $this->assertSame(1, admin_settings_service::get_general_settings()['catalogue_upcoming_days']);
         admin_settings_service::save_general_settings('');
         $this->assertSame(1, admin_settings_service::get_general_settings()['catalogue_upcoming_days']);
+    }
+
+    /**
+     * The FAQ glossary is saved only when it is a glossary, the support channels text is cleaned, and null keeps both.
+     *
+     * @return void
+     */
+    public function test_save_general_settings_saves_the_faq_settings(): void {
+        $this->resetAfterTest();
+        $glossary = $this->getDataGenerator()->create_module('glossary', ['course' => SITEID]);
+        $page = $this->getDataGenerator()->create_module('page', ['course' => SITEID]);
+
+        admin_settings_service::save_general_settings('', null, null, null, null, [], null, $glossary->cmid, ' <b>Call</b> 123 ');
+        $settings = admin_settings_service::get_general_settings();
+        $this->assertSame((int) $glossary->cmid, $settings['faq_glossary_cmid']);
+        $this->assertSame('Call 123', $settings['support_channels']);
+
+        admin_settings_service::save_general_settings('');
+        $settings = admin_settings_service::get_general_settings();
+        $this->assertSame((int) $glossary->cmid, $settings['faq_glossary_cmid']);
+        $this->assertSame('Call 123', $settings['support_channels']);
+
+        admin_settings_service::save_general_settings('', null, null, null, null, [], null, $page->cmid, str_repeat('x', 3000));
+        $settings = admin_settings_service::get_general_settings();
+        $this->assertSame(0, $settings['faq_glossary_cmid'], 'A module that is not a glossary is not accepted');
+        $this->assertSame(2000, \core_text::strlen($settings['support_channels']));
     }
 
     /**
@@ -745,6 +773,8 @@ final class admin_settings_service_test extends \advanced_testcase {
             'position' => ['corner' => 'bottom-left', 'x' => 24, 'y' => 24, 'side' => 'left'],
             'assistant_name' => 'Jedomi',
             'welcome_message' => get_string('welcome_message_default', 'local_jedomi'),
+            'welcome_message_visitor' => get_string('welcome_message_visitor_default', 'local_jedomi'),
+            'welcome_message_student' => get_string('welcome_message_student_default', 'local_jedomi'),
             'custom_prompt' => '',
         ], $settings);
     }
@@ -800,6 +830,63 @@ final class admin_settings_service_test extends \advanced_testcase {
         admin_settings_service::save_personalization_settings('default', [], 'Jedomi', str_replace("\n", "\r\n", $default), '');
 
         $this->assertSame('', get_config('local_jedomi', 'welcome_message'));
+    }
+
+    /**
+     * Personalization: the visitor welcome message is cleaned and capped; the default one is stored empty so every
+     * visitor gets it in their own language, and leaving it out keeps the stored one.
+     *
+     * @return void
+     */
+    public function test_save_personalization_settings_stores_the_visitor_welcome_message(): void {
+        $this->resetAfterTest();
+
+        admin_settings_service::save_personalization_settings('default', [], '', '', '', null, ' <b>Hi</b> {assistantname} ');
+        $this->assertSame('Hi {assistantname}', get_config('local_jedomi', 'welcome_message_visitor'));
+        $this->assertSame('Hi {assistantname}', admin_settings_service::get_personalization_settings()['welcome_message_visitor']);
+
+        admin_settings_service::save_personalization_settings('default', [], '', '', '');
+        $this->assertSame('Hi {assistantname}', get_config('local_jedomi', 'welcome_message_visitor'));
+
+        admin_settings_service::save_personalization_settings('default', [], '', '', '', null, str_repeat('v', 3000));
+        $this->assertSame(
+            \local_jedomi\local\personalization::WELCOME_MAX,
+            \core_text::strlen(get_config('local_jedomi', 'welcome_message_visitor'))
+        );
+
+        $default = get_string('welcome_message_visitor_default', 'local_jedomi');
+        admin_settings_service::save_personalization_settings('default', [], '', '', '', null, str_replace("\n", "\r\n", $default));
+        $this->assertSame('', get_config('local_jedomi', 'welcome_message_visitor'));
+    }
+
+    /**
+     * Personalization: the student welcome message is cleaned and capped; either student default is stored empty so
+     * every student gets it in their own language, and leaving it out keeps the stored one.
+     *
+     * @return void
+     */
+    public function test_save_personalization_settings_stores_the_student_welcome_message(): void {
+        $this->resetAfterTest();
+
+        admin_settings_service::save_personalization_settings('default', [], '', '', '', null, null, ' <b>Hi</b> {firstname} ');
+        $this->assertSame('Hi {firstname}', get_config('local_jedomi', 'welcome_message_student'));
+        $this->assertSame('Hi {firstname}', admin_settings_service::get_personalization_settings()['welcome_message_student']);
+
+        admin_settings_service::save_personalization_settings('default', [], '', '', '', null, 'Visitor');
+        $this->assertSame('Hi {firstname}', get_config('local_jedomi', 'welcome_message_student'));
+
+        admin_settings_service::save_personalization_settings('default', [], '', '', '', null, null, str_repeat('s', 3000));
+        $this->assertSame(
+            \local_jedomi\local\personalization::WELCOME_MAX,
+            \core_text::strlen(get_config('local_jedomi', 'welcome_message_student'))
+        );
+
+        foreach (['welcome_message_student_default', 'welcome_message_student_noowndata_default'] as $key) {
+            set_config('welcome_message_student', 'Custom', 'local_jedomi');
+            $default = str_replace("\n", "\r\n", get_string($key, 'local_jedomi'));
+            admin_settings_service::save_personalization_settings('default', [], '', '', '', null, null, $default);
+            $this->assertSame('', get_config('local_jedomi', 'welcome_message_student'), $key);
+        }
     }
 
     /**

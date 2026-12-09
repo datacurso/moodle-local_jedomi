@@ -598,7 +598,11 @@ final class sidebar_templates_test extends \advanced_testcase {
      */
     public function test_panel_greets_the_user_and_shows_the_ai_notice(): void {
         $this->resetAfterTest();
-        $this->setUser($this->getDataGenerator()->create_user(['firstname' => 'Ada', 'lastname' => 'Lovelace']));
+        // A manager gets the staff greeting; students and visitors have their own (see personalization).
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ada', 'lastname' => 'Lovelace']);
+        $managerroleid = (int) $GLOBALS['DB']->get_field('role', 'id', ['shortname' => 'manager']);
+        $this->getDataGenerator()->role_assign($managerroleid, (int) $user->id, \context_system::instance()->id);
+        $this->setUser($user);
 
         $html = $this->render_panel(true, true);
 

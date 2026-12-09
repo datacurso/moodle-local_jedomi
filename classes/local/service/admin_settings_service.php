@@ -48,8 +48,8 @@ class admin_settings_service {
      *
      * The permission token secret is never returned, so the form never shows it (JEDOMI-SEC-010).
      *
-     * @return array<string, int> profiler_slow_ms, profiler_retention_days, sql_row_limit_web, chat_rate_limit, the visitor limits and
-     *         catalogue_upcoming_days
+     * @return array<string, int|string> profiler_slow_ms, profiler_retention_days, sql_row_limit_web, chat_rate_limit, the
+     *         visitor limits, catalogue_upcoming_days, faq_glossary_cmid and support_channels
      */
     public static function get_general_settings(): array {
         return [
@@ -62,6 +62,8 @@ class admin_settings_service {
             'visitor_limit_global' => visitor_rate_limit_service::global_limit(),
             'visitor_max_chars' => visitor_rate_limit_service::max_chars(),
             'catalogue_upcoming_days' => \local_jedomi\local\course_catalogue::upcoming_days(),
+            'faq_glossary_cmid' => \local_jedomi\local\faq::glossary_cmid(),
+            'support_channels' => \local_jedomi\local\faq::support_channels_text(),
         ];
     }
 
@@ -81,6 +83,9 @@ class admin_settings_service {
      *        its accepted range.
      * @param int|null $catalogueupcomingdays Days ahead a course start counts as upcoming in the course catalogue tool,
      *        kept within 1 and course_catalogue::MAX_UPCOMING_DAYS; null keeps the current value.
+     * @param int|null $faqglossarycmid Course module of the FAQ glossary; 0 for none, an id that is not a glossary is saved as
+     *        0, and null keeps the current value.
+     * @param string|null $supportchannels Free text with the support channels, cleaned and capped; null keeps the current value.
      * @return void
      */
     public static function save_general_settings(
@@ -90,7 +95,9 @@ class admin_settings_service {
         ?int $sqlrowlimitweb = null,
         ?int $chatratelimit = null,
         array $visitorlimits = [],
-        ?int $catalogueupcomingdays = null
+        ?int $catalogueupcomingdays = null,
+        ?int $faqglossarycmid = null,
+        ?string $supportchannels = null
     ): void {
         if (trim($sptsecret) !== '') {
             \local_jedomi\local\secret_store::set('spt_secret', $sptsecret);
@@ -126,6 +133,13 @@ class admin_settings_service {
         if ($catalogueupcomingdays !== null) {
             $days = min(\local_jedomi\local\course_catalogue::MAX_UPCOMING_DAYS, max(1, $catalogueupcomingdays));
             set_config('catalogue_upcoming_days', $days, 'local_jedomi');
+        }
+        if ($faqglossarycmid !== null) {
+            $cmid = \local_jedomi\local\faq::is_glossary_cmid($faqglossarycmid) ? $faqglossarycmid : 0;
+            set_config('faq_glossary_cmid', $cmid, 'local_jedomi');
+        }
+        if ($supportchannels !== null) {
+            set_config('support_channels', \local_jedomi\local\faq::clean_support_channels($supportchannels), 'local_jedomi');
         }
         \local_jedomi\event\settings_updated::create_for_tab('general')->trigger();
     }
@@ -385,10 +399,11 @@ class admin_settings_service {
     }
 
     /**
-     * Settings of the Personalization tab, normalised; the welcome message is the default one while none is set.
+     * Settings of the Personalization tab, normalised; each welcome message is the default one while none is set.
      *
      * @return array{avatar: string, position: array{corner: string, x: int, y: int, side: string},
-     *     assistant_name: string, welcome_message: string, custom_prompt: string}
+     *     assistant_name: string, welcome_message: string, welcome_message_visitor: string,
+     *     welcome_message_student: string, custom_prompt: string}
      */
     public static function get_personalization_settings(): array {
         return [
@@ -396,6 +411,8 @@ class admin_settings_service {
             'position' => personalization::position(),
             'assistant_name' => personalization::assistant_name(),
             'welcome_message' => personalization::welcome_template(),
+            'welcome_message_visitor' => personalization::welcome_visitor_template(),
+            'welcome_message_student' => personalization::welcome_student_template(),
             'custom_prompt' => personalization::custom_prompt(),
         ];
     }
@@ -404,7 +421,8 @@ class admin_settings_service {
      * Save the settings of the Personalization tab, normalised, and log the change (without the values).
      *
      * A welcome message equal to the default one of the current language is stored empty, so every user keeps getting
-     * the default message in their own language.
+     * the default message in their own language. The same applies to the visitor and student welcome messages; the
+     * student one is also stored empty when equal to the student default without own data.
      *
      * @param string $avatar One of {@see personalization::AVATARS}; anything else is stored as the Jedomi icon.
      * @param array $position Corner, x, y and side of the button; see {@see personalization::normalise_position()}.
@@ -412,6 +430,10 @@ class admin_settings_service {
      * @param string $welcomemessage Welcome message with placeholders; empty for the default one.
      * @param string $customprompt Site instructions for the AI, capped at {@see personalization::CUSTOM_PROMPT_MAX}.
      * @param int|null $avatardraftid Draft area of the custom avatar field; null leaves the custom avatar unchanged.
+     * @param string|null $welcomevisitor Welcome message for visitors with placeholders; empty for the default one,
+     *     null leaves the stored one unchanged.
+     * @param string|null $welcomestudent Welcome message for students with placeholders; empty for the default one,
+     *     null leaves the stored one unchanged.
      * @return void
      */
     public static function save_personalization_settings(
@@ -420,18 +442,30 @@ class admin_settings_service {
         string $assistantname,
         string $welcomemessage,
         string $customprompt,
-        ?int $avatardraftid = null
+        ?int $avatardraftid = null,
+        ?string $welcomevisitor = null,
+        ?string $welcomestudent = null
     ): void {
         set_config('avatar', personalization::clean_avatar($avatar), 'local_jedomi');
         set_config('avatar_position', json_encode(personalization::normalise_position($position)), 'local_jedomi');
         set_config('assistant_name', personalization::clean_name($assistantname), 'local_jedomi');
 
-        $welcome = self::normalise_newlines(trim(clean_param($welcomemessage, PARAM_NOTAGS)));
-        $welcome = \core_text::substr($welcome, 0, personalization::WELCOME_MAX);
-        if ($welcome === self::normalise_newlines(personalization::default_welcome())) {
-            $welcome = '';
+        set_config('welcome_message', self::clean_welcome($welcomemessage, personalization::default_welcome()), 'local_jedomi');
+        if ($welcomevisitor !== null) {
+            set_config(
+                'welcome_message_visitor',
+                self::clean_welcome($welcomevisitor, personalization::default_welcome_visitor()),
+                'local_jedomi'
+            );
         }
-        set_config('welcome_message', $welcome, 'local_jedomi');
+        if ($welcomestudent !== null) {
+            $student = self::clean_welcome($welcomestudent, personalization::default_welcome_student());
+            set_config(
+                'welcome_message_student',
+                self::clean_welcome($student, personalization::default_welcome_student(false)),
+                'local_jedomi'
+            );
+        }
         set_config('custom_prompt', personalization::clean_custom_prompt($customprompt), 'local_jedomi');
 
         if ($avatardraftid !== null) {
@@ -445,6 +479,20 @@ class admin_settings_service {
             );
         }
         \local_jedomi\event\settings_updated::create_for_tab('personalization')->trigger();
+    }
+
+    /**
+     * Welcome message ready to store: tags removed, trimmed, newlines normalised and capped at
+     * {@see personalization::WELCOME_MAX}; empty when it equals the default message of the current language.
+     *
+     * @param string $message Submitted welcome message.
+     * @param string $default Default welcome message of the current language.
+     * @return string
+     */
+    private static function clean_welcome(string $message, string $default): string {
+        $welcome = self::normalise_newlines(trim(clean_param($message, PARAM_NOTAGS)));
+        $welcome = \core_text::substr($welcome, 0, personalization::WELCOME_MAX);
+        return $welcome === self::normalise_newlines($default) ? '' : $welcome;
     }
 
     /**

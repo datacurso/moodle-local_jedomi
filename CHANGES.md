@@ -6,6 +6,12 @@
 
 ### Added
 
+- Read-only `faq_search` tool for the orientation chat (same audience as the catalogue, capability
+  `local/jedomi:viewcatalogue`): answers from the approved entries of a Moodle glossary (concept, aliases and definition
+  as plain text, ranked by term matches) when the session user, a visitor included, can open the glossary, and always
+  adds the support channels (entries of a glossary category named like "canal", "support" or "soporte", plus the free
+  text). New General tab settings `faq_glossary_cmid` (glossary selector) and `support_channels`; the orientation
+  prompt tells the model to call `faq_search` first and to give the support channels when a person is needed
 - Read-only `course_catalogue` tool for the orientation chat (visitors and users with `local/jedomi:viewcatalogue`):
   searches visible courses of visible categories by interest (name, summary, category, tags), upcoming courses and
   category, and reports course and enrolment links, dates and the enrolment methods (self, manual, guest) with a
@@ -60,6 +66,7 @@
 
 ### Fixed
 
+- The welcome message greets a visitor with a neutral word ("visitor") instead of leaving "Hi, !" when it uses `{username}` or `{firstname}`
 - The permission tests of the Agents and Query profiler reports use the exception class of Moodle 4.4
 - The Telegram handler frees the chat when Jedomi is disabled while a tool loop is running
 

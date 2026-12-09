@@ -300,7 +300,10 @@ class system_message {
             . "- For questions about the course catalogue, recommendations, upcoming courses or how to enrol, call"
             . " course_catalogue (when it is offered) and answer only from its result. Give the course link and the"
             . " enrolment link, say whether enrolment is open or managed by an administrator, and never promise or"
-            . " claim that the user is enrolled. Never reveal or ask for an enrolment key.\n\n";
+            . " claim that the user is enrolled. Never reveal or ask for an enrolment key.\n"
+            . "- For questions about the platform, procedures, dates or contacts, call faq_search (when it is offered)"
+            . " first and answer from its entries, keeping their substance. When the question is out of scope, nothing"
+            . " matches or a person is needed, give the support channels that faq_search returns.\n\n";
     }
 
     /**

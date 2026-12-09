@@ -307,7 +307,8 @@ final class sidebar_config_test extends \advanced_testcase {
             ['name' => 'Jedomi', 'avatar_url' => null, 'corner' => 'bottom-left', 'side' => 'left', 'x' => 24, 'y' => 24],
             $config['assistant']
         );
-        $this->assertStringContainsString('Ada Lovelace', $config['welcome_message']);
+        // A user without courses is a student: the student welcome message greets them by first name.
+        $this->assertStringContainsString('Ada', $config['welcome_message']);
         $this->assertStringContainsString('Jedomi', $config['welcome_message']);
         $this->assertSame(get_string('open_sidebar', 'local_jedomi', 'Jedomi'), $config['strings']['open_sidebar']);
     }
@@ -329,7 +330,7 @@ final class sidebar_config_test extends \advanced_testcase {
         set_config('assistant_name', 'Robo', 'local_jedomi');
         set_config('avatar', '05', 'local_jedomi');
         set_config('avatar_position', '{"corner":"top-right","x":10,"y":80,"side":"right"}', 'local_jedomi');
-        set_config('welcome_message', 'Hi {firstname}, I am {assistantname} in {coursename}.', 'local_jedomi');
+        set_config('welcome_message_student', 'Hi {firstname}, I am {assistantname} in {coursename}.', 'local_jedomi');
 
         $config = local_jedomi_get_sidebar_config();
 
@@ -418,5 +419,47 @@ final class sidebar_config_test extends \advanced_testcase {
             $this->assertArrayNotHasKey($key, $strings, $key);
         }
         $this->assertArrayHasKey('qa_student_help_label', $strings);
+    }
+
+    /**
+     * A student gets the student welcome message, which mentions grades and tasks only with the own data capability;
+     * an administrator keeps the staff one.
+     */
+    public function test_welcome_message_follows_the_role(): void {
+        global $PAGE, $DB;
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ada']);
+        $this->setUser($user);
+        $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
+        $student = str_replace(
+            ['{firstname}', '{assistantname}'],
+            ['Ada', 'Jedomi'],
+            get_string('welcome_message_student_default', 'local_jedomi')
+        );
+
+        $this->assertSame('student', local_jedomi_get_sidebar_config()['user_role']);
+        $this->assertSame($student, local_jedomi_get_sidebar_config()['welcome_message']);
+
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'user']);
+        assign_capability('local/jedomi:viewowndata', CAP_PROHIBIT, $roleid, \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertSame(
+            str_replace(
+                ['{firstname}', '{assistantname}'],
+                ['Ada', 'Jedomi'],
+                get_string('welcome_message_student_noowndata_default', 'local_jedomi')
+            ),
+            local_jedomi_get_sidebar_config()['welcome_message']
+        );
+
+        $this->setAdminUser();
+        $this->assertSame(
+            str_replace(
+                ['{username}', '{assistantname}'],
+                ['Admin User', 'Jedomi'],
+                get_string('welcome_message_default', 'local_jedomi')
+            ),
+            local_jedomi_get_sidebar_config()['welcome_message']
+        );
     }
 }

@@ -97,6 +97,9 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
     // Visitors (not logged in, or the guest user) get the orientation chat only: no personal data, no uploads, no voice.
     $isvisitor = \local_jedomi\local\access::is_visitor();
     $greetee = $isvisitor ? local_jedomi_visitor_user_stub() : $USER;
+    // Students get a welcome message of their own; the own data capability is checked in the course of the page.
+    $userrole = local_jedomi_get_user_role();
+    $owncontext = \local_jedomi\local\access::context_for_course((int) ($COURSE->id ?? 0));
 
     $config = [
         'is_visitor' => $isvisitor,
@@ -116,8 +119,13 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
         // Name, avatar and position of the assistant set in the Personalization tab.
         'assistant'     => local_jedomi_sidebar_assistant(),
         // Plain text: the panel template escapes it.
-        'welcome_message' => \local_jedomi\local\personalization::welcome_message($greetee, local_jedomi_page_course_name()),
-        'user_role'     => local_jedomi_get_user_role(),
+        'welcome_message' => \local_jedomi\local\personalization::welcome_message(
+            $greetee,
+            local_jedomi_page_course_name(),
+            $userrole,
+            $owncontext
+        ),
+        'user_role'     => $userrole,
         'wwwroot'       => $CFG->wwwroot,
         'context'       => $context,
         'sesskey'       => sesskey(),
@@ -210,6 +218,7 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'tool_get_site_config'   => get_string('tool_get_site_config', 'local_jedomi'),
             'tool_site_overview'     => get_string('tool_site_overview', 'local_jedomi'),
             'tool_course_catalogue'  => get_string('tool_course_catalogue', 'local_jedomi'),
+            'tool_faq_search'        => get_string('tool_faq_search', 'local_jedomi'),
             'tool_ws_search'         => get_string('tool_ws_search', 'local_jedomi'),
             'tool_ws_describe'       => get_string('tool_ws_describe', 'local_jedomi'),
             'tool_ws_execute'        => get_string('tool_ws_execute', 'local_jedomi'),
@@ -383,7 +392,6 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'qa_student_this_week_msg'       => get_string('qa_student_this_week_msg', 'local_jedomi'),
         ],
     ];
-    $owncontext = \local_jedomi\local\access::context_for_course((int) ($COURSE->id ?? 0));
     if ($isvisitor || !\local_jedomi\local\access::can_view_own_data((int) $USER->id, $owncontext)) {
         // Without own data tools there is nothing to ask about grades, assignments or courses: those buttons are not sent
         // (the panel shows only the quick actions that have a label).
@@ -1176,6 +1184,12 @@ function local_jedomi_get_tool_definitions(
     // read-only, never enrols. It reads as the session user, so Telegram and the agents (no session) do not get it.
     if ($channel === 'web' && \local_jedomi\agent\tool\course_catalogue_tool::is_offered($userid)) {
         $tools[] = \local_jedomi\agent\tool\course_catalogue_tool::definition();
+    }
+
+    // FAQ search — the web chat, same audience as the catalogue (orientation content); reads a Moodle glossary as the
+    // session user and adds the support channels.
+    if ($channel === 'web' && \local_jedomi\agent\tool\faq_search_tool::is_offered($userid)) {
+        $tools[] = \local_jedomi\agent\tool\faq_search_tool::definition();
     }
 
     // Document reader — teacher / editingteacher and above, while file and image processing is on.
