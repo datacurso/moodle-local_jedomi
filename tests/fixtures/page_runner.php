@@ -41,7 +41,9 @@ global $DB;
 \core\session\manager::set_user($DB->get_record('user', ['username' => $username], '*', MUST_EXIST));
 $_SERVER['REQUEST_METHOD'] = 'POST';
 $_POST = (array) json_decode($params ?: '{}', true);
-$_POST['sesskey'] = sesskey();
+// A test may send another session key to check that the page refuses it.
+$_POST['sesskey'] = $_POST['_sesskey'] ?? sesskey();
+unset($_POST['_sesskey']);
 // Signed permissions are bound to the session key of this process, so a test asks for them by role instead of passing them.
 if (!empty($_POST['generate_spt'])) {
     require_once($CFG->dirroot . '/local/jedomi/lib.php');

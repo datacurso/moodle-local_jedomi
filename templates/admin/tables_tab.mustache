@@ -17,117 +17,56 @@
 {{!
     @template local_jedomi/admin/tables_tab
 
-    Tables tab of the Jedomi settings: the database tables the AI may query, with filters, a paginated table, the
-    buttons that allow or block a whole component and a save button.
+    Tables tab of the Jedomi settings: the database tables the AI may query. The report lists them with filters, sorting
+    and paging; the forms above it allow or block the ticked tables or every table of a component.
 
     Classes required for JS:
     * none
 
     Data attributes required for JS:
-    * data-region="local_jedomi/admin/tables" on the root
-    * data-action="local_jedomi/admin/tables/search" on the name search
-    * data-action="local_jedomi/admin/tables/filter" on the component and page size selects
-    * data-region="local_jedomi/admin/tables/table-wrap" on the table wrapper, holding local_jedomi/admin/table_list
-      (select-all box, table body and row checkboxes)
-    * data-region="local_jedomi/admin/tables/pagination" on the pagination
-    * data-form="local_jedomi/admin/tables/save" on the form that saves the choice
-    * data-form="local_jedomi/admin/tables/bulk" on the form that allows or blocks a whole component, with the hidden
-      field bulk_component
-    * data-action="local_jedomi/admin/tables/allow-all" and data-action="local_jedomi/admin/tables/block-all" on its buttons
-    * data-region="local_jedomi/admin/tables/bulk-hint" on the hint shown while no component is chosen
+    * data-region="local_jedomi/admin/selection-wrapper" around the forms and the report, which the
+      local_jedomi/admin/selection module watches
 
     Context variables required for this template:
-    * actionurl string - URL the form posts to
+    * actionurl string - URL the forms post to
     * sesskey string - Session key
-    * hascomponent bool - Whether a component filter is chosen (the bulk buttons need one)
-    * component string - Component chosen in the filter
-    * search string - Current name search
-    * components array - Component options: value string, selected bool
-    * perpageoptions array - Page size options: value int, selected bool
+    * hasrole bool - Always false: these actions do not depend on a role
+    * selectionlabel string - Label of the form of the ticked tables, already translated
+    * selectionbuttons array - Its buttons: state string, label string, primary bool
+    * componentlabel string - Label of the form of a whole component, already translated
+    * componentbuttons array - Its buttons: state string, label string, primary bool
+    * components array - Components for the whole component form: value string
     * countall int - Number of tables in the database
-    * rows array - Rows, see local_jedomi/admin/table_list
-    * hasrows bool - Whether there are rows
-    * pagination object - See local_jedomi/admin/table_pagination
+    * report string - HTML of the tables report
 
     Example context (json):
     {
         "actionurl": "https://example.com/local/jedomi/admin_settings.php?tab=tables",
-        "sesskey": "abc123", "hascomponent": true, "component": "moodle",
-        "search": "", "components": [{"value": "moodle", "selected": true}],
-        "perpageoptions": [{"value": 25, "selected": true}], "countall": 500,
-        "rows": [{"name": "course", "component": "moodle", "checked": true}],
-        "hasrows": true,
-        "pagination": {"page": 1, "pages": 1, "total": 1, "pagelinks": [{"page": 1, "active": true}]}
+        "sesskey": "abc123", "hasrole": false,
+        "selectionlabel": "Selected tables:",
+        "selectionbuttons": [{"state": "allow", "label": "Allow selected", "primary": true}],
+        "componentlabel": "Whole component:",
+        "componentbuttons": [{"state": "allow", "label": "Allow all", "primary": true}],
+        "components": [{"value": "moodle"}], "countall": 500,
+        "report": "<div data-region=\"core_reportbuilder/report\"></div>"
     }
 }}
 <div class="local_jedomi-admin local_jedomi-admin-tables_tab" data-region="local_jedomi/admin/tables">
-    <form method="post" action="{{actionurl}}" data-form="local_jedomi/admin/tables/save">
-        <input type="hidden" name="sesskey" value="{{sesskey}}">
-        <input type="hidden" name="action" value="saveallowedtables">
-
-        {{< local_jedomi/admin/card }}
-            {{$icon}}{{#pix}} i/db, core {{/pix}}{{/icon}}
-            {{$color}}sky{{/color}}
-            {{$title}}{{#str}} tab_tables_heading, local_jedomi {{/str}}{{/title}}
-            {{$subtitle}}{{#str}} tab_tables_heading_help, local_jedomi, {{countall}} {{/str}}{{/subtitle}}
-            {{$body}}
-                <div class="mb-3 d-flex align-items-center flex-wrap">
-                    <div class="local_jedomi-admin-search mr-3 mb-1">
-                        <label class="sr-only visually-hidden" for="{{uniqid}}-tb-search">{{#str}} search_tables_placeholder, local_jedomi {{/str}}</label>
-                        <input type="text" id="{{uniqid}}-tb-search" name="tb_search" class="form-control form-control-sm"
-                               placeholder="{{#str}} search_tables_placeholder, local_jedomi {{/str}}" value="{{search}}"
-                               autocomplete="off" data-action="local_jedomi/admin/tables/search">
-                    </div>
-                    <label class="sr-only visually-hidden" for="{{uniqid}}-tb-component">{{#str}} ws_component, local_jedomi {{/str}}</label>
-                    <select id="{{uniqid}}-tb-component" name="tb_component" class="custom-select custom-select-sm form-select form-select-sm w-auto mr-3 mb-1"
-                            data-action="local_jedomi/admin/tables/filter">
-                        <option value="">{{#str}} component_all, local_jedomi {{/str}}</option>
-                        {{#components}}
-                        <option value="{{value}}"{{#selected}} selected{{/selected}}>{{value}}</option>
-                        {{/components}}
-                    </select>
-                    <label class="sr-only visually-hidden" for="{{uniqid}}-tb-perpage">{{#str}} perpage, moodle {{/str}}</label>
-                    <select id="{{uniqid}}-tb-perpage" name="tb_perpage" class="custom-select custom-select-sm form-select form-select-sm w-auto mb-1"
-                            data-action="local_jedomi/admin/tables/filter">
-                        {{#perpageoptions}}
-                        <option value="{{value}}"{{#selected}} selected{{/selected}}>{{value}}</option>
-                        {{/perpageoptions}}
-                    </select>
-                </div>
-
-                <div class="mb-3 d-flex align-items-center flex-wrap">
-                    <span class="local_jedomi-admin-filter-label">{{#str}} ws_bulk_label, local_jedomi {{/str}}</span>
-                    <button type="submit" form="{{uniqid}}-tb-bulk" name="bulk_state" value="allow"
-                            class="btn btn-sm btn-outline-primary rounded-pill mr-2 mb-1" data-action="local_jedomi/admin/tables/allow-all"{{^hascomponent}} disabled{{/hascomponent}}>{{#str}} tables_allow_all, local_jedomi {{/str}}</button>
-                    <button type="submit" form="{{uniqid}}-tb-bulk" name="bulk_state" value="block"
-                            class="btn btn-sm btn-outline-secondary rounded-pill mr-2 mb-1" data-action="local_jedomi/admin/tables/block-all"{{^hascomponent}} disabled{{/hascomponent}}>{{#str}} tables_block_all, local_jedomi {{/str}}</button>
-                    <small class="text-muted mb-1{{#hascomponent}} d-none{{/hascomponent}}" data-region="local_jedomi/admin/tables/bulk-hint">{{#str}} tables_bulk_pick_component, local_jedomi {{/str}}</small>
-                </div>
-
-                <div class="table-responsive" data-region="local_jedomi/admin/tables/table-wrap">
-                    {{> local_jedomi/admin/table_list }}
-                </div>
-
-                <div class="d-flex align-items-center justify-content-between flex-wrap" data-region="local_jedomi/admin/tables/pagination">
-                    {{#pagination}}{{> local_jedomi/admin/table_pagination }}{{/pagination}}
-                </div>
-            {{/body}}
-        {{/ local_jedomi/admin/card }}
-
-        <div class="form-group row mt-3">
-            <div class="col-md-9 offset-md-3">
-                <button type="submit" class="btn btn-primary">{{#str}} savechanges, moodle {{/str}}</button>
+    {{< local_jedomi/admin/card }}
+        {{$icon}}{{#pix}} i/db, core {{/pix}}{{/icon}}
+        {{$color}}sky{{/color}}
+        {{$title}}{{#str}} tab_tables_heading, local_jedomi {{/str}}{{/title}}
+        {{$subtitle}}{{#str}} tab_tables_heading_help, local_jedomi, {{countall}} {{/str}}{{/subtitle}}
+        {{$body}}
+            <div data-region="local_jedomi/admin/selection-wrapper">
+                {{> local_jedomi/admin/bulk_forms }}
+                {{{report}}}
             </div>
-        </div>
-    </form>
-    <form method="post" action="{{actionurl}}" id="{{uniqid}}-tb-bulk" data-form="local_jedomi/admin/tables/bulk">
-        <input type="hidden" name="sesskey" value="{{sesskey}}">
-        <input type="hidden" name="action" value="bulkallowedtables">
-        <input type="hidden" name="bulk_component" value="{{component}}">
-    </form>
+        {{/body}}
+    {{/ local_jedomi/admin/card }}
 </div>
 {{#js}}
-require(['local_jedomi/admin/tables'], function(Tables) {
-    Tables.init();
+require(['local_jedomi/admin/selection'], function(Selection) {
+    Selection.init();
 });
 {{/js}}

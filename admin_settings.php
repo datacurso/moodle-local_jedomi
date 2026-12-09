@@ -34,10 +34,9 @@ use local_jedomi\form\general_settings_form;
 use local_jedomi\form\personalization_settings_form;
 use local_jedomi\form\privacy_settings_form;
 use local_jedomi\form\telegram_settings_form;
+use local_jedomi\local\admin\bulk_actions;
 use local_jedomi\local\service\admin_settings_service;
-use local_jedomi\local\service\table_bulk_service;
 use local_jedomi\local\service\table_settings_service;
-use local_jedomi\local\service\ws_bulk_service;
 use local_jedomi\output\admin\agents_tab;
 use local_jedomi\output\admin\apis_tab;
 use local_jedomi\output\admin\courses_tab;
@@ -48,6 +47,8 @@ use local_jedomi\output\admin\privacy_tab;
 use local_jedomi\output\admin\profiler_tab;
 use local_jedomi\output\admin\tables_tab;
 use local_jedomi\reportbuilder\local\systemreports\agents as agents_report;
+use local_jedomi\reportbuilder\local\systemreports\db_tables as db_tables_report;
+use local_jedomi\reportbuilder\local\systemreports\ws_functions as ws_functions_report;
 
 // Tab key => lang string of its label.
 $tabs = [
@@ -179,111 +180,21 @@ switch ($tab) {
         break;
 
     case 'apis':
-        if (optional_param('action', '', PARAM_ALPHA) === 'saveallowlist') {
-            require_sesskey();
-            $role = admin_settings_service::normalise_ws_role(required_param('api_role', PARAM_ALPHA));
-            // Only the functions shown when saving change; the ones allowed on other pages or filters are kept.
-            admin_settings_service::save_ws_allowlist(
-                $role,
-                optional_param_array('ws_' . $role, [], PARAM_ALPHANUMEXT),
-                optional_param_array('ws_' . $role . '_shown', [], PARAM_ALPHANUMEXT)
-            );
-            redirect(new moodle_url($pageurl, ['role' => $role]), $saved, null, notification::NOTIFY_SUCCESS);
-        }
-        if (optional_param('action', '', PARAM_ALPHA) === 'bulkallowlist') {
-            require_sesskey();
-            $role = admin_settings_service::normalise_ws_role(required_param('api_role', PARAM_ALPHA));
-            $bulkcomponent = required_param('bulk_component', PARAM_COMPONENT);
-            $enable = required_param('bulk_state', PARAM_ALPHA) === 'enable';
-            $count = ws_bulk_service::set_enabled($role, $bulkcomponent, $enable);
-            $stringkey = 'ws_bulk_disabled';
-            if ($enable) {
-                $stringkey = 'ws_bulk_enabled';
-            }
-            $messagetype = notification::NOTIFY_WARNING;
-            if ($count > 0) {
-                $messagetype = notification::NOTIFY_SUCCESS;
-            }
-            redirect(
-                new moodle_url($pageurl, ['role' => $role, 'ap_component' => $bulkcomponent]),
-                get_string($stringkey, 'local_jedomi', ['count' => $count, 'component' => $bulkcomponent]),
-                null,
-                $messagetype
-            );
+        if (in_array(optional_param('action', '', PARAM_ALPHA), ['bulkselected', 'bulkcomponent'], true)) {
+            bulk_actions::apis($pageurl);
         }
         $role = admin_settings_service::normalise_ws_role(optional_param('role', 'admin', PARAM_ALPHA));
-        $search = optional_param('ap_search', '', PARAM_TEXT);
-        $component = optional_param('ap_component', '', PARAM_COMPONENT);
-        $type = optional_param('ap_type', 'all', PARAM_ALPHA);
-        $type = in_array($type, admin_settings_service::WS_TYPES, true) ? $type : 'all';
-        $perpage = max(10, min(200, optional_param('ap_perpage', 25, PARAM_INT)));
-        $table = admin_settings_service::get_ws_table(
-            $role,
-            $search,
-            $component,
-            $type,
-            optional_param('ap_page', 1, PARAM_INT),
-            $perpage
-        );
-        $content = new apis_tab(
-            $role,
-            $table,
-            admin_settings_service::get_ws_components(),
-            $search,
-            $component,
-            $type,
-            $perpage,
-            ws_bulk_service::write_functions($component)
-        );
+        $report = system_report_factory::create(ws_functions_report::class, $context, '', '', 0, ['role' => $role]);
+        $content = new apis_tab($role, $report->output(), admin_settings_service::get_ws_components());
         break;
 
     case 'tables':
-        if (optional_param('action', '', PARAM_ALPHA) === 'saveallowedtables') {
-            require_sesskey();
-            // Only the tables shown when saving change; the ones decided on other pages or filters are kept.
-            table_settings_service::save(
-                optional_param_array('tb_allowed', [], PARAM_ALPHANUMEXT),
-                optional_param_array('tb_shown', [], PARAM_ALPHANUMEXT)
-            );
-            // Back to the same filter and page the admin saved from.
-            $filters = array_filter([
-                'tb_search' => optional_param('tb_search', '', PARAM_TEXT),
-                'tb_component' => optional_param('tb_component', '', PARAM_COMPONENT),
-                'tb_page' => optional_param('tb_page', 0, PARAM_INT),
-                'tb_perpage' => optional_param('tb_perpage', 0, PARAM_INT),
-            ]);
-            redirect(new moodle_url($pageurl, $filters), $saved, null, notification::NOTIFY_SUCCESS);
+        if (in_array(optional_param('action', '', PARAM_ALPHA), ['bulkselected', 'bulkcomponent'], true)) {
+            bulk_actions::tables($pageurl);
         }
-        if (optional_param('action', '', PARAM_ALPHA) === 'bulkallowedtables') {
-            require_sesskey();
-            $bulkcomponent = required_param('bulk_component', PARAM_COMPONENT);
-            $allow = required_param('bulk_state', PARAM_ALPHA) === 'allow';
-            $count = table_bulk_service::set_allowed($bulkcomponent, $allow);
-            $stringkey = 'tables_bulk_blocked';
-            if ($allow) {
-                $stringkey = 'tables_bulk_allowed';
-            }
-            $messagetype = notification::NOTIFY_WARNING;
-            if ($count > 0) {
-                $messagetype = notification::NOTIFY_SUCCESS;
-            }
-            redirect(
-                new moodle_url($pageurl, ['tb_component' => $bulkcomponent]),
-                get_string($stringkey, 'local_jedomi', ['count' => $count, 'component' => $bulkcomponent]),
-                null,
-                $messagetype
-            );
-        }
-        $search = optional_param('tb_search', '', PARAM_TEXT);
-        $component = optional_param('tb_component', '', PARAM_COMPONENT);
-        $perpage = max(10, min(200, optional_param('tb_perpage', 25, PARAM_INT)));
-        $content = new tables_tab(
-            table_settings_service::get_table($search, $component, optional_param('tb_page', 1, PARAM_INT), $perpage),
-            table_settings_service::get_components(),
-            $search,
-            $component,
-            $perpage
-        );
+        $report = system_report_factory::create(db_tables_report::class, $context);
+        $tablecount = count(table_settings_service::all_tables());
+        $content = new tables_tab($report->output(), table_settings_service::get_components(), $tablecount);
         break;
 
     case 'agents':

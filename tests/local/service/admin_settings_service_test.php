@@ -488,36 +488,6 @@ final class admin_settings_service_test extends \advanced_testcase {
     }
 
     /**
-     * The web service table filters by name and type, paginates and counts the types.
-     * MDL-INT-019: the table filters by type and name and paginates.
-     *
-     * @return void
-     */
-    public function test_get_ws_table_filters_and_paginates(): void {
-        $this->resetAfterTest();
-        set_config('ws_allowlist_teacher', json_encode(['core_course_get_courses']), 'local_jedomi');
-
-        $table = admin_settings_service::get_ws_table('teacher', 'core_course_get_course', '', 'all', 1, 10);
-
-        $names = array_column($table['rows'], 'name');
-        $this->assertContains('core_course_get_courses', $names);
-        $this->assertGreaterThanOrEqual($table['count_read'] + $table['count_write'], $table['count_all']);
-        $this->assertSame(1, $table['page']);
-        $row = $table['rows'][array_search('core_course_get_courses', $names)];
-        $this->assertTrue($row['checked']);
-        $this->assertFalse($row['iswrite']);
-        $this->assertSame('moodle', $row['component']);
-
-        $write = admin_settings_service::get_ws_table('teacher', '', '', 'Escritura', 1, 10);
-        $this->assertNotEmpty($write['rows']);
-        foreach ($write['rows'] as $writerow) {
-            $this->assertTrue($writerow['iswrite']);
-        }
-        $this->assertLessThanOrEqual(10, count($write['rows']));
-        $this->assertSame((int) ceil($write['total'] / 10), $write['pages']);
-    }
-
-    /**
      * MDL-INT-018: saving the list from one page or filter keeps the functions allowed on the others.
      *
      * @return void
@@ -565,20 +535,6 @@ final class admin_settings_service_test extends \advanced_testcase {
         $this->assertContains('core_course_get_courses', $allowed);
         $this->assertContains('core_user_get_users_by_field', $allowed, 'Functions on other pages keep their access');
         $this->assertNotContains('core_course_delete_courses', $allowed);
-    }
-
-    /**
-     * A page beyond the last one is capped to the last page.
-     * MDL-INT-019: a page out of range is moved to the last available page.
-     *
-     * @return void
-     */
-    public function test_get_ws_table_caps_page(): void {
-        $this->resetAfterTest();
-
-        $table = admin_settings_service::get_ws_table('admin', 'core_course_get_courses', '', 'all', 99, 10);
-
-        $this->assertSame($table['pages'], $table['page']);
     }
     /**
      * MDL-INT-014: the stored token is never kept in clear text.
@@ -636,40 +592,6 @@ final class admin_settings_service_test extends \advanced_testcase {
         $this->assertFalse($settings['is_configured']);
         $this->assertSame('', $settings['last_error']);
         $this->assertSame(0, $settings['webhook_ok_time']);
-    }
-
-    /**
-     * MDL-INT-019: the component filter and the rows per page limit the table.
-     */
-    public function test_get_ws_table_filters_by_component_and_rows_per_page(): void {
-        $this->resetAfterTest();
-
-        $table = admin_settings_service::get_ws_table('teacher', '', 'mod_assign', 'all', 1, 10);
-
-        $this->assertNotEmpty($table['rows']);
-        $this->assertCount(min(10, $table['total']), $table['rows']);
-        foreach ($table['rows'] as $row) {
-            $this->assertSame('mod_assign', $row['component']);
-        }
-        $this->assertSame((int) ceil($table['total'] / 10), $table['pages']);
-        $wide = admin_settings_service::get_ws_table('teacher', '', 'mod_assign', 'all', 1, 50);
-        $this->assertCount(min(50, $wide['total']), $wide['rows']);
-        $this->assertSame($table['total'], $wide['total']);
-    }
-
-    /**
-     * MDL-INT-018: before the first save the table shows the real access of the administrator to every function.
-     */
-    public function test_first_visit_shows_the_real_access_of_the_administrator(): void {
-        $this->resetAfterTest();
-        unset_config('ws_allowlist_admin', 'local_jedomi');
-
-        $table = admin_settings_service::get_ws_table('admin', 'core_course_', '', 'all', 1, 200);
-
-        $this->assertContains(true, array_column($table['rows'], 'iswrite'), 'Precondition: the page has write functions');
-        foreach ($table['rows'] as $row) {
-            $this->assertTrue($row['checked'], "{$row['name']} is allowed to the administrator and must be shown as such");
-        }
     }
 
     /**
