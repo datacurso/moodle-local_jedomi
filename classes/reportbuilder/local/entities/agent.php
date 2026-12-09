@@ -110,7 +110,11 @@ class agent extends base {
                 if ($name === '') {
                     $name = get_string('agent_unnamed', 'local_jedomi') . ' #' . (int) $row->id;
                 }
-                return \html_writer::tag('strong', s($name));
+                // The name opens the panel of the agent, like "View details" of the row menu.
+                return \html_writer::link('#', \html_writer::tag('strong', s($name)), [
+                    'data-agent-action' => 'details',
+                    'data-agent-id' => (int) $row->id,
+                ]);
             });
 
         // Schedule column: readable schedule, with the cron expression as title.

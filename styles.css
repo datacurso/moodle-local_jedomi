@@ -1561,7 +1561,84 @@
 /* Agents tab. */
 .local_jedomi-admin-chart {
     position: relative;
-    min-height: 160px;
+    height: 260px;
+}
+
+.local_jedomi-admin-chart-wide {
+    height: 300px;
+}
+
+.local_jedomi-admin-chart-panel {
+    height: 220px;
+}
+
+.local_jedomi-admin-chart-box {
+    height: 100%;
+    padding: 1rem;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.5rem;
+}
+
+.local_jedomi-admin-chart-title {
+    margin-bottom: 0.75rem;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.local_jedomi-admin-tiles {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+.local_jedomi-admin-tile {
+    display: flex;
+    flex-direction: column;
+    padding: 0.75rem 1rem;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.5rem;
+}
+
+.local_jedomi-admin-tile-label {
+    font-size: 0.8125rem;
+    color: #6b7280;
+}
+
+.local_jedomi-admin-tile-value {
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #111827;
+}
+
+.local_jedomi-admin-tile-value-enabled {
+    color: #198754;
+}
+
+.local_jedomi-admin-tile-value-disabled {
+    color: #adb5bd;
+}
+
+.local_jedomi-admin-tiles-small {
+    gap: 0.5rem;
+}
+
+.local_jedomi-admin-tiles-small .local_jedomi-admin-tile {
+    padding: 0.5rem 0.625rem;
+}
+
+.local_jedomi-admin-tiles-small .local_jedomi-admin-tile-value {
+    font-size: 1.25rem;
+}
+
+.local_jedomi-admin-tiles-small .local_jedomi-admin-tile-value-date {
+    font-size: 0.9375rem;
+}
+
+@media (max-width: 767.98px) {
+    .local_jedomi-admin-tiles {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 .local_jedomi-admin-role-scroll {

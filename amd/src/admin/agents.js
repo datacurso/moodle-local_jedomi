@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Agents tab of the Jedomi settings: charts that follow the agents report, row actions, the create/edit form in a side
- * panel, preview and purge.
+ * Agents tab of the Jedomi settings: the summary that follows the agents report, row actions, the side panel with the details
+ * of an agent or with its create/edit form, preview and purge.
  *
  * @module     local_jedomi/admin/agents
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -42,6 +42,7 @@ const STRING_KEYS = [
     'agent_created_no_name', 'agent_error_update', 'agent_error_create', 'agent_preview_error', 'agent_preview_prompt_required',
     'agent_delete', 'agent_delete_confirm', 'agent_purge', 'agent_purge_confirm', 'agent_unnamed',
     'agent_preview_role_user', 'agent_preview_role_assistant', 'agent_preview_role_tool', 'agent_preview_role_system',
+    'agent_runs_ok', 'agent_runs_failed', 'agent_executions_per_day',
 ];
 
 /** @type {Object<string, string>} Loaded strings, by key. */
@@ -89,7 +90,38 @@ const showMessage = (element, type, text, autohide = false) => {
 const toPairs = (counts, labels = {}) => Object.keys(counts).map((key) => ({label: labels[key] || key, count: counts[key]}));
 
 /**
- * Load the statistics and draw the charts; they count the agents that match the filters of the agents report.
+ * Show a chart or, when it has no data, a message in its place.
+ *
+ * @param {HTMLElement} root Tab root.
+ * @param {string} name Chart name: role, status or executions.
+ * @param {boolean} hasdata Whether the chart has data.
+ * @param {string} message Text shown instead of the chart.
+ */
+const toggleChart = (root, name, hasdata, message) => {
+    const canvas = root.querySelector(Selectors.agents.chart(name));
+    const empty = root.querySelector(Selectors.agents.chartEmpty(name));
+    canvas.parentElement.classList.toggle('d-none', !hasdata);
+    empty.classList.toggle('d-none', hasdata);
+    empty.textContent = message;
+    if (!hasdata) {
+        Charts.clear(canvas);
+    }
+};
+
+/**
+ * Put the four figures of the summary in their tiles.
+ *
+ * @param {HTMLElement} root Tab root.
+ * @param {Object} totals Totals of the agents that match the filters: agents, enabled, disabled and executions.
+ */
+const showTiles = (root, totals) => {
+    ['agents', 'enabled', 'disabled', 'executions'].forEach((name) => {
+        root.querySelector(Selectors.agents.tile(name)).textContent = totals && totals[name] !== undefined ? totals[name] : '-';
+    });
+};
+
+/**
+ * Load the statistics and draw the summary; it counts the agents that match the filters of the agents report.
  *
  * @param {HTMLElement} root Tab root.
  */
@@ -102,14 +134,28 @@ const loadStats = async(root) => {
             throw new Error(data.error);
         }
         const charts = data.charts || {};
-        Charts.drawPie(root.querySelector(Selectors.agents.chart('role')),
-            toPairs(charts.by_role || {}, charts.role_labels || {}), nodata);
-        Charts.drawBar(root.querySelector(Selectors.agents.chart('status')),
-            toPairs(charts.by_status || {}, charts.status_labels || {}), nodata);
-        const executions = (charts.executions_30d || []).map((item) => ({label: item.label || item.day || '', count: item.count}));
-        Charts.drawBar(root.querySelector(Selectors.agents.chart('executions')), executions, nodata);
+        showTiles(root, charts.totals);
+        const roles = toPairs(charts.by_role || {}, charts.role_labels || {});
+        toggleChart(root, 'role', roles.length > 0, nodata);
+        if (roles.length > 0) {
+            Charts.drawRoles(root.querySelector(Selectors.agents.chart('role')), roles);
+        }
+        const statuses = toPairs(charts.by_status || {}, charts.status_labels || {});
+        const hasagents = statuses.some((item) => item.count > 0);
+        toggleChart(root, 'status', hasagents, nodata);
+        if (hasagents) {
+            Charts.drawStatus(root.querySelector(Selectors.agents.chart('status')), statuses);
+        }
+        const executions = charts.executions_30d || [];
+        const hasruns = executions.some((item) => item.count > 0);
+        toggleChart(root, 'executions', hasruns, nodata);
+        if (hasruns) {
+            Charts.drawExecutions(root.querySelector(Selectors.agents.chart('executions')), executions,
+                strings.agent_executions_per_day);
+        }
     } catch (error) {
-        root.querySelectorAll(Selectors.agents.charts).forEach((canvas) => Charts.drawMessage(canvas, strings.agent_error_load));
+        showTiles(root, null);
+        ['role', 'status', 'executions'].forEach((name) => toggleChart(root, name, false, strings.agent_error_load));
     }
     pending.resolve();
 };
@@ -213,29 +259,74 @@ const fillForm = async(scope, agent) => {
 };
 
 /**
- * Open the agent form in the side panel, empty to create an agent or filled to edit one.
+ * Open the side panel, empty, and keep it from being left without listeners.
  *
  * @param {HTMLElement} root Tab root.
- * @param {?Object} agent Agent to edit; null to create one.
  * @param {?HTMLElement} returnElement Element that gets the focus back when the panel closes.
+ * @returns {Promise<Object>} The panel modal, not shown yet.
  */
-const openAgentPanel = async(root, agent = null, returnElement = null) => {
-    const {html: footer} = await Templates.renderForPromise('local_jedomi/admin/agent_panel_footer', {});
+const createPanel = async(root, returnElement) => {
     const modal = await Modal.create({
-        title: escapeText(agent ? strings.agent_edit_title : strings.agent_create),
-        body: root.querySelector(Selectors.agents.formTemplate).innerHTML,
-        footer,
+        title: '',
+        body: '',
         removeOnClose: true,
         returnElement: returnElement || undefined,
     });
+    modal.getRoot()[0].classList.add(PANEL_CLASS);
+    registerPanelListeners(root, modal);
+    return modal;
+};
+
+/**
+ * Put the agent form in the side panel, empty to create an agent or filled to edit one.
+ *
+ * @param {HTMLElement} root Tab root.
+ * @param {Object} modal Side panel modal.
+ * @param {?Object} agent Agent to edit; null to create one.
+ */
+const showForm = async(root, modal, agent = null) => {
+    const {html: footer} = await Templates.renderForPromise('local_jedomi/admin/agent_panel_footer', {});
+    modal.setTitle(escapeText(agent ? strings.agent_edit_title : strings.agent_create));
+    modal.setBody(root.querySelector(Selectors.agents.formTemplate).innerHTML);
+    modal.setFooter(footer);
     const scope = modal.getRoot()[0];
-    scope.classList.add(PANEL_CLASS);
-    registerPanelListeners(root, scope, modal);
     if (agent) {
         await fillForm(scope, agent);
     }
     updateFormFields(scope);
+};
+
+/**
+ * Open the agent form in the side panel to create an agent.
+ *
+ * @param {HTMLElement} root Tab root.
+ * @param {?HTMLElement} returnElement Element that gets the focus back when the panel closes.
+ */
+const createAgent = async(root, returnElement = null) => {
+    const modal = await createPanel(root, returnElement);
+    await showForm(root, modal);
     modal.show();
+};
+
+/**
+ * Load an agent from the server.
+ *
+ * @param {HTMLElement} root Tab root.
+ * @param {number|string} id Agent id.
+ * @param {string} action Action of agent_create.php: get (to edit) or details.
+ * @returns {Promise<?Object>} The agent; null when it could not be loaded, after telling the user.
+ */
+const loadAgent = async(root, id, action) => {
+    try {
+        const data = await Repository.agentAction({action, id});
+        if (data.ok && data.agent) {
+            return data.agent;
+        }
+        showMessage(root.querySelector(Selectors.agents.tableMessage), 'danger', data.error || strings.agent_error_load);
+    } catch (error) {
+        showMessage(root.querySelector(Selectors.agents.tableMessage), 'danger', error.message);
+    }
+    return null;
 };
 
 /**
@@ -244,49 +335,79 @@ const openAgentPanel = async(root, agent = null, returnElement = null) => {
  * @param {HTMLElement} root Tab root.
  * @param {number|string} id Agent id.
  * @param {?HTMLElement} returnElement Element that gets the focus back when the panel closes.
+ * @param {?Object} modal Side panel that is already open (the details of the agent); null to open one.
  */
-const editAgent = async(root, id, returnElement = null) => {
+const editAgent = async(root, id, returnElement = null, modal = null) => {
     const pending = new Pending('local_jedomi/admin/agents:edit');
-    const tablemessage = root.querySelector(Selectors.agents.tableMessage);
-    try {
-        const data = await Repository.agentAction({action: 'get', id});
-        if (!data.ok || !data.agent) {
-            showMessage(tablemessage, 'danger', data.error || strings.agent_error_load);
-        } else {
-            await openAgentPanel(root, data.agent, returnElement);
+    const agent = await loadAgent(root, id, 'get');
+    if (agent) {
+        const panel = modal || await createPanel(root, returnElement);
+        await showForm(root, panel, agent);
+        if (!modal) {
+            panel.show();
         }
-    } catch (error) {
-        showMessage(tablemessage, 'danger', error.message);
     }
     pending.resolve();
 };
 
 /**
- * Show the full configuration of an agent in a modal.
+ * Put the figures of an agent from the log in its panel: the figures and the chart of its executions per day.
+ *
+ * @param {HTMLElement} scope Side panel of the agent.
+ * @param {number|string} id Agent id.
+ */
+const loadAgentStats = async(scope, id) => {
+    const pending = new Pending('local_jedomi/admin/agents:agentstats');
+    try {
+        const data = await Repository.getAgentStats(id);
+        if (!data.ok) {
+            throw new Error(data.error);
+        }
+        const stats = data.agent;
+        if (!scope.isConnected) {
+            pending.resolve();
+            return;
+        }
+        const show = (name, value) => {
+            scope.querySelector(Selectors.agents.figure(name)).textContent = value === null ? '-' : value;
+        };
+        show('executions', stats.executions_30d);
+        show('errors', stats.failed_30d);
+        scope.querySelector(Selectors.agents.logNote).classList.toggle('d-none', stats.log_enabled);
+        Charts.drawRuns(scope.querySelector(Selectors.agents.runChart), stats.per_day, {
+            success: strings.agent_runs_ok,
+            failed: strings.agent_runs_failed,
+        });
+    } catch (error) {
+        Notification.exception(error);
+    }
+    pending.resolve();
+};
+
+/**
+ * Show an agent in the side panel: its header, figures, chart of executions, last result and instruction.
  *
  * @param {HTMLElement} root Tab root.
  * @param {number|string} id Agent id.
+ * @param {?HTMLElement} returnElement Element that gets the focus back when the panel closes.
  */
-const showDetails = async(root, id) => {
-    let data;
-    try {
-        data = await Repository.agentAction({action: 'details', id});
-    } catch (error) {
-        data = {ok: false, error: error.message};
+const showDetails = async(root, id, returnElement = null) => {
+    const pending = new Pending('local_jedomi/admin/agents:details');
+    const agent = await loadAgent(root, id, 'details');
+    if (agent) {
+        const row = rowContext(agent);
+        const render = async(name) => (await Templates.renderForPromise('local_jedomi/admin/' + name, row)).html;
+        const title = await render('agent_details_title');
+        const body = await render('agent_details');
+        const footer = await render('agent_details_footer');
+        const modal = await createPanel(root, returnElement);
+        modal.setTitle(title);
+        modal.setBody(body);
+        modal.setFooter(footer);
+        modal.show();
+        await loadAgentStats(modal.getRoot()[0], row.id);
     }
-    if (!data.ok || !data.agent) {
-        showMessage(root.querySelector(Selectors.agents.tableMessage), 'danger', data.error || strings.agent_error_load);
-        return;
-    }
-    const row = rowContext(data.agent);
-    const title = row.name || strings.agent_unnamed + ' #' + row.id;
-    await Modal.create({
-        title: escapeText(title),
-        body: Templates.render('local_jedomi/admin/agent_details', row),
-        large: true,
-        show: true,
-        removeOnClose: true,
-    });
+    pending.resolve();
 };
 
 /**
@@ -330,11 +451,12 @@ const handleAgentAction = async(root, item) => {
     if (!id) {
         return;
     }
+    const menu = item.closest(Selectors.agents.rowMenu);
+    const opener = menu ? menu.querySelector(Selectors.agents.rowMenuToggle) : item;
     if (action === 'details') {
-        await showDetails(root, id);
+        await showDetails(root, id, opener);
     } else if (action === 'edit') {
-        const menu = item.closest(Selectors.agents.rowMenu);
-        await editAgent(root, id, menu ? menu.querySelector(Selectors.agents.rowMenuToggle) : null);
+        await editAgent(root, id, opener);
     } else if (action === 'delete') {
         try {
             await Notification.deleteCancelPromise(strings.agent_delete, strings.agent_delete_confirm);
@@ -552,23 +674,30 @@ const purgeAgents = async(root, form) => {
 };
 
 /**
- * Register the listeners of the side panel that holds the agent form. The modal is outside the tab, so the tab listeners
- * do not reach it.
+ * Register the listeners of the side panel. The modal is outside the tab, so the tab listeners do not reach it; the
+ * panel shows the agent form or the details of an agent, and these listeners serve both.
  *
  * @param {HTMLElement} root Tab root.
- * @param {HTMLElement} scope Side panel.
  * @param {Object} modal Side panel modal.
  */
-const registerPanelListeners = (root, scope, modal) => {
-    scope.addEventListener('click', (e) => {
-        if (e.target.closest(Selectors.agents.save)) {
+const registerPanelListeners = (root, modal) => {
+    const scope = modal.getRoot()[0];
+
+    scope.addEventListener('click', async(e) => {
+        const target = e.target;
+        if (target.closest(Selectors.agents.save)) {
             scope.querySelector(Selectors.agents.createForm).requestSubmit();
-        } else if (e.target.closest(Selectors.agents.preview)) {
+        } else if (target.closest(Selectors.agents.preview)) {
             previewAgent(scope);
-        } else if (e.target.closest(Selectors.agents.cancel)) {
+        } else if (target.closest(Selectors.agents.cancel) || target.closest(Selectors.agents.panelClose)) {
             modal.hide();
+        } else if (target.closest(Selectors.agents.panelEdit)) {
+            await editAgent(root, target.closest(Selectors.agents.panelEdit).dataset.agentId, null, modal);
+        } else if (target.closest(Selectors.agents.panelRun)) {
+            modal.hide();
+            await runAgentAction(root, 'run', target.closest(Selectors.agents.panelRun).dataset.agentId);
         } else {
-            const clearcache = e.target.closest(Selectors.agents.clearCache);
+            const clearcache = target.closest(Selectors.agents.clearCache);
             if (clearcache) {
                 clearCacheAndPreview(scope, clearcache.dataset.hash);
             }
@@ -607,7 +736,7 @@ const registerEventListeners = (root) => {
         }
         const create = e.target.closest(Selectors.agents.createAgent);
         if (create) {
-            openAgentPanel(root, null, create);
+            createAgent(root, create);
         }
     });
 

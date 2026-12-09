@@ -17,7 +17,7 @@
 namespace local_jedomi\output\admin;
 
 /**
- * Agents tab of the Jedomi settings: charts, the agents report, the agent form and the purge form.
+ * Agents tab of the Jedomi settings: the summary (figures and charts), the agents report, the agent form and the purge form.
  *
  * The charts follow the filters of the agents report; they and the row actions are handled by the
  * local_jedomi/admin/agents module.
@@ -90,6 +90,7 @@ class agents_tab implements \core\output\named_templatable, \renderable, \templa
             $approvablewrites[] = ['name' => $function, 'checked' => false];
         }
         return [
+            'tiles' => $this->tiles(),
             'roles' => $roles,
             'approvablewrites' => $approvablewrites,
             'approvedwriteshelp' => get_string('agent_approved_writes_help', 'local_jedomi', [
@@ -101,6 +102,25 @@ class agents_tab implements \core\output\named_templatable, \renderable, \templa
             'editagentid' => $this->editagentid,
             'report' => $this->report,
         ];
+    }
+
+    /**
+     * Figures of the summary, filled in by the local_jedomi/admin/agents module from the statistics of the agents report.
+     *
+     * @return array[] Each with key, label and valueclass.
+     */
+    private function tiles(): array {
+        $definitions = [
+            'agents' => ['agent_stat_agents', ''],
+            'enabled' => ['agent_stat_active', 'local_jedomi-admin-tile-value-enabled'],
+            'disabled' => ['agent_stat_disabled', 'local_jedomi-admin-tile-value-disabled'],
+            'executions' => ['agent_stat_executions', ''],
+        ];
+        $tiles = [];
+        foreach ($definitions as $key => [$string, $class]) {
+            $tiles[] = ['key' => $key, 'label' => get_string($string, 'local_jedomi'), 'valueclass' => $class];
+        }
+        return $tiles;
     }
 
     /**

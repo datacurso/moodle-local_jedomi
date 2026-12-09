@@ -17,7 +17,7 @@
 {{!
     @template local_jedomi/admin/agents_tab
 
-    Agents tab of the Jedomi settings: charts, the agents report, the create/edit form with preview and the purge
+    Agents tab of the Jedomi settings: four figures and three charts of the summary, the agents report, the create/edit form with preview and the purge
     form. The charts follow the filters of the agents report; they and the row actions of the report are handled by
     the local_jedomi/admin/agents module.
 
@@ -26,7 +26,9 @@
 
     Data attributes required for JS:
     * data-region="local_jedomi/admin/agents" on the root, with data-edit-agent-id
-    * data-region="local_jedomi/admin/agents/chart" on each canvas, with data-chart (role, status, executions)
+    * data-region="local_jedomi/admin/agents/tile" on the value of each tile, with data-tile (agents, enabled, disabled, executions)
+    * data-region="local_jedomi/admin/agents/chart" on each canvas, with data-chart (role, status, executions), and
+      data-region="local_jedomi/admin/agents/chart-empty" with the same data-chart on the text shown when a chart has no data
     * data-region="local_jedomi/admin/agents/table-message" above the report, and data-region="core_reportbuilder/report"
       on the report, whose row actions have data-agent-action (details, edit, run, toggle, delete) and data-agent-id
     * data-action="local_jedomi/admin/agents/create-agent" on the button above the report that opens the form in the side panel
@@ -40,6 +42,7 @@
     * roles array - Roles: id int, name string
     * approvablewrites array - Write functions the current user may approve for a new agent: name string, checked bool
     * approvedwriteshelp string - Help of the approved writes, with the caps of one run
+    * tiles array - Figures of the summary: key string, label string, valueclass string
     * schedules array - Schedule options: value string, label string
     * contexttypes array - Context types: value string, label string
     * editagentid int - Agent to open in the form when the page loads; 0 for none
@@ -50,6 +53,7 @@
         "roles": [{"id": 5, "name": "Student"}],
         "approvablewrites": [{"name": "core_message_send_instant_messages", "checked": false}],
         "approvedwriteshelp": "Web service functions that change data and that this agent may run without your confirmation.",
+        "tiles": [{"key": "agents", "label": "Agents", "valueclass": ""}],
         "schedules": [{"value": "0 * * * *", "label": "Every hour"}, {"value": "custom", "label": "Custom"}],
         "contexttypes": [{"value": "site", "label": "Site"}],
         "editagentid": 0,
@@ -61,20 +65,36 @@
         {{$icon}}{{#pix}} i/report, core {{/pix}}{{/icon}}
         {{$color}}indigo{{/color}}
         {{$title}}{{#str}} agent_summary, local_jedomi {{/str}}{{/title}}
+        {{$actions}}<span class="small text-muted">{{#str}} agent_summary_note, local_jedomi {{/str}}</span>{{/actions}}
         {{$body}}
+            <div class="local_jedomi-admin-tiles mb-3">
+                {{#tiles}}
+                <div class="local_jedomi-admin-tile">
+                    <span class="local_jedomi-admin-tile-label">{{label}}</span>
+                    <span class="local_jedomi-admin-tile-value {{valueclass}}" data-region="local_jedomi/admin/agents/tile" data-tile="{{key}}">-</span>
+                </div>
+                {{/tiles}}
+            </div>
             <div class="row">
-                <div class="col-md-4">
-                    <div class="local_jedomi-admin-chart"><canvas data-region="local_jedomi/admin/agents/chart" data-chart="role"></canvas></div>
-                    <p class="text-center text-muted small mt-2">{{#str}} agent_by_role, local_jedomi {{/str}}</p>
+                <div class="col-lg-7 mb-3">
+                    <div class="local_jedomi-admin-chart-box">
+                        <h6 class="local_jedomi-admin-chart-title">{{#str}} agent_by_role, local_jedomi {{/str}}</h6>
+                        <div class="local_jedomi-admin-chart"><canvas data-region="local_jedomi/admin/agents/chart" data-chart="role"></canvas></div>
+                        <p class="text-muted d-none" data-region="local_jedomi/admin/agents/chart-empty" data-chart="role">{{#str}} agent_chart_no_data, local_jedomi {{/str}}</p>
+                    </div>
                 </div>
-                <div class="col-md-4">
-                    <div class="local_jedomi-admin-chart"><canvas data-region="local_jedomi/admin/agents/chart" data-chart="status"></canvas></div>
-                    <p class="text-center text-muted small mt-2">{{#str}} agent_by_status, local_jedomi {{/str}}</p>
+                <div class="col-lg-5 mb-3">
+                    <div class="local_jedomi-admin-chart-box">
+                        <h6 class="local_jedomi-admin-chart-title">{{#str}} agent_by_status, local_jedomi {{/str}}</h6>
+                        <div class="local_jedomi-admin-chart"><canvas data-region="local_jedomi/admin/agents/chart" data-chart="status"></canvas></div>
+                        <p class="text-muted d-none" data-region="local_jedomi/admin/agents/chart-empty" data-chart="status">{{#str}} agent_chart_no_data, local_jedomi {{/str}}</p>
+                    </div>
                 </div>
-                <div class="col-md-4">
-                    <div class="local_jedomi-admin-chart"><canvas data-region="local_jedomi/admin/agents/chart" data-chart="executions"></canvas></div>
-                    <p class="text-center text-muted small mt-2">{{#str}} agent_executions_30d, local_jedomi {{/str}}</p>
-                </div>
+            </div>
+            <div class="local_jedomi-admin-chart-box">
+                <h6 class="local_jedomi-admin-chart-title">{{#str}} agent_executions_per_day, local_jedomi {{/str}} <span class="text-muted font-weight-normal fw-normal">({{#str}} agent_last_30_days, local_jedomi {{/str}})</span></h6>
+                <div class="local_jedomi-admin-chart local_jedomi-admin-chart-wide"><canvas data-region="local_jedomi/admin/agents/chart" data-chart="executions"></canvas></div>
+                <p class="text-muted d-none" data-region="local_jedomi/admin/agents/chart-empty" data-chart="executions">{{#str}} agent_chart_no_data, local_jedomi {{/str}}</p>
             </div>
         {{/body}}
     {{/ local_jedomi/admin/card }}

@@ -13,143 +13,210 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
+
 /**
- * Small canvas charts of the Agents tab.
+ * Charts of the Agents tab, drawn with the Chart.js library of Moodle.
  *
  * @module     local_jedomi/local/admin/charts
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-/** @type {string[]} Series colours. */
-const COLORS = ['#4f46e5', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'];
+import Chart from 'core/chartjs';
+
+/** @type {number} Size in pixels of every text of a chart. */
+const FONT_SIZE = 13;
+
+/** @type {string[]} Colours of the slices of the role chart. */
+const ROLE_COLORS = ['#7c3aed', '#0f6cbf', '#f59e0b', '#14b8a6', '#ec4899', '#84cc16', '#ef4444', '#6366f1'];
+
+/** @type {string} Colour of an enabled agent. */
+const ENABLED_COLOR = '#198754';
+
+/** @type {string} Colour of a disabled agent. */
+const DISABLED_COLOR = '#adb5bd';
+
+/** @type {string} Colour of the successful runs. */
+const SUCCESS_COLOR = '#7c3aed';
+
+/** @type {string} Colour of the failed runs. */
+const FAILED_COLOR = '#dc3545';
+
+/** @type {{size: number}} Font of ticks, legends and tooltips. */
+const font = {size: FONT_SIZE};
 
 /**
- * Size the canvas to its container and return a cleared drawing context.
+ * Draw a chart on a canvas, replacing the one it had.
  *
  * @param {HTMLCanvasElement} canvas Chart canvas.
- * @returns {CanvasRenderingContext2D}
+ * @param {Object} config Chart.js configuration.
+ * @returns {Chart}
  */
-const prepare = (canvas) => {
-    const parent = canvas.parentElement;
-    canvas.width = (parent ? parent.clientWidth : 200) || 200;
-    canvas.height = (parent ? parent.clientHeight : 160) || 160;
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    return ctx;
+const draw = (canvas, config) => {
+    const previous = Chart.getChart(canvas);
+    if (previous) {
+        previous.destroy();
+    }
+    return new Chart(canvas, config);
 };
 
 /**
- * Draw a centred message instead of a chart.
+ * Remove the chart of a canvas, if it has one.
  *
- * @param {HTMLCanvasElement|null} canvas Chart canvas.
- * @param {string} message Text to show.
+ * @param {HTMLCanvasElement} canvas Chart canvas.
  */
-export const drawMessage = (canvas, message) => {
-    if (!canvas) {
-        return;
+export const clear = (canvas) => {
+    const previous = Chart.getChart(canvas);
+    if (previous) {
+        previous.destroy();
     }
-    const ctx = prepare(canvas);
-    ctx.fillStyle = '#9ca3af';
-    ctx.font = '12px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(message, canvas.width / 2, canvas.height / 2);
 };
 
 /**
- * Draw a pie chart with a legend.
+ * Readable date of a day.
  *
- * @param {HTMLCanvasElement|null} canvas Chart canvas.
- * @param {Array<{label: string, count: number}>} data Slices.
- * @param {string} nodata Text shown when there is no data.
+ * @param {string} day Day as Y-m-d.
+ * @param {boolean} full Whether to include the year.
+ * @returns {string}
  */
-export const drawPie = (canvas, data, nodata) => {
-    if (!canvas) {
-        return;
-    }
-    const total = (data || []).reduce((sum, item) => sum + (parseInt(item.count, 10) || 0), 0);
-    if (!total) {
-        drawMessage(canvas, nodata);
-        return;
-    }
-    const ctx = prepare(canvas);
-    const cx = canvas.width / 2;
-    const cy = canvas.height / 2 - 10;
-    const radius = Math.min(cx, cy) - 5;
-    let start = -Math.PI / 2;
-    data.forEach((item, i) => {
-        const angle = (item.count / total) * 2 * Math.PI;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, radius, start, start + angle);
-        ctx.closePath();
-        ctx.fillStyle = COLORS[i % COLORS.length];
-        ctx.fill();
-        if (angle > 0.3) {
-            const middle = start + angle / 2;
-            ctx.fillStyle = '#fff';
-            ctx.font = 'bold 10px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(Math.round(item.count / total * 100) + '%',
-                cx + Math.cos(middle) * radius * 0.6, cy + Math.sin(middle) * radius * 0.6);
-        }
-        start += angle;
+const formatDay = (day, full = false) => {
+    const date = new Date(day + 'T12:00:00');
+    const options = full ? {day: 'numeric', month: 'long', year: 'numeric'} : {day: 'numeric', month: 'short'};
+    return date.toLocaleDateString(document.documentElement.lang || undefined, options);
+};
+
+/**
+ * Options shared by the charts that have a time axis of days.
+ *
+ * @param {Array<{day: string}>} days Days of the chart, in order.
+ * @param {boolean} stacked Whether the bars are stacked.
+ * @returns {Object}
+ */
+const dayOptions = (days, stacked) => ({
+    responsive: true,
+    maintainAspectRatio: false,
+    scales: {
+        x: {
+            stacked,
+            grid: {display: false},
+            ticks: {
+                font,
+                autoSkip: true,
+                maxTicksLimit: 10,
+                maxRotation: 0,
+                callback: (value) => formatDay(days[value].day),
+            },
+        },
+        y: {stacked, beginAtZero: true, ticks: {font, precision: 0}},
+    },
+    plugins: {
+        legend: {display: stacked, position: 'bottom', labels: {font}},
+        tooltip: {
+            titleFont: font,
+            bodyFont: font,
+            callbacks: {title: (items) => formatDay(days[items[0].dataIndex].day, true)},
+        },
+    },
+});
+
+/**
+ * Doughnut of the agents by role, with its legend on the right showing "Role: N".
+ *
+ * @param {HTMLCanvasElement} canvas Chart canvas.
+ * @param {Array<{label: string, count: number}>} pairs Roles and their number of agents.
+ */
+export const drawRoles = (canvas, pairs) => {
+    draw(canvas, {
+        type: 'doughnut',
+        data: {
+            labels: pairs.map((pair) => pair.label),
+            datasets: [{
+                data: pairs.map((pair) => pair.count),
+                backgroundColor: pairs.map((pair, index) => ROLE_COLORS[index % ROLE_COLORS.length]),
+            }],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    position: 'right',
+                    labels: {
+                        font,
+                        generateLabels: (chart) => Chart.defaults.plugins.legend.labels.generateLabels(chart)
+                            .map((item) => ({...item, text: item.text + ': ' + chart.data.datasets[0].data[item.index]})),
+                    },
+                },
+                tooltip: {titleFont: font, bodyFont: font},
+            },
+        },
     });
-    let legendy = 5;
-    data.forEach((item, i) => {
-        ctx.fillStyle = COLORS[i % COLORS.length];
-        ctx.fillRect(4, legendy, 8, 8);
-        ctx.fillStyle = '#374151';
-        ctx.font = '9px sans-serif';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillText((item.label || '') + ' (' + item.count + ')', 15, legendy);
-        legendy += 13;
+};
+
+/**
+ * Horizontal bars of the agents by status: enabled in green, disabled in grey.
+ *
+ * @param {HTMLCanvasElement} canvas Chart canvas.
+ * @param {Array<{label: string, count: number}>} pairs Statuses (enabled first) and their number of agents.
+ */
+export const drawStatus = (canvas, pairs) => {
+    draw(canvas, {
+        type: 'bar',
+        data: {
+            labels: pairs.map((pair) => pair.label),
+            datasets: [{
+                data: pairs.map((pair) => pair.count),
+                backgroundColor: pairs.map((pair, index) => (index === 0 ? ENABLED_COLOR : DISABLED_COLOR)),
+            }],
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: {beginAtZero: true, ticks: {font, precision: 0}},
+                y: {grid: {display: false}, ticks: {font}},
+            },
+            plugins: {legend: {display: false}, tooltip: {titleFont: font, bodyFont: font}},
+        },
     });
 };
 
 /**
- * Draw a bar chart with labels and values.
+ * Bars of the executions per day.
  *
- * @param {HTMLCanvasElement|null} canvas Chart canvas.
- * @param {Array<{label: string, count: number}>} data Bars.
- * @param {string} nodata Text shown when there is no data.
+ * @param {HTMLCanvasElement} canvas Chart canvas.
+ * @param {Array<{day: string, count: number}>} days Days in order and their executions.
+ * @param {string} label Name of the series, shown in the tooltip.
  */
-export const drawBar = (canvas, data, nodata) => {
-    if (!canvas) {
-        return;
-    }
-    if (!data || !data.length) {
-        drawMessage(canvas, nodata);
-        return;
-    }
-    const ctx = prepare(canvas);
-    const pad = {t: 20, b: 18, l: 5, r: 5};
-    const width = canvas.width - pad.l - pad.r;
-    const height = canvas.height - pad.t - pad.b;
-    const slot = width / data.length;
-    const barwidth = Math.min(28, slot - 2);
-    const max = data.reduce((m, item) => Math.max(m, parseInt(item.count, 10) || 0), 1);
-    data.forEach((item, i) => {
-        const value = parseInt(item.count, 10) || 0;
-        const barheight = (value / max) * height;
-        const x = pad.l + slot * i + (slot - barwidth) / 2;
-        const y = pad.t + height - barheight;
-        ctx.fillStyle = COLORS[i % COLORS.length];
-        ctx.fillRect(x, y, barwidth, barheight);
-        ctx.fillStyle = '#374151';
-        ctx.font = '8px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
-        let label = item.label || '';
-        if (label.length > 8) {
-            label = label.substring(0, 8) + '…';
-        }
-        ctx.fillText(label, x + barwidth / 2, canvas.height - pad.b + 3);
-        ctx.fillStyle = '#6b7280';
-        ctx.font = 'bold 9px sans-serif';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(String(value), x + barwidth / 2, y - 1);
+export const drawExecutions = (canvas, days, label) => {
+    draw(canvas, {
+        type: 'bar',
+        data: {
+            labels: days.map((item) => item.day),
+            datasets: [{label, data: days.map((item) => item.count), backgroundColor: SUCCESS_COLOR}],
+        },
+        options: dayOptions(days, false),
+    });
+};
+
+/**
+ * Stacked bars of the successful and failed executions of an agent per day.
+ *
+ * @param {HTMLCanvasElement} canvas Chart canvas.
+ * @param {Array<{day: string, success: number, failed: number}>} days Days in order and their executions.
+ * @param {{success: string, failed: string}} labels Names of the two series.
+ */
+export const drawRuns = (canvas, days, labels) => {
+    draw(canvas, {
+        type: 'bar',
+        data: {
+            labels: days.map((item) => item.day),
+            datasets: [
+                {label: labels.success, data: days.map((item) => item.success), backgroundColor: SUCCESS_COLOR},
+                {label: labels.failed, data: days.map((item) => item.failed), backgroundColor: FAILED_COLOR},
+            ],
+        },
+        options: dayOptions(days, true),
     });
 };
