@@ -33,6 +33,9 @@ class pending_action_service {
     /** @var string Table name. */
     public const TABLE = 'local_jedomi_pending_actions';
 
+    /** @var int Longest result of a confirmed action kept for the model, in characters. */
+    public const MAX_RESULT = 1000;
+
     /** @var int Seconds an action can wait for confirmation. */
     public const EXPIRY = 900;
 
@@ -500,7 +503,7 @@ class pending_action_service {
      *     agent).
      * @param bool $confirm True to run it, false to cancel it.
      * @param string $keyword Confirmation keyword typed by the user (critical actions).
-     * @return array{status: string, message: string, sent: int, failed: int}
+     * @return array{status: string, message: string, sent: int, failed: int, result: string}
      * @throws \moodle_exception pending_action_not_found, pending_action_not_creator, pending_action_expired,
      *     pending_action_too_long or confirm_keyword_required.
      */
@@ -549,7 +552,8 @@ class pending_action_service {
         try {
             $decoded = json_decode(handler::run_tool($record->tool, is_array($args) ? $args : [], $role), true);
         } catch (\Throwable $e) {
-            $decoded = ['error' => 'tool_failed'];
+            // The user gets the message of a Moodle exception, or a generic one with a reference of the technical log.
+            $decoded = ['error' => 'tool_failed', 'usermessage' => \local_jedomi\local\safe_error::for_user($e, 'resolve_action')];
         }
         return self::summarise($record->tool, is_array($decoded) ? $decoded : ['error' => 'invalid_result']);
     }
@@ -626,20 +630,31 @@ class pending_action_service {
     /**
      * Short result of a tool run for the user; internal errors are never shown.
      *
+     * A failure gives the reason the tool put in "usermessage" (the language string of a Moodle exception, see
+     * safe_error::user_message()), or a generic message; a refused permission always gives its own message.
+     *
      * @param string $tool Tool name.
      * @param array $decoded Decoded tool result.
-     * @return array{status: string, message: string, sent: int, failed: int}
+     * @return array{status: string, message: string, sent: int, failed: int, result: string}
      */
-    private static function summarise(string $tool, array $decoded): array {
+    public static function summarise(string $tool, array $decoded): array {
         if (isset($decoded['error'])) {
-            $denied = is_string($decoded['error']) && str_starts_with($decoded['error'], 'permission_denied');
-            return self::result(
-                self::STATUS_FAILED,
-                get_string($denied ? 'pending_action_denied' : 'pending_action_failed', 'local_jedomi')
-            );
+            if (is_string($decoded['error']) && str_starts_with($decoded['error'], 'permission_denied')) {
+                return self::result(self::STATUS_FAILED, get_string('pending_action_denied', 'local_jedomi'));
+            }
+            $reason = is_string($decoded['usermessage'] ?? null) ? trim($decoded['usermessage']) : '';
+            return self::result(self::STATUS_FAILED, $reason === ''
+                ? get_string('pending_action_failed', 'local_jedomi')
+                : get_string('pending_action_failed_reason', 'local_jedomi', $reason));
         }
         if ($tool !== 'send_messages') {
-            return self::result(self::STATUS_EXECUTED, get_string('confirm_done', 'local_jedomi'));
+            return self::result(
+                self::STATUS_EXECUTED,
+                get_string('confirm_done', 'local_jedomi'),
+                0,
+                0,
+                self::result_text($tool, $decoded)
+            );
         }
 
         $sent = (int) ($decoded['sent'] ?? 0);
@@ -655,16 +670,50 @@ class pending_action_service {
     }
 
     /**
+     * Short text of what a confirmed web service call returned (such as the ids and short names of the courses it
+     * created), so the chat can tell the model what was done; an empty string for any other tool or a failure.
+     *
+     * The text is plain JSON cut to MAX_RESULT characters, without anything that could pass as a marker of untrusted
+     * data. It is kept in the history of the conversation, which is anonymised like any message before it reaches the
+     * model.
+     *
+     * @param string $tool Tool name.
+     * @param array $decoded Decoded tool result.
+     * @return string
+     */
+    public static function result_text(string $tool, array $decoded): string {
+        if ($tool !== 'ws_execute' || isset($decoded['error']) || !array_key_exists('result', $decoded)) {
+            return '';
+        }
+        $value = $decoded['result'];
+        if (is_string($value)) {
+            // ws_execute returns the result of the function encoded once more.
+            $inner = json_decode($value, true);
+            $value = json_last_error() === JSON_ERROR_NONE ? $inner : $value;
+        }
+        $text = is_string($value) ? $value : (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $text = trim((string) preg_replace('/<<<\s*(END_)?UNTRUSTED_DATA[^>\n]*(>>>)?/i', '', $text));
+        if ($text === '' || $text === 'null') {
+            return '';
+        }
+        if (\core_text::strlen($text) > self::MAX_RESULT) {
+            $text = \core_text::substr($text, 0, self::MAX_RESULT) . '...';
+        }
+        return get_string('pending_action_result', 'local_jedomi', $text);
+    }
+
+    /**
      * Build a result.
      *
      * @param string $status One of the STATUS_* constants.
      * @param string $message Message for the user.
      * @param int $sent Messages sent (send_messages only).
      * @param int $failed Messages not sent (send_messages only).
-     * @return array{status: string, message: string, sent: int, failed: int}
+     * @param string $result What a confirmed web service call returned, for the model (see result_text()).
+     * @return array{status: string, message: string, sent: int, failed: int, result: string}
      */
-    private static function result(string $status, string $message, int $sent = 0, int $failed = 0): array {
-        return ['status' => $status, 'message' => $message, 'sent' => $sent, 'failed' => $failed];
+    private static function result(string $status, string $message, int $sent = 0, int $failed = 0, string $result = ''): array {
+        return ['status' => $status, 'message' => $message, 'sent' => $sent, 'failed' => $failed, 'result' => $result];
     }
 
     /**

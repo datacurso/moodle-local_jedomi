@@ -38,9 +38,11 @@ const resolveAction = async(id, confirm, keyword = '') => {
     }])[0];
 };
 
-// A short note keeps the outcome in the conversation, so the next answer knows it.
-const addActionNote = (pending, message) => {
-    state.conversation.push({role: 'assistant', content: `${pending.description} — ${message}`});
+// A short note keeps the outcome in the conversation, so the next answer knows it: the message (with the reason of a
+// failure) and, for a confirmed web service call, the short result the server returns (such as the ids it created).
+const addActionNote = (pending, message, result = '') => {
+    const detail = typeof result === 'string' && result.trim() ? `\n${result.trim()}` : '';
+    state.conversation.push({role: 'assistant', content: `${pending.description} — ${message}${detail}`});
     saveConversation();
 };
 
@@ -84,7 +86,7 @@ export const buildActionConfirmUI = (pending) => {
             const icon = result.status === 'executed' ? '✅ ' : (result.status === 'cancelled' ? '' : '❌ ');
             const note = isSend && result.status === 'executed' ? (CS.messages_recipients_note || '') : '';
             showDone(icon + result.message, note);
-            addActionNote(pending, result.message);
+            addActionNote(pending, result.message, result.result || '');
         } catch (e) {
             const message = e?.message || CS.unknown_error || '';
             showDone('❌ ' + message);

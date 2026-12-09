@@ -255,6 +255,35 @@ final class resolve_action_test extends \advanced_testcase {
     }
 
     /**
+     * A confirmed web service call returns its result, and a failed one the reason the user may read; an older client
+     * that ignores the result still gets the same status and message.
+     */
+    public function test_web_service_call_returns_its_result_or_reason(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $categoryid = (int) \core_course_category::get_default()->id;
+        $hold = fn(string $shortname) => pending_action_service::hold((int) get_admin()->id, 'ws_execute', [
+            'wsname' => 'core_course_create_courses',
+            'params' => json_encode(['courses' => [['fullname' => 'New', 'shortname' => $shortname, 'categoryid' => $categoryid]]]),
+        ])['id'];
+
+        $done = $this->resolve($hold('wsresult1'), true, $this->keyword());
+        $failed = $this->resolve($hold('wsresult1'), true, $this->keyword());
+
+        $this->assertSame('executed', $done['status']);
+        $this->assertStringContainsString('wsresult1', $done['result']);
+        $this->assertStringContainsString((string) $DB->get_field('course', 'id', ['shortname' => 'wsresult1']), $done['result']);
+        $this->assertSame('failed', $failed['status']);
+        $this->assertSame(get_string(
+            'pending_action_failed_reason',
+            'local_jedomi',
+            get_string('shortnametaken', 'error', 'wsresult1')
+        ), $failed['message']);
+        $this->assertSame('', $failed['result']);
+    }
+
+    /**
      * MDL-UNIT-096: sending messages reports the sent and the failed ones.
      * MDL-INT-049: confirming the sending delivers to the valid recipient and reports exact sent and failed counts.
      * A5: confirming send_messages sends the messages and reports sent and failed.

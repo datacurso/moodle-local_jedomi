@@ -124,7 +124,8 @@ class system_message {
 
         $content .= "WS PATH:\n";
         $content .= "- ws_search(query in ENGLISH) → pick best match → ws_describe(exact name) → ws_execute with ALL * fields.\n";
-        $content .= "- Batch operations: call ws_execute MULTIPLE times. No bulk function.\n";
+        $content .= "- Several records of the same kind (courses, users, categories, enrolments...): when the function"
+            . " accepts a list, make ONE ws_execute call with all of them in the list instead of one call per record.\n";
         $content .= "- Once you have a match, stop exploring.\n";
         $content .= "- RETRY STRATEGY: If ws_execute returns \"Missing required key\""
             . " or \"Detectado valor de parámetro no válido\" for a field NOT marked with *,"
@@ -179,6 +180,9 @@ class system_message {
             $content .= "- create_agent, delete_agent, admin_execute, ws_execute with a write function and send_messages"
                 . " wait for the user's confirmation in the chat before they run."
                 . " Call the tool once with the final arguments; do not ask for confirmation in text first.\n";
+            // The chat holds only the first write of an answer (handler::run_rounds); the others are not run.
+            $content .= "- Only one write action can be confirmed per answer: the other writes of the same answer are"
+                . " not run. To write several records of the same kind, put them all in the list of one ws_execute call.\n";
         }
         $content .= "- send_messages(user_ids, message), when available, sends Moodle internal messages:"
             . " find the recipients' user ids first.\n";
@@ -187,7 +191,8 @@ class system_message {
 
         $content .= "GENERAL RULES:\n";
         $content .= "- Never invent data.\n";
-        $content .= "- ALWAYS exclude course ID 1 (site home) and guest user from any operation.\n";
+        $content .= "- ALWAYS exclude course ID 1 (site home) and guest user from any operation,"
+            . " except admin_execute(create_mod), which may create an activity on the site home (courseid 1).\n";
         $content .= "- If a tool fails, retry once (adjust params if applicable,"
             . " see WS PATH for WS-specific retry). If it fails again, stop and report.\n";
         $content .= "- If you have enough data, stop and respond.\n";

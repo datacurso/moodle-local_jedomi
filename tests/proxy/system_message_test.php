@@ -44,6 +44,22 @@ final class system_message_test extends \advanced_testcase {
     }
 
     /**
+     * Several records of the same kind are written with one web service call: only one write per answer is confirmed.
+     */
+    public function test_several_records_of_a_kind_go_in_one_web_service_call(): void {
+        $this->resetAfterTest();
+
+        $staff = system_message::build('admin', [])['content'];
+        $visitor = system_message::build(\local_jedomi\local\access::VISITOR_ROLE, [])['content'];
+
+        $this->assertStringContainsString('make ONE ws_execute call with all of them in the list', $staff);
+        $this->assertStringContainsString('Only one write action can be confirmed per answer', $staff);
+        $this->assertStringNotContainsString('call ws_execute MULTIPLE times', $staff);
+        $this->assertStringNotContainsString('make ONE ws_execute call', $visitor);
+        $this->assertStringNotContainsString('Only one write action can be confirmed per answer', $visitor);
+    }
+
+    /**
      * MDL-UNIT-046: the send_messages description limits it to explicit requests to send or notify.
      */
     public function test_send_messages_description_limits_it_to_explicit_requests(): void {

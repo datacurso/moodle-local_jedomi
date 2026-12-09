@@ -114,6 +114,19 @@ final class safe_error_test extends \advanced_testcase {
     }
 
     /**
+     * JEDOMI-SEC-009: the reason a user may read is the language string of a Moodle exception, never its debug
+     * information; a database exception or any other error has no such reason.
+     */
+    public function test_user_message_is_given_only_for_moodle_exceptions(): void {
+        $moodle = new \moodle_exception('shortnametaken', 'error', '', 'taken', 'SELECT secret FROM {course}');
+        $this->assertSame(get_string('shortnametaken', 'error', 'taken'), safe_error::user_message($moodle));
+
+        $this->assertNull(safe_error::user_message(new \moodle_exception('nosuchstringatall', 'local_jedomi')));
+        $this->assertNull(safe_error::user_message(new \dml_read_exception('Raw marker', 'SELECT secret FROM x')));
+        $this->assertNull(safe_error::user_message(new \RuntimeException('Raw marker')));
+    }
+
+    /**
      * JEDOMI-SEC-009: the browser summary shows an error code, and a generic text for anything longer.
      */
     public function test_summary_shows_codes_only(): void {

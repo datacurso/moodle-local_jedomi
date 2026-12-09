@@ -1062,12 +1062,18 @@ class handler {
             // JEDOMI-SEC-009: the log gets the class and the error code, the model a message without debug details.
             \local_jedomi_log('WS_EXECUTE_ERROR', ['wsname' => $wsname ?? '']
                 + \local_jedomi\local\safe_error::log_context($e));
-            return json_encode([
+            $error = [
                 'error'    => get_string('error_ws_execute_failed', 'local_jedomi', \local_jedomi\local\safe_error::for_model($e)),
                 'wsname'   => $wsname ?? '',
                 'params'   => $params ?? '{}',
                 'errclass' => get_class($e),
-            ]);
+            ];
+            // The reason the user may read when a confirmed call fails (pending_action_service::summarise()).
+            $usermessage = \local_jedomi\local\safe_error::user_message($e);
+            if ($usermessage !== null) {
+                $error['usermessage'] = $usermessage;
+            }
+            return json_encode($error);
         }
     }
 

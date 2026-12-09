@@ -96,6 +96,11 @@ class resolve_action extends external_api {
             'message' => new external_value(PARAM_TEXT, 'Short result for the user'),
             'sent' => new external_value(PARAM_INT, 'Messages sent (send_messages only)'),
             'failed' => new external_value(PARAM_INT, 'Messages not sent (send_messages only)'),
+            'result' => new external_value(
+                PARAM_TEXT,
+                'Short result of a confirmed web service call for the model; empty otherwise',
+                VALUE_OPTIONAL
+            ),
         ]);
     }
 }

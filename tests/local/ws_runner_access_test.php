@@ -70,6 +70,42 @@ final class ws_runner_access_test extends \advanced_testcase {
     }
 
     /**
+     * A function that opens its own delegated transaction and fails before committing it leaves no transaction open, with
+     * or without the transaction of the runner, so what the request writes afterwards is kept.
+     *
+     * @dataProvider in_transaction_provider
+     * @param bool $intransaction Run the call inside the transaction of the runner.
+     */
+    public function test_failed_call_leaves_no_transaction_open(bool $intransaction): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->getDataGenerator()->create_course(['shortname' => 'taken']);
+        $course = ['fullname' => 'Copy', 'shortname' => 'taken', 'categoryid' => (int) \core_course_category::get_default()->id];
+
+        try {
+            ws_runner::call(ws_runner::resolve('core_course_create_courses'), ['courses' => [$course]], $intransaction);
+            $this->fail('The duplicated short name was accepted.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('shortnametaken', $e->errorcode);
+        }
+
+        $this->assertFalse($DB->is_transaction_started());
+        $DB->insert_record('config_plugins', (object) ['plugin' => 'local_jedomi', 'name' => 'probe', 'value' => 'kept']);
+        $this->assertTrue($DB->record_exists('config_plugins', ['plugin' => 'local_jedomi', 'name' => 'probe']));
+        $this->assertFalse($DB->record_exists('course', ['fullname' => 'Copy']));
+    }
+
+    /**
+     * Runs with and without the transaction of the runner.
+     *
+     * @return array
+     */
+    public static function in_transaction_provider(): array {
+        return ['without runner transaction' => [false], 'with runner transaction' => [true]];
+    }
+
+    /**
      * A user who holds none of the capabilities a function declares is refused before the function runs.
      */
     public function test_call_refuses_a_user_without_any_declared_capability(): void {

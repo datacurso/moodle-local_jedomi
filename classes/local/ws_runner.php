@@ -426,6 +426,8 @@ class ws_runner {
             $name = $parameter->getName();
             $callargs[] = array_key_exists($name, $args) ? $args[$name] : $parameter->getDefaultValue();
         }
+        // A transaction the caller opened before is left to the caller; only the ones opened by this call are closed.
+        $callerstransaction = $DB->is_transaction_started();
         $transaction = $intransaction ? $DB->start_delegated_transaction() : null;
         // As call_external_function(): the function runs with a fresh $PAGE and $COURSE, restored afterwards, so the
         // context it sets (validate_context()) does not leak into the caller or the next call.
@@ -447,7 +449,12 @@ class ws_runner {
                 $transaction->allow_commit();
             }
         } catch (\Throwable $e) {
-            if ($transaction) {
+            if (!$callerstransaction && $DB->is_transaction_started()) {
+                // A function that opens its own delegated transaction and throws before allow_commit() (such as
+                // core_course_external::create_courses()) leaves it open, and so would ours under it: everything the
+                // request writes afterwards (the log of the confirmation) would be rolled back at its end.
+                $DB->force_transaction_rollback();
+            } else if ($transaction && !$transaction->is_disposed()) {
                 try {
                     $transaction->rollback($e);
                     // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch -- rollback() throws $e again.
