@@ -116,11 +116,13 @@ class admin_settings_service {
      *
      * @param string $mode One of {@see self::COURSE_MODES}; anything else is stored as "all".
      * @param array $courseids Course ids; values that are not positive integers are dropped.
+     * @param string|null $adherence Site default course adherence level (3486); null leaves it as it is, and a level that
+     *     does not exist is stored as the default level.
      * @return void
      * @throws \moodle_exception error_course_include_empty for "only the selected courses" without a course (REL-001),
      *     which would leave every course outside Jedomi; nothing is saved then.
      */
-    public static function save_course_settings(string $mode, array $courseids): void {
+    public static function save_course_settings(string $mode, array $courseids, ?string $adherence = null): void {
         if (!in_array($mode, self::COURSE_MODES, true)) {
             $mode = 'all';
         }
@@ -130,6 +132,11 @@ class admin_settings_service {
         }
         self::save_logged('course_mode', $mode);
         self::save_logged('course_list', implode(',', $ids));
+        if ($adherence !== null) {
+            self::save_logged('adherence_default', in_array($adherence, \local_jedomi\local\course_adherence::LEVELS, true)
+                ? $adherence
+                : \local_jedomi\local\course_adherence::DEFAULT_LEVEL);
+        }
         \local_jedomi\event\settings_updated::create_for_tab('course')->trigger();
     }
 

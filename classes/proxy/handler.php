@@ -162,11 +162,29 @@ class handler {
 
         $voicemode = !empty($input['voice_mode']) && \local_jedomi\ai\model_settings::is_voice_enabled();
         $system = system_message::build($role, $spt, $context, $voicemode);
+        // Course adherence (3486): a student in a course is limited by the level of the course, in the instructions and
+        // in the code below; teachers, managers and the pages outside a course are not.
+        $adherence = \local_jedomi\local\course_adherence::level_for_user($courseid, $userid);
+        if ($adherence !== null && \local_jedomi\local\course_adherence::instructions($adherence) !== '') {
+            $system['content'] .= "\n\n" . \local_jedomi\local\course_adherence::instructions($adherence);
+        }
         // The signed course is also the context the tools of other plugins are offered in.
         $requestcontext = $courseid > SITEID
             ? (\context_course::instance($courseid, IGNORE_MISSING) ?: \context_system::instance())
             : \context_system::instance();
-        if (self::run(array_merge([$system], $messages), $role, $userid, $anonymizer, $requestcontext, $courseid, $reportcomponent, $reportfunctions)) {
+        if (
+            self::run(
+                array_merge([$system], $messages),
+                $role,
+                $userid,
+                $anonymizer,
+                $requestcontext,
+                $courseid,
+                $reportcomponent,
+                $reportfunctions,
+                $adherence
+            )
+        ) {
             // Audit trail without the conversation: who was answered, where and through which channel.
             \local_jedomi\event\chat_answered::create_for_channel('web', $requestcontext, $userid)->trigger();
         }
@@ -382,6 +400,8 @@ class handler {
      *                           report no tool gives data of particular students
      *                           ({@see \local_jedomi\local\report_privacy}).
      * @param string[] $reportfunctions Functions that report may run, signed in the permissions.
+     * @param string|null $adherence Course adherence level that limits the user ({@see \local_jedomi\local\course_adherence});
+     *                           null when nothing limits the user.
      * @return bool True when an answer of the AI was sent to the user, false on an error or a stopped answer.
      */
     public static function run(
@@ -392,7 +412,8 @@ class handler {
         ?\context $toolcontext = null,
         int $courseid = 0,
         string $reportcomponent = '',
-        array $reportfunctions = []
+        array $reportfunctions = [],
+        ?string $adherence = null
     ): bool {
         require_once(__DIR__ . '/../../lib.php');
         \local_jedomi_log('RUN_START', ['role' => $role, 'user_message_count' => count($messages)]);
@@ -405,7 +426,18 @@ class handler {
             self::send_event(['_jedomi_heartbeat' => ['elapsed' => self::now() - $started]]);
         }, $abortcheck);
         try {
-            return self::run_rounds($messages, $role, $userid, $anonymizer, $started, $toolcontext, $courseid, $reportcomponent, $reportfunctions);
+            return self::run_rounds(
+                $messages,
+                $role,
+                $userid,
+                $anonymizer,
+                $started,
+                $toolcontext,
+                $courseid,
+                $reportcomponent,
+                $reportfunctions,
+                $adherence
+            );
         } finally {
             \local_jedomi\ai\heartbeat::stop();
         }
@@ -433,6 +465,7 @@ class handler {
      * @param string $reportcomponent Component of the report page the chat is open on (no data of particular students);
      *                           '' for any other page.
      * @param string[] $reportfunctions Functions that report may run.
+     * @param string|null $adherence Course adherence level that limits the user; null when nothing limits the user.
      * @return bool True when an answer of the AI was sent to the user.
      */
     private static function run_rounds(
@@ -444,8 +477,13 @@ class handler {
         ?\context $toolcontext,
         int $courseid = 0,
         string $reportcomponent = '',
-        array $reportfunctions = []
+        array $reportfunctions = [],
+        ?string $adherence = null
     ): bool {
+        // The level sets the temperature of every AI call of the question; null leaves the model default.
+        $temperature = $adherence !== null ? \local_jedomi\local\course_adherence::temperature($adherence) : null;
+        // Whether the answer is built on something a tool read in this question (the course notice depends on it).
+        $consulted = false;
 
         $tools = spt_validator::get_tool_definitions($role);
         if (message_service::can_send($userid)) {
@@ -509,7 +547,8 @@ class handler {
                 return false;
             }
             $remaining = $timelimit - $elapsed;
-            $response = self::call_ai($messages, $tools, $userid, $remaining < $configuredtimeout ? $remaining : null);
+            $timeout = $remaining < $configuredtimeout ? $remaining : null;
+            $response = self::call_ai($messages, $tools, $userid, $timeout, $temperature);
             if (\local_jedomi\ai\heartbeat::aborted()) {
                 // The browser closed the request while the AI answered: the call was aborted, nothing more is sent.
                 \local_jedomi_log('CLIENT_ABORTED', ['iteration' => $i, 'during' => 'ai_call']);
@@ -586,6 +625,9 @@ class handler {
                 \local_jedomi_log('AI_RESPONSE_TEXT', ['iteration' => $i, 'length' => mb_strlen($response['content'])]);
                 // No tool calls — stream the final response to the client, without markers it echoed (REL-003).
                 $answer = \local_jedomi\local\untrusted::strip_markers($response['content']);
+                if ($adherence !== null) {
+                    $answer = \local_jedomi\local\course_adherence::apply($answer, $adherence, $consulted);
+                }
                 self::stream_sse_content($anonymizer->restore($answer));
                 return true;
             }
@@ -701,6 +743,7 @@ class handler {
                 }
 
                 $figureturn->record($name, (string) $result, self::is_data_tool($name, $plugintools));
+                $consulted = $consulted || ($offered && $refusal === null && $unrestored === null);
 
                 // Send result summary to client.
                 echo "data: " . json_encode([
@@ -773,16 +816,23 @@ class handler {
      * @param  array $tools    OpenAI-format tool definitions.
      * @param  int   $userid   Moodle user the call is made for.
      * @param  int|null $timeout Total timeout of the call in seconds; null for the AI request timeout of the settings.
+     * @param  float|null $temperature Sampling temperature; null for the model default.
      * @return array           ['type'=>'text', 'content'=>'...']
      *                         ['type'=>'empty', 'finish_reason'=>'...'] for a final answer without text
      *                         ['type'=>'tool_calls', 'tool_calls'=>[...]]
      *                         ['type'=>'error', 'error'=>['code'=>'...', 'message'=>'...']]
      */
-    private static function call_ai(array $messages, array $tools, int $userid, ?int $timeout = null): array {
+    private static function call_ai(
+        array $messages,
+        array $tools,
+        int $userid,
+        ?int $timeout = null,
+        ?float $temperature = null
+    ): array {
         // With the custom service, the oldest history is dropped so the request fits in the context window of its model.
         $messages = \local_jedomi\ai\context_window::fit_for_custom_service($messages, $tools);
         try {
-            $answer = \local_jedomi\ai\client::instance()->complete($messages, $userid, $tools, $timeout);
+            $answer = \local_jedomi\ai\client::instance()->complete($messages, $userid, $tools, $timeout, $temperature);
         } catch (\Throwable $e) {
             return ['type' => 'error', 'error' => \local_jedomi\ai\error_message::from_exception($e)];
         }

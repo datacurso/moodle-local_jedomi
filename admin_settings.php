@@ -93,10 +93,17 @@ switch ($tab) {
         $form = new course_settings_form($pageurl);
         if ($data = $form->get_data()) {
             require_sesskey();
-            admin_settings_service::save_course_settings($data->course_mode, (array) ($data->course_ids ?? []));
+            admin_settings_service::save_course_settings(
+                $data->course_mode,
+                (array) ($data->course_ids ?? []),
+                (string) ($data->adherence_default ?? '')
+            );
             redirect($pageurl, $saved, null, notification::NOTIFY_SUCCESS);
         }
-        $form->set_data(admin_settings_service::get_course_settings());
+        $form->set_data(
+            admin_settings_service::get_course_settings()
+            + ['adherence_default' => \local_jedomi\local\course_adherence::site_default()]
+        );
         $content = new courses_tab($form->render());
         break;
 

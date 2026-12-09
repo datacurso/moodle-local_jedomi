@@ -429,6 +429,32 @@ function local_jedomi_extend_navigation(\global_navigation $nav): void {
 }
 
 /**
+ * Adds the "Jedomi" link to the "More" menu of a course, for who can edit the course (3486): the page where the level
+ * of adherence to the course is set. Courses outside Jedomi have no link.
+ *
+ * @param \navigation_node $navigation Course navigation node.
+ * @param stdClass $course Course.
+ * @param context $context Course context.
+ */
+function local_jedomi_extend_navigation_course(\navigation_node $navigation, stdClass $course, context $context): void {
+    $courseid = (int) $course->id;
+    if (
+        !\local_jedomi\local\course_adherence::can_configure($courseid)
+        || !\local_jedomi\course_access::is_course_in_jedomi($courseid)
+    ) {
+        return;
+    }
+    $navigation->add(
+        get_string('adherence_nav_link', 'local_jedomi'),
+        new moodle_url('/local/jedomi/course_adherence.php', ['id' => $courseid]),
+        navigation_node::TYPE_SETTING,
+        null,
+        'local_jedomi_adherence',
+        new pix_icon('i/settings', '')
+    );
+}
+
+/**
  * Adds a "Jedomi Telegram" link to the user profile navigation.
  * Only shown when Telegram is enabled and the user's role is allowed.
  *
