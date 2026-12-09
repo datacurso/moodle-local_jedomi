@@ -266,7 +266,8 @@ switch ($tab) {
                     'ip' => (int) $data->visitor_limit_ip,
                     'global' => (int) $data->visitor_limit_global,
                     'chars' => (int) $data->visitor_max_chars,
-                ]
+                ],
+                (int) $data->catalogue_upcoming_days
             );
             redirect($pageurl, $saved, null, notification::NOTIFY_SUCCESS);
         }

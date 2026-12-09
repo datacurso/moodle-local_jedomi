@@ -88,7 +88,7 @@ final class admin_settings_service_test extends \advanced_testcase {
         $this->assertSame(
             ['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30, 'sql_row_limit_web' => 100,
                 'chat_rate_limit' => 10, 'visitor_limit_session' => 20, 'visitor_limit_ip' => 40,
-                'visitor_limit_global' => 500, 'visitor_max_chars' => 1000],
+                'visitor_limit_global' => 500, 'visitor_max_chars' => 1000, 'catalogue_upcoming_days' => 90],
             admin_settings_service::get_general_settings()
         );
     }
@@ -111,9 +111,27 @@ final class admin_settings_service_test extends \advanced_testcase {
         $this->assertSame(
             ['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30, 'sql_row_limit_web' => 100,
                 'chat_rate_limit' => 10, 'visitor_limit_session' => 20, 'visitor_limit_ip' => 40,
-                'visitor_limit_global' => 500, 'visitor_max_chars' => 1000],
+                'visitor_limit_global' => 500, 'visitor_max_chars' => 1000, 'catalogue_upcoming_days' => 90],
             admin_settings_service::get_general_settings()
         );
+    }
+
+    /**
+     * The upcoming window of the catalogue is saved within its range, and null keeps the current value.
+     *
+     * @return void
+     */
+    public function test_save_general_settings_saves_the_catalogue_window_within_its_range(): void {
+        $this->resetAfterTest();
+
+        admin_settings_service::save_general_settings('', null, null, null, null, [], 30);
+        $this->assertSame(30, admin_settings_service::get_general_settings()['catalogue_upcoming_days']);
+        admin_settings_service::save_general_settings('', null, null, null, null, [], 99999);
+        $this->assertSame(730, admin_settings_service::get_general_settings()['catalogue_upcoming_days']);
+        admin_settings_service::save_general_settings('', null, null, null, null, [], 0);
+        $this->assertSame(1, admin_settings_service::get_general_settings()['catalogue_upcoming_days']);
+        admin_settings_service::save_general_settings('');
+        $this->assertSame(1, admin_settings_service::get_general_settings()['catalogue_upcoming_days']);
     }
 
     /**

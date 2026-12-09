@@ -16,6 +16,7 @@
 
 namespace local_jedomi\form;
 
+use local_jedomi\local\course_catalogue;
 use local_jedomi\local\query_runner;
 use local_jedomi\local\service\chat_rate_limit_service;
 use local_jedomi\local\service\visitor_rate_limit_service;
@@ -126,6 +127,20 @@ class general_settings_form extends \moodleform {
         }
         $this->add_card_end();
 
+        $this->add_card_start(
+            'catalogueheader',
+            get_string('catalogue_heading', 'local_jedomi'),
+            get_string('catalogue_heading_help', 'local_jedomi'),
+            'i/course',
+            'blue'
+        );
+        $mform->addElement('text', 'catalogue_upcoming_days', get_string('catalogue_upcoming_days', 'local_jedomi'), ['size' => 8]);
+        // Raw text, so an empty or non-numeric value is refused by validation() instead of being cleaned to 0.
+        $mform->setType('catalogue_upcoming_days', PARAM_RAW_TRIMMED);
+        $mform->setDefault('catalogue_upcoming_days', course_catalogue::DEFAULT_UPCOMING_DAYS);
+        $mform->addHelpButton('catalogue_upcoming_days', 'catalogue_upcoming_days', 'local_jedomi');
+        $this->add_card_end();
+
         $this->add_action_buttons(false);
     }
 
@@ -169,6 +184,13 @@ class general_settings_form extends \moodleform {
         $maxchars = visitor_rate_limit_service::MAX_CHARS_CEILING;
         if (!preg_match('/^\d{1,4}$/', $chars) || (int) $chars < 1 || (int) $chars > $maxchars) {
             $errors['visitor_max_chars'] = get_string('visitor_limit_invalid', 'local_jedomi', $maxchars);
+        }
+        $upcoming = trim((string) ($data['catalogue_upcoming_days'] ?? ''));
+        if (
+            !preg_match('/^\d{1,3}$/', $upcoming) || (int) $upcoming < 1
+            || (int) $upcoming > course_catalogue::MAX_UPCOMING_DAYS
+        ) {
+            $errors['catalogue_upcoming_days'] = get_string('catalogue_upcoming_days_invalid', 'local_jedomi');
         }
         return $errors;
     }

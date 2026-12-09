@@ -34,12 +34,17 @@ final class visitor_tools {
     /**
      * Definitions of the tools registered for visitors, in OpenAI function format.
      *
-     * Empty until the catalogue (phase 4) and the FAQ (phase 5) tools exist: they are added here and filtered by name.
+     * The catalogue tool is offered while the guest role has the catalogue capability; the FAQ tool (phase 5) is added
+     * here too. Whatever is not named in {@see self::NAMES} is dropped.
      *
      * @return array
      */
     public static function definitions(): array {
-        return self::filter([]);
+        $definitions = [];
+        if (\local_jedomi\agent\tool\course_catalogue_tool::is_offered(0)) {
+            $definitions[] = \local_jedomi\agent\tool\course_catalogue_tool::definition();
+        }
+        return self::filter($definitions);
     }
 
     /**

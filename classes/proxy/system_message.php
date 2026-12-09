@@ -296,7 +296,11 @@ class system_message {
             . " returns.\n"
             . "- Do not enrol, unenrol or change anything for the user, and never claim you did.\n"
             . "- When a request is out of scope, say so briefly and redirect the user to the support channels of"
-            . " the site or to their teacher.\n\n";
+            . " the site or to their teacher.\n"
+            . "- For questions about the course catalogue, recommendations, upcoming courses or how to enrol, call"
+            . " course_catalogue (when it is offered) and answer only from its result. Give the course link and the"
+            . " enrolment link, say whether enrolment is open or managed by an administrator, and never promise or"
+            . " claim that the user is enrolled. Never reveal or ask for an enrolment key.\n\n";
     }
 
     /**

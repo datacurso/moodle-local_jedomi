@@ -209,6 +209,7 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'tool_describe_table'    => get_string('tool_describe_table', 'local_jedomi'),
             'tool_get_site_config'   => get_string('tool_get_site_config', 'local_jedomi'),
             'tool_site_overview'     => get_string('tool_site_overview', 'local_jedomi'),
+            'tool_course_catalogue'  => get_string('tool_course_catalogue', 'local_jedomi'),
             'tool_ws_search'         => get_string('tool_ws_search', 'local_jedomi'),
             'tool_ws_describe'       => get_string('tool_ws_describe', 'local_jedomi'),
             'tool_ws_execute'        => get_string('tool_ws_execute', 'local_jedomi'),
@@ -1170,6 +1171,12 @@ function local_jedomi_get_tool_definitions(
     // assignments and deadlines; teachers, managers and administrators get their courses with their role in each one.
     // Only users with the capability local/jedomi:viewowndata in the course (or on the site) get them.
     $tools = array_merge($tools, \local_jedomi\agent\tool\own_data_tool::definitions($role, $userid, $courseid));
+
+    // Course catalogue — the web chat, for every role that can view the catalogue (local/jedomi:viewcatalogue);
+    // read-only, never enrols. It reads as the session user, so Telegram and the agents (no session) do not get it.
+    if ($channel === 'web' && \local_jedomi\agent\tool\course_catalogue_tool::is_offered($userid)) {
+        $tools[] = \local_jedomi\agent\tool\course_catalogue_tool::definition();
+    }
 
     // Document reader — teacher / editingteacher and above, while file and image processing is on.
     if (\local_jedomi\agent\tool\document_read_tool::is_offered($role)) {

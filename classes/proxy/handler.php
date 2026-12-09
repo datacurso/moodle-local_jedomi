@@ -774,6 +774,9 @@ class handler {
             case 'my_assignments':
                 // Always the data of the session user, whatever the arguments say.
                 return \local_jedomi\agent\tool\own_data_tool::run($name, $args);
+            case \local_jedomi\agent\tool\course_catalogue_tool::NAME:
+                // Read for the session user (a visitor included), whatever the arguments say.
+                return \local_jedomi\agent\tool\course_catalogue_tool::run($args);
             case 'document_read':
                 return self::document_read_tool($args, $role);
             case 'send_messages':
@@ -1346,6 +1349,7 @@ class handler {
             'search_tables' => ($decoded['count'] ?? count($decoded['tables'] ?? $decoded) ?? 0)
                 . get_string('summary_matching_tables', 'local_jedomi'),
             'get_site_config', 'site_overview' => get_string('summary_config_data', 'local_jedomi'),
+            'course_catalogue' => count($decoded['courses'] ?? []) . get_string('summary_courses_found', 'local_jedomi'),
             'ws_search'   => count($decoded['results'] ?? []) . get_string('summary_functions_found', 'local_jedomi'),
             'ws_describe' => get_string('summary_function_details', 'local_jedomi'),
             'ws_execute' => get_string('summary_ws_executed', 'local_jedomi'),

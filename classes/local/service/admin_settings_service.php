@@ -48,7 +48,8 @@ class admin_settings_service {
      *
      * The permission token secret is never returned, so the form never shows it (JEDOMI-SEC-010).
      *
-     * @return array<string, int> profiler_slow_ms, profiler_retention_days, sql_row_limit_web, chat_rate_limit and the visitor limits
+     * @return array<string, int> profiler_slow_ms, profiler_retention_days, sql_row_limit_web, chat_rate_limit, the visitor limits and
+     *         catalogue_upcoming_days
      */
     public static function get_general_settings(): array {
         return [
@@ -60,6 +61,7 @@ class admin_settings_service {
             'visitor_limit_ip' => visitor_rate_limit_service::ip_limit(),
             'visitor_limit_global' => visitor_rate_limit_service::global_limit(),
             'visitor_max_chars' => visitor_rate_limit_service::max_chars(),
+            'catalogue_upcoming_days' => \local_jedomi\local\course_catalogue::upcoming_days(),
         ];
     }
 
@@ -77,6 +79,8 @@ class admin_settings_service {
      * @param int[] $visitorlimits Limits of the anonymous visitors by key (session, ip, global: messages, 0 for no limit;
      *        chars: characters of a message, at least 1); a missing key keeps the current value, and each is kept within
      *        its accepted range.
+     * @param int|null $catalogueupcomingdays Days ahead a course start counts as upcoming in the course catalogue tool,
+     *        kept within 1 and course_catalogue::MAX_UPCOMING_DAYS; null keeps the current value.
      * @return void
      */
     public static function save_general_settings(
@@ -85,7 +89,8 @@ class admin_settings_service {
         ?int $retentiondays = null,
         ?int $sqlrowlimitweb = null,
         ?int $chatratelimit = null,
-        array $visitorlimits = []
+        array $visitorlimits = [],
+        ?int $catalogueupcomingdays = null
     ): void {
         if (trim($sptsecret) !== '') {
             \local_jedomi\local\secret_store::set('spt_secret', $sptsecret);
@@ -117,6 +122,10 @@ class admin_settings_service {
             $ceiling = $key === 'chars' ? visitor_rate_limit_service::MAX_CHARS_CEILING : visitor_rate_limit_service::CEILING;
             $value = min($ceiling, max($key === 'chars' ? 1 : 0, (int) $visitorlimits[$key]));
             set_config($setting, $value, 'local_jedomi');
+        }
+        if ($catalogueupcomingdays !== null) {
+            $days = min(\local_jedomi\local\course_catalogue::MAX_UPCOMING_DAYS, max(1, $catalogueupcomingdays));
+            set_config('catalogue_upcoming_days', $days, 'local_jedomi');
         }
         \local_jedomi\event\settings_updated::create_for_tab('general')->trigger();
     }

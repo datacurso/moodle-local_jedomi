@@ -6,6 +6,11 @@
 
 ### Added
 
+- Read-only `course_catalogue` tool for the orientation chat (visitors and users with `local/jedomi:viewcatalogue`):
+  searches visible courses of visible categories by interest (name, summary, category, tags), upcoming courses and
+  category, and reports course and enrolment links, dates and the enrolment methods (self, manual, guest) with a
+  plain-language modality; never enrols, never returns an enrolment key and no teacher or participant data. New General
+  tab setting `catalogue_upcoming_days` (90)
 - The chat is open to anonymous visitors (users not logged in and the guest user) while the guest role has
   `local/jedomi:usechat`: `access::is_visitor()` tells them apart, they get the role `visitor` (orientation only, a
   short system prompt with no personal data) and only the tools of `local_jedomi\local\visitor_tools::NAMES`
