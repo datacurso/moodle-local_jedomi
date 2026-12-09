@@ -77,6 +77,48 @@ final class agents_tab_test extends \advanced_testcase {
     }
 
     /**
+     * The agent form is no longer a card at the bottom of the page: a button above the report opens it in the side panel,
+     * and the form travels in an inert template element that the module puts in the panel.
+     *
+     * @return void
+     */
+    public function test_form_is_offered_for_the_side_panel_not_as_a_card(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
+        $roles = [['id' => 5, 'shortname' => 'student', 'name' => 'Student']];
+
+        $html = $PAGE->get_renderer('local_jedomi')->render(new agents_tab(
+            $roles,
+            0,
+            '<div data-region="core_reportbuilder/report"></div>'
+        ));
+
+        $button = strpos($html, 'data-action="local_jedomi/admin/agents/create-agent"');
+        $report = strpos($html, 'data-region="core_reportbuilder/report"');
+        $this->assertNotFalse($button, 'A button opens the form to create an agent');
+        $this->assertLessThan($report, $button, 'The button is above the agents report');
+
+        $this->assertSame(1, preg_match(
+            '~<template data-region="local_jedomi/admin/agents/form-template">(.*?)</template>~s',
+            $html,
+            $matches
+        ), 'The form travels in a template element');
+        $this->assertStringContainsString('data-form="local_jedomi/admin/agents/create"', $matches[1]);
+        $this->assertStringContainsString('name="prompt"', $matches[1]);
+        $this->assertStringContainsString('value="5"', $matches[1], 'The role options are part of the form');
+        $this->assertSame(1, substr_count($html, 'data-form="local_jedomi/admin/agents/create"'));
+        foreach (['form-heading', 'submit-label', 'cancel-edit'] as $removed) {
+            $this->assertStringNotContainsString(
+                'local_jedomi/admin/agents/' . $removed . '"',
+                $html,
+                'The panel has its own title and footer buttons'
+            );
+        }
+        $this->assertStringContainsString('data-form="local_jedomi/admin/agents/purge"', $html, 'The purge card stays');
+    }
+
+    /**
      * MDL-UNIT-029: schedules, context, status and role are shown with readable, translated names in the table, details and charts.
      *
      * @return void

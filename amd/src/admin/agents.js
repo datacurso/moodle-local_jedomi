@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Agents tab of the Jedomi settings: charts that follow the agents report, row actions, create/edit form, preview and
- * purge.
+ * Agents tab of the Jedomi settings: charts that follow the agents report, row actions, the create/edit form in a side
+ * panel, preview and purge.
  *
  * @module     local_jedomi/admin/agents
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -38,7 +38,7 @@ const MESSAGE_DELAY = 4000;
 
 /** @type {string[]} Keys of the strings loaded once when the tab starts. */
 const STRING_KEYS = [
-    'agent_chart_no_data', 'agent_error_load', 'agent_create', 'agent_edit', 'agent_run_queued', 'agent_update_success',
+    'agent_chart_no_data', 'agent_error_load', 'agent_create', 'agent_edit_title', 'agent_run_queued', 'agent_update_success',
     'agent_created_no_name', 'agent_error_update', 'agent_error_create', 'agent_preview_error', 'agent_preview_prompt_required',
     'agent_delete', 'agent_delete_confirm', 'agent_purge', 'agent_purge_confirm', 'agent_unnamed',
     'agent_preview_role_user', 'agent_preview_role_assistant', 'agent_preview_role_tool', 'agent_preview_role_system',
@@ -47,8 +47,8 @@ const STRING_KEYS = [
 /** @type {Object<string, string>} Loaded strings, by key. */
 let strings = {};
 
-/** @type {string} Approved writes options of the form as the page rendered them, for the current user. */
-let initialApprovedWrites = '';
+/** @type {string} Class that shows a modal as a panel on the right of the page. */
+const PANEL_CLASS = 'local_jedomi-side-panel';
 
 /**
  * Escape text for places that take HTML, such as the modal title.
@@ -158,83 +158,103 @@ const refresh = (root) => {
 };
 
 /**
- * Show or hide the optional fields of the agent form and the purge form.
+ * Show or hide the optional fields of the agent form.
+ *
+ * @param {HTMLElement} scope Element that holds the agent form (the side panel).
+ */
+const updateFormFields = (scope) => {
+    const schedule = scope.querySelector(Selectors.agents.schedule).value;
+    scope.querySelector(Selectors.agents.customCron).classList.toggle('d-none', schedule !== 'custom');
+    const contexttype = scope.querySelector(Selectors.agents.contextType).value;
+    scope.querySelector(Selectors.agents.contextIdWrap).classList.toggle('d-none', contexttype === 'site');
+};
+
+/**
+ * Show or hide the optional fields of the purge form.
  *
  * @param {HTMLElement} root Tab root.
  */
-const updateOptionalFields = (root) => {
-    const schedule = root.querySelector(Selectors.agents.schedule).value;
-    root.querySelector(Selectors.agents.customCron).classList.toggle('d-none', schedule !== 'custom');
-    const contexttype = root.querySelector(Selectors.agents.contextType).value;
-    root.querySelector(Selectors.agents.contextIdWrap).classList.toggle('d-none', contexttype === 'site');
+const updatePurgeFields = (root) => {
     const purgetype = root.querySelector(Selectors.agents.purgeType).value;
     root.querySelector(Selectors.agents.purgeIdWrap).classList.toggle('d-none', purgetype === 'site' || purgetype === 'role');
     root.querySelector(Selectors.agents.purgeRoleWrap).classList.toggle('d-none', purgetype !== 'role');
 };
 
 /**
- * Put the agent form back in create mode.
+ * Load an agent into the agent form.
  *
- * @param {HTMLElement} root Tab root.
+ * @param {HTMLElement} scope Element that holds the agent form (the side panel).
+ * @param {Object} agent Agent from the get action of agent_create.php.
  */
-const resetForm = (root) => {
-    root.querySelector(Selectors.agents.createForm).reset();
-    // The options of a new agent are the write functions of the current user.
-    root.querySelector(Selectors.agents.approvedWrites).innerHTML = initialApprovedWrites;
-    root.querySelector(Selectors.agents.editId).value = '';
-    root.querySelector(Selectors.agents.cancelEdit).classList.add('d-none');
-    root.querySelector(Selectors.agents.formHeading).textContent = strings.agent_create;
-    root.querySelector(Selectors.agents.submitLabel).textContent = strings.agent_create;
-    updateOptionalFields(root);
+const fillForm = async(scope, agent) => {
+    const form = scope.querySelector(Selectors.agents.createForm);
+    form.querySelector(Selectors.field('name')).value = agent.name || '';
+    form.querySelector(Selectors.field('prompt')).value = agent.prompt || '';
+    // A schedule that is not one of the presets is shown as "Custom" with its expression.
+    const schedule = form.querySelector(Selectors.field('schedule_cron'));
+    const cron = (agent.schedule_cron || '').trim();
+    const preset = Array.from(schedule.options).some((option) => option.value === cron && option.value !== 'custom');
+    schedule.value = preset ? cron : 'custom';
+    form.querySelector(Selectors.field('custom_cron')).value = preset ? '' : cron;
+    form.querySelector(Selectors.agents.enabled).checked = parseInt(agent.enabled, 10) === 1;
+    form.querySelector(Selectors.field('context_type')).value = agent.context_type || 'site';
+    form.querySelector(Selectors.field('context_id')).value = agent.context_id || '';
+    const roleids = (agent.role_ids || []).map((roleid) => parseInt(roleid, 10));
+    form.querySelectorAll(Selectors.agents.roleCheckboxes).forEach((box) => {
+        box.checked = roleids.includes(parseInt(box.value, 10));
+    });
+    // The writes the owner of the agent may approve, with those approved for the agent checked.
+    const approved = agent.approved_writes || [];
+    const {html, js} = await Templates.renderForPromise('local_jedomi/admin/agent_approved_writes', {
+        approvablewrites: (agent.approvable_writes || []).map((name) => ({name, checked: approved.includes(name)})),
+    });
+    Templates.replaceNodeContents(scope.querySelector(Selectors.agents.approvedWrites), html, js);
+    scope.querySelector(Selectors.agents.editId).value = agent.id;
 };
 
 /**
- * Load an agent into the form to edit it.
+ * Open the agent form in the side panel, empty to create an agent or filled to edit one.
+ *
+ * @param {HTMLElement} root Tab root.
+ * @param {?Object} agent Agent to edit; null to create one.
+ * @param {?HTMLElement} returnElement Element that gets the focus back when the panel closes.
+ */
+const openAgentPanel = async(root, agent = null, returnElement = null) => {
+    const {html: footer} = await Templates.renderForPromise('local_jedomi/admin/agent_panel_footer', {});
+    const modal = await Modal.create({
+        title: escapeText(agent ? strings.agent_edit_title : strings.agent_create),
+        body: root.querySelector(Selectors.agents.formTemplate).innerHTML,
+        footer,
+        removeOnClose: true,
+        returnElement: returnElement || undefined,
+    });
+    const scope = modal.getRoot()[0];
+    scope.classList.add(PANEL_CLASS);
+    registerPanelListeners(root, scope, modal);
+    if (agent) {
+        await fillForm(scope, agent);
+    }
+    updateFormFields(scope);
+    modal.show();
+};
+
+/**
+ * Load an agent and open it in the side panel to edit it.
  *
  * @param {HTMLElement} root Tab root.
  * @param {number|string} id Agent id.
+ * @param {?HTMLElement} returnElement Element that gets the focus back when the panel closes.
  */
-const editAgent = async(root, id) => {
+const editAgent = async(root, id, returnElement = null) => {
     const pending = new Pending('local_jedomi/admin/agents:edit');
     const tablemessage = root.querySelector(Selectors.agents.tableMessage);
     try {
         const data = await Repository.agentAction({action: 'get', id});
         if (!data.ok || !data.agent) {
             showMessage(tablemessage, 'danger', data.error || strings.agent_error_load);
-            pending.resolve();
-            return;
+        } else {
+            await openAgentPanel(root, data.agent, returnElement);
         }
-        const agent = data.agent;
-        const form = root.querySelector(Selectors.agents.createForm);
-        form.querySelector(Selectors.field('name')).value = agent.name || '';
-        form.querySelector(Selectors.field('prompt')).value = agent.prompt || '';
-        // A schedule that is not one of the presets is shown as "Custom" with its expression.
-        const schedule = form.querySelector(Selectors.field('schedule_cron'));
-        const cron = (agent.schedule_cron || '').trim();
-        const preset = Array.from(schedule.options).some((option) => option.value === cron && option.value !== 'custom');
-        schedule.value = preset ? cron : 'custom';
-        form.querySelector(Selectors.field('custom_cron')).value = preset ? '' : cron;
-        form.querySelector(Selectors.agents.enabled).checked = parseInt(agent.enabled, 10) === 1;
-        form.querySelector(Selectors.field('context_type')).value = agent.context_type || 'site';
-        form.querySelector(Selectors.field('context_id')).value = agent.context_id || '';
-        const roleids = (agent.role_ids || []).map((roleid) => parseInt(roleid, 10));
-        form.querySelectorAll(Selectors.agents.roleCheckboxes).forEach((box) => {
-            box.checked = roleids.includes(parseInt(box.value, 10));
-        });
-        // The writes the owner of the agent may approve, with those approved for the agent checked.
-        const approved = agent.approved_writes || [];
-        const {html, js} = await Templates.renderForPromise('local_jedomi/admin/agent_approved_writes', {
-            approvablewrites: (agent.approvable_writes || []).map((name) => ({name, checked: approved.includes(name)})),
-        });
-        Templates.replaceNodeContents(root.querySelector(Selectors.agents.approvedWrites), html, js);
-        root.querySelector(Selectors.agents.editId).value = agent.id;
-        root.querySelector(Selectors.agents.cancelEdit).classList.remove('d-none');
-        const heading = root.querySelector(Selectors.agents.formHeading);
-        heading.textContent = strings.agent_edit;
-        root.querySelector(Selectors.agents.submitLabel).textContent = strings.agent_edit;
-        root.querySelector(Selectors.agents.formMessage).classList.add('d-none');
-        updateOptionalFields(root);
-        heading.scrollIntoView({behavior: 'smooth', block: 'start'});
     } catch (error) {
         showMessage(tablemessage, 'danger', error.message);
     }
@@ -313,7 +333,8 @@ const handleAgentAction = async(root, item) => {
     if (action === 'details') {
         await showDetails(root, id);
     } else if (action === 'edit') {
-        await editAgent(root, id);
+        const menu = item.closest(Selectors.agents.rowMenu);
+        await editAgent(root, id, menu ? menu.querySelector(Selectors.agents.rowMenuToggle) : null);
     } else if (action === 'delete') {
         try {
             await Notification.deleteCancelPromise(strings.agent_delete, strings.agent_delete_confirm);
@@ -327,15 +348,17 @@ const handleAgentAction = async(root, item) => {
 };
 
 /**
- * Create or update the agent in the form.
+ * Create or update the agent in the form, then close the panel and reload the report.
  *
  * @param {HTMLElement} root Tab root.
- * @param {HTMLFormElement} form Agent form.
+ * @param {HTMLElement} scope Side panel that holds the form.
+ * @param {Object} modal Side panel modal.
  */
-const saveAgent = async(root, form) => {
+const saveAgent = async(root, scope, modal) => {
     const pending = new Pending('local_jedomi/admin/agents:save');
-    const message = root.querySelector(Selectors.agents.formMessage);
-    const editid = root.querySelector(Selectors.agents.editId).value;
+    const form = scope.querySelector(Selectors.agents.createForm);
+    const message = scope.querySelector(Selectors.agents.formMessage);
+    const editid = scope.querySelector(Selectors.agents.editId).value;
     const isupdate = editid !== '';
     const data = new FormData(form);
     data.set('action', isupdate ? 'update' : 'create');
@@ -352,8 +375,8 @@ const saveAgent = async(root, form) => {
                 const name = (result.name || '').trim();
                 text = name ? await getString('agent_created_with_name', 'local_jedomi', name) : strings.agent_created_no_name;
             }
-            showMessage(message, 'success', text, true);
-            resetForm(root);
+            modal.hide();
+            showMessage(root.querySelector(Selectors.agents.tableMessage), 'success', text, true);
             refresh(root);
         }
     } catch (error) {
@@ -432,21 +455,21 @@ const previewContext = (data) => {
 /**
  * Preview the prompt of the form against the AI service and show the result.
  *
- * @param {HTMLElement} root Tab root.
+ * @param {HTMLElement} scope Side panel that holds the form.
  */
-const previewAgent = async(root) => {
-    const prompt = root.querySelector(Selectors.agents.createForm).querySelector(Selectors.field('prompt'));
+const previewAgent = async(scope) => {
+    const prompt = scope.querySelector(Selectors.agents.createForm).querySelector(Selectors.field('prompt'));
     if (!prompt.value.trim()) {
-        showMessage(root.querySelector(Selectors.agents.formMessage), 'warning', strings.agent_preview_prompt_required);
+        showMessage(scope.querySelector(Selectors.agents.formMessage), 'warning', strings.agent_preview_prompt_required);
         return;
     }
-    const button = root.querySelector(Selectors.agents.preview);
+    const button = scope.querySelector(Selectors.agents.preview);
     if (button && button.disabled) {
         return;
     }
     const pending = new Pending('local_jedomi/admin/agents:preview');
-    const body = root.querySelector(Selectors.agents.previewBody);
-    const spinner = root.querySelector(Selectors.agents.previewSpinner);
+    const body = scope.querySelector(Selectors.agents.previewBody);
+    const spinner = scope.querySelector(Selectors.agents.previewSpinner);
     const setBusy = (busy) => {
         if (button) {
             button.disabled = busy;
@@ -455,17 +478,17 @@ const previewAgent = async(root) => {
         body.setAttribute('aria-busy', busy ? 'true' : 'false');
         spinner.classList.toggle('d-none', !busy);
     };
-    root.querySelector(Selectors.agents.previewPanel).classList.remove('d-none');
+    scope.querySelector(Selectors.agents.previewPanel).classList.remove('d-none');
     setBusy(true);
     body.textContent = '';
     let context;
     try {
-        const form = root.querySelector(Selectors.agents.createForm);
+        const form = scope.querySelector(Selectors.agents.createForm);
         context = previewContext(await Repository.previewAgent(
             prompt.value,
             form.querySelector(Selectors.field('context_type')).value,
             form.querySelector(Selectors.field('context_id')).value,
-            root.querySelector(Selectors.agents.editId).value
+            scope.querySelector(Selectors.agents.editId).value
         ));
     } catch (error) {
         context = {ok: false, error: error.message};
@@ -484,14 +507,14 @@ const previewAgent = async(root) => {
 /**
  * Delete the cached preview and preview again.
  *
- * @param {HTMLElement} root Tab root.
+ * @param {HTMLElement} scope Side panel that holds the form.
  * @param {string} hash Cache key of the prompt.
  */
-const clearCacheAndPreview = async(root, hash) => {
+const clearCacheAndPreview = async(scope, hash) => {
     try {
         const result = await Repository.clearPreviewCache(hash);
         if (result.ok) {
-            await previewAgent(root);
+            await previewAgent(scope);
         }
     } catch (error) {
         Notification.exception(error);
@@ -519,13 +542,51 @@ const purgeAgents = async(root, form) => {
         } else {
             showMessage(message, 'success', await getString('agent_purge_success', 'local_jedomi', result.deleted), true);
             form.reset();
-            updateOptionalFields(root);
+            updatePurgeFields(root);
             refresh(root);
         }
     } catch (error) {
         showMessage(message, 'danger', error.message);
     }
     pending.resolve();
+};
+
+/**
+ * Register the listeners of the side panel that holds the agent form. The modal is outside the tab, so the tab listeners
+ * do not reach it.
+ *
+ * @param {HTMLElement} root Tab root.
+ * @param {HTMLElement} scope Side panel.
+ * @param {Object} modal Side panel modal.
+ */
+const registerPanelListeners = (root, scope, modal) => {
+    scope.addEventListener('click', (e) => {
+        if (e.target.closest(Selectors.agents.save)) {
+            scope.querySelector(Selectors.agents.createForm).requestSubmit();
+        } else if (e.target.closest(Selectors.agents.preview)) {
+            previewAgent(scope);
+        } else if (e.target.closest(Selectors.agents.cancel)) {
+            modal.hide();
+        } else {
+            const clearcache = e.target.closest(Selectors.agents.clearCache);
+            if (clearcache) {
+                clearCacheAndPreview(scope, clearcache.dataset.hash);
+            }
+        }
+    });
+
+    scope.addEventListener('change', (e) => {
+        if (e.target.closest(Selectors.agents.schedule) || e.target.closest(Selectors.agents.contextType)) {
+            updateFormFields(scope);
+        }
+    });
+
+    scope.addEventListener('submit', (e) => {
+        if (e.target.closest(Selectors.agents.createForm)) {
+            e.preventDefault();
+            saveAgent(root, scope, modal);
+        }
+    });
 };
 
 /**
@@ -544,35 +605,19 @@ const registerEventListeners = (root) => {
             handleAgentAction(root, item);
             return;
         }
-        if (e.target.closest(Selectors.agents.cancelEdit)) {
-            resetForm(root);
-            root.querySelector(Selectors.agents.formMessage).classList.add('d-none');
-            return;
-        }
-        if (e.target.closest(Selectors.agents.preview)) {
-            previewAgent(root);
-            return;
-        }
-        const clearcache = e.target.closest(Selectors.agents.clearCache);
-        if (clearcache) {
-            clearCacheAndPreview(root, clearcache.dataset.hash);
+        const create = e.target.closest(Selectors.agents.createAgent);
+        if (create) {
+            openAgentPanel(root, null, create);
         }
     });
 
     root.addEventListener('change', (e) => {
-        if (e.target.closest(Selectors.agents.schedule) || e.target.closest(Selectors.agents.contextType)
-                || e.target.closest(Selectors.agents.purgeType)) {
-            updateOptionalFields(root);
+        if (e.target.closest(Selectors.agents.purgeType)) {
+            updatePurgeFields(root);
         }
     });
 
     root.addEventListener('submit', (e) => {
-        const createform = e.target.closest(Selectors.agents.createForm);
-        if (createform) {
-            e.preventDefault();
-            saveAgent(root, createform);
-            return;
-        }
         const purgeform = e.target.closest(Selectors.agents.purgeForm);
         if (purgeform) {
             e.preventDefault();
@@ -606,11 +651,10 @@ export const init = async() => {
         return;
     }
     root.dataset.initialised = '1';
-    initialApprovedWrites = root.querySelector(Selectors.agents.approvedWrites).innerHTML;
     const values = await getStrings(STRING_KEYS.map((key) => ({key, component: 'local_jedomi'})));
     strings = Object.fromEntries(STRING_KEYS.map((key, i) => [key, values[i]]));
     registerEventListeners(root);
-    updateOptionalFields(root);
+    updatePurgeFields(root);
     await loadStats(root);
     await openRequestedAgent(root);
 };

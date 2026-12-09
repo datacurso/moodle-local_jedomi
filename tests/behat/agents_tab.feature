@@ -13,8 +13,9 @@ Feature: Scheduled agents and their queries in the Jedomi settings
   Scenario: An agent created without a name gets a name from its prompt and can be viewed, edited and cancelled
     Given I log in as "admin"
     And I visit "/local/jedomi/admin_settings.php?tab=agents"
-    When I set the field "Prompt" to "How many users logged in this week? Show the list."
     And I press "Create agent"
+    When I set the field "Prompt" to "How many users logged in this week? Show the list."
+    And I press "Save changes"
     Then I should see "Agent \"How many users logged in\" created successfully."
     And the Jedomi agent "How many users logged in" should exist
     And I press "View details" action in the "How many users logged in" report row
@@ -23,9 +24,9 @@ Feature: Scheduled agents and their queries in the Jedomi settings
     And I press "Edit" action in the "How many users logged in" report row
     And the field "Prompt" matches value "How many users logged in this week? Show the list."
     And the field "Name" matches value "How many users logged in"
-    And I click on "[data-action='local_jedomi/admin/agents/cancel-edit']" "css_element"
-    And the field "Prompt" matches value ""
-    And I should see "Create agent" in the "[data-region='local_jedomi/admin/agents/form-heading']" "css_element"
+    And I should see "Edit agent" in the ".modal-dialog" "css_element"
+    And I click on "Cancel" "button" in the ".modal-dialog" "css_element"
+    And I should not see "Edit agent"
 
   @MDL-E2E-007 @JEDOMI-SEC-001
   Scenario: The writes an agent may run without confirmation are chosen in its form and shown in its details
@@ -40,10 +41,11 @@ Feature: Scheduled agents and their queries in the Jedomi settings
     And I should see "Existing agents have no approved writes"
     And I should see "at most 20 approved writes to at most 50 different users"
     And I should not see "core_course_get_courses_by_field" in the "[data-region='local_jedomi/admin/agents/approved-writes']" "css_element"
-    When I set the field "Prompt" to "Remind the students of Course 1 to submit their work."
+    When I press "Create agent"
+    And I set the field "Prompt" to "Remind the students of Course 1 to submit their work."
     And I set the field "Name" to "Reminder"
     And I set the field "core_message_send_instant_messages" to "1"
-    And I press "Create agent"
+    And I press "Save changes"
     Then I should see "Agent \"Reminder\" created successfully."
     And I press "View details" action in the "Reminder" report row
     And I should see "core_message_send_instant_messages" in the ".modal-dialog" "css_element"
@@ -54,7 +56,7 @@ Feature: Scheduled agents and their queries in the Jedomi settings
     And I press "Edit" action in the "Reminder" report row
     And the field "core_message_send_instant_messages" matches value "1"
     And I set the field "core_message_send_instant_messages" to "0"
-    And I click on "[data-form='local_jedomi/admin/agents/create'] button[type='submit']" "css_element"
+    And I press "Save changes"
     And I press "View details" action in the "Reminder" report row
     And I should see "None: every write waits for the approval of the creator" in the ".modal-dialog" "css_element"
 
@@ -126,7 +128,7 @@ Feature: Scheduled agents and their queries in the Jedomi settings
     And I click on "a" "css_element" in the "SELECT slowest FROM {course}" "table_row"
     And the url should match "edit_agent="
     And the field "Prompt" matches value "Report for Slow report"
-    And I should see "Edit" in the "[data-region='local_jedomi/admin/agents/form-heading']" "css_element"
+    And I should see "Edit agent" in the ".modal-dialog" "css_element"
 
   @MDL-E2E-007
   Scenario: The agents report filters the agents and the charts by status
@@ -150,10 +152,11 @@ Feature: Scheduled agents and their queries in the Jedomi settings
   Scenario: An enabled daily agent is scheduled for its hour in the site time zone
     Given I log in as "admin"
     And I visit "/local/jedomi/admin_settings.php?tab=agents"
+    And I press "Create agent"
     And I set the field "Prompt" to "How many courses are there in the site?"
     And I set the field "Name" to "Daily courses"
     And I set the field "Schedule" to "Daily"
-    And I press "Create agent"
+    And I press "Save changes"
     And I should see "Agent \"Daily courses\" created successfully."
     When I press "Enable" action in the "Daily courses" report row
     And I should see "Enabled" in the "Daily courses" "table_row"
@@ -166,16 +169,17 @@ Feature: Scheduled agents and their queries in the Jedomi settings
     Given the Jedomi AI service is available for acceptance tests
     And I log in as "admin"
     And I visit "/local/jedomi/admin_settings.php?tab=agents"
+    And I press "Create agent"
     And I set the field "Prompt" to "How many courses exist in the site? Query the database to count them."
-    When I click on "[data-action='local_jedomi/admin/agents/preview']" "css_element"
+    When I press "Preview"
     Then I should see "Conversation timeline" in the "[data-region='local_jedomi/admin/agents/preview-body']" "css_element"
     And I should see "Total:" in the "[data-region='local_jedomi/admin/agents/preview-body']" "css_element"
     And I should see "execute_sql" in the "[data-region='local_jedomi/admin/agents/preview-body']" "css_element"
     And I should see "rows" in the "[data-region='local_jedomi/admin/agents/preview-body']" "css_element"
     And I should not see "denied" in the "[data-region='local_jedomi/admin/agents/preview-body']" "css_element"
-    And I click on "[data-action='local_jedomi/admin/agents/preview']" "css_element"
+    And I press "Preview"
     And I should see "Cached result from" in the "[data-region='local_jedomi/admin/agents/preview-body']" "css_element"
     And I press "Clear cache"
-    And I click on "[data-action='local_jedomi/admin/agents/preview']" "css_element"
+    And I press "Preview"
     And I should not see "Cached result from" in the "[data-region='local_jedomi/admin/agents/preview-body']" "css_element"
     And I should see "Conversation timeline" in the "[data-region='local_jedomi/admin/agents/preview-body']" "css_element"
