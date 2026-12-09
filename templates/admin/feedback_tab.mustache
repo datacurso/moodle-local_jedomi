@@ -1,0 +1,86 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_jedomi/admin/feedback_tab
+
+    Feedback tab of the Jedomi settings: four figures over the report of the answers users rated.
+
+    Classes required for JS:
+    * none
+
+    Data attributes required for JS:
+    * data-region="local_jedomi/admin/feedback" on the tab root
+    * data-region="local_jedomi/admin/feedback/report" on the report, which reloads when its filters change
+    * data-indicator on each figure
+
+    Context variables required for this template:
+    * total int - Rated answers
+    * good int - Answers rated as helpful
+    * bad string - Answers rated as needing improvement, with their percentage
+    * withcomment int - Ratings with a comment
+    * report string - HTML of the report
+
+    Example context (json):
+    {
+        "total": 12, "good": 9, "bad": "3 (25%)", "withcomment": 2, "report": "<div></div>"
+    }
+}}
+<div class="local_jedomi-admin local_jedomi-admin-feedback_tab" data-region="local_jedomi/admin/feedback">
+    {{< local_jedomi/admin/card }}
+        {{$icon}}{{#pix}} i/report, core {{/pix}}{{/icon}}
+        {{$color}}green{{/color}}
+        {{$title}}{{#str}} feedback_heading, local_jedomi {{/str}}{{/title}}
+        {{$body}}
+            <p class="text-muted small">{{#str}} feedback_desc, local_jedomi {{/str}}</p>
+
+            <div class="row text-center mb-3" aria-live="polite">
+                <div class="col-md-3">
+                    <span class="badge badge-info bg-info local_jedomi-admin-stat" data-indicator="total">{{total}}</span>
+                    <div class="small text-muted mt-1">{{#str}} feedback_total, local_jedomi {{/str}}</div>
+                </div>
+                <div class="col-md-3">
+                    <span class="badge badge-success bg-success local_jedomi-admin-stat" data-indicator="good">{{good}}</span>
+                    <div class="small text-muted mt-1">{{#str}} feedback_good, local_jedomi {{/str}}</div>
+                </div>
+                <div class="col-md-3">
+                    <span class="badge badge-warning bg-warning local_jedomi-admin-stat" data-indicator="bad">{{bad}}</span>
+                    <div class="small text-muted mt-1">{{#str}} feedback_bad, local_jedomi {{/str}}</div>
+                </div>
+                <div class="col-md-3">
+                    <span class="badge badge-secondary bg-secondary local_jedomi-admin-stat" data-indicator="withcomment">{{withcomment}}</span>
+                    <div class="small text-muted mt-1">{{#str}} feedback_withcomment, local_jedomi {{/str}}</div>
+                </div>
+            </div>
+        {{/body}}
+    {{/ local_jedomi/admin/card }}
+
+    {{< local_jedomi/admin/card }}
+        {{$icon}}{{#pix}} i/report, core {{/pix}}{{/icon}}
+        {{$color}}purple{{/color}}
+        {{$title}}{{#str}} feedback_answers, local_jedomi {{/str}}{{/title}}
+        {{$body}}
+            <div data-region="local_jedomi/admin/feedback/report">
+                {{{report}}}
+            </div>
+        {{/body}}
+    {{/ local_jedomi/admin/card }}
+</div>
+{{#js}}
+require(['local_jedomi/admin/feedback'], function(Feedback) {
+    Feedback.init();
+});
+{{/js}}

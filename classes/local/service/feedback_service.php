@@ -112,6 +112,40 @@ class feedback_service {
     }
 
     /**
+     * Figures of the Feedback tab for the ratings that match the filters of its report.
+     *
+     * @param array|null $idsql [string $sql, array $params] of a query that selects the ids of the ratings to count (see
+     *        {@see \local_jedomi\reportbuilder\local\helpers\filtered_ids}); null counts every rating.
+     * @return array{total: int, good: int, bad: int, withcomment: int} Rated answers, helpful, to improve and with comment.
+     */
+    public static function get_stats(?array $idsql = null): array {
+        global $DB;
+
+        $where = '1 = 1';
+        $params = ['good' => self::RATING_GOOD, 'bad' => self::RATING_BAD];
+        if ($idsql !== null) {
+            $where = "id IN ({$idsql[0]})";
+            $params += $idsql[1];
+        }
+        $row = $DB->get_record_sql(
+            "SELECT COUNT(1) AS total,
+                    COALESCE(SUM(CASE WHEN rating = :good THEN 1 ELSE 0 END), 0) AS good,
+                    COALESCE(SUM(CASE WHEN rating = :bad THEN 1 ELSE 0 END), 0) AS bad,
+                    COALESCE(SUM(CASE WHEN feedbackcomment IS NOT NULL AND feedbackcomment <> '' THEN 1 ELSE 0 END), 0)
+                        AS withcomment
+               FROM {" . self::TABLE . "}
+              WHERE {$where}",
+            $params
+        );
+        return [
+            'total' => (int) $row->total,
+            'good' => (int) $row->good,
+            'bad' => (int) $row->bad,
+            'withcomment' => (int) $row->withcomment,
+        ];
+    }
+
+    /**
      * Ratings of a user, oldest first.
      *
      * @param int $userid User id.

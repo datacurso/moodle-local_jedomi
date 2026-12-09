@@ -109,7 +109,6 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
         // Largest attached file: a larger one is refused before it is uploaded (the server refuses it too).
         'max_upload_bytes' => \local_jedomi\local\service\provider_upload_service::MAX_UPLOAD_BYTES,
         'voice_enabled' => $voiceenabled,
-        'feedback_url'  => $CFG->wwwroot . '/local/jedomi/ajax/feedback.php',
         'user_name'     => fullname($USER),
         // Name, avatar and position of the assistant set in the Personalization tab.
         'assistant'     => local_jedomi_sidebar_assistant(),

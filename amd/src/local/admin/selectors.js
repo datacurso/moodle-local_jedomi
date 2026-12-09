@@ -58,6 +58,11 @@ export default {
         recent: '[data-region="local_jedomi/admin/profiler/recent"]',
         indicator: '[data-indicator]',
     },
+    feedback: {
+        root: '[data-region="local_jedomi/admin/feedback"]',
+        report: '[data-region="local_jedomi/admin/feedback/report"]',
+        indicator: '[data-indicator]',
+    },
     agents: {
         root: '[data-region="local_jedomi/admin/agents"]',
         chart: (name) => `[data-region="local_jedomi/admin/agents/chart"][data-chart="${name}"]`,

@@ -114,6 +114,13 @@ export const getAgentStats = (agentid = 0) => getJson('agent_stats.php', agentid
 export const getProfilerStats = () => getJson('profiler_stats.php');
 
 /**
+ * Figures of the Feedback tab, for the ratings that match the filters of its report.
+ *
+ * @returns {Promise<Object>}
+ */
+export const getFeedbackStats = () => getJson('feedback_stats.php');
+
+/**
  * Run an agent action: create, update, get, details, toggle, run or delete.
  *
  * @param {Object|FormData} data Action fields, including "action".
