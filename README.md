@@ -39,6 +39,9 @@ connection" and save, or choose "Datacurso" and enter the license key of the sit
 lives in that tab too. The settings kept by the old service
 are left in place and are not read any more.
 
+For the orientation chat for visitors and students (course catalogue and FAQ), see the
+[orientation mode installation guide](docs/INSTALL_ORIENTATION.md).
+
 ## Installing via uploaded ZIP file
 
 1. Log in to your Moodle site as an admin and go to `Site administration > Plugins > Install plugins`.
@@ -64,7 +67,13 @@ to complete the installation from the command line.
 
 ## AI service
 
-Jedomi has a single AI service, the custom one. Set it in the "AI service" tab of the Jedomi settings:
+Jedomi offers two AI services, chosen in the "AI service" tab of the Jedomi settings:
+
+- **Datacurso**: enter the Datacurso license key. The tab shows the remaining credit balance. Requests go to the
+  Datacurso AI services with the license key; the models are fixed by Jedomi.
+- **Custom**: any OpenAI-compatible service, configured as described below.
+
+To set up the custom service:
 
 - Enter the base URL of the OpenAI-compatible API exactly as the provider documents it (for
   example `https://api.openai.com/v1`, `https://api.deepinfra.com/v1/openai`, `https://api.groq.com/openai/v1` or

@@ -4,8 +4,15 @@
 
 **Compatibility note:** This version is compatible only with **Moodle 4.4**.
 
+This unreleased build adds orientation mode in five steps: (1) the Datacurso service as an alternative to the custom
+service, (2) the capabilities `usechat`, `viewcatalogue` and `viewowndata`, (3) the chat for anonymous visitors with usage
+limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs/INSTALL_ORIENTATION.md` to set it up.
+
 ### Added
 
+- Hidden developer page `/local/jedomi/devsettings.php` (site administrators only, not linked anywhere) to set the
+  development URLs of the Datacurso service (standard and EU region); empty means production. Changes are logged and
+  plain `http://` still needs `$CFG->local_jedomi_allow_insecure_transport`
 - Read-only `faq_search` tool for the orientation chat (same audience as the catalogue, capability
   `local/jedomi:viewcatalogue`): answers from the approved entries of a Moodle glossary (concept, aliases and definition
   as plain text, ranked by term matches) when the session user, a visitor included, can open the glossary, and always
@@ -44,6 +51,8 @@
 - Errors of the Datacurso service (license, site, subscription, credits, usage limit and plugin update required) have
   their own messages in English and Spanish
 - Privacy provider: the Datacurso AI services and the Datacurso shop are declared as external locations
+- Installation and configuration guide for orientation mode (`docs/INSTALL_ORIENTATION.md`) and dispatch tests of the
+  catalogue and FAQ tools for visitors and students
 
 ### Changed
 
