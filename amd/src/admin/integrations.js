@@ -57,6 +57,34 @@ const setBusy = (button, busy) => {
 };
 
 /**
+ * Show the on/off state in the badge of the card header.
+ *
+ * @param {HTMLElement} card Integration card.
+ * @param {boolean} enabled Whether the integration is enabled.
+ */
+const setStatusBadge = async(card, enabled) => {
+    const badge = card.querySelector(Selectors.integrations.status);
+    if (!badge) {
+        return;
+    }
+    badge.textContent = await getString(enabled ? 'integration_status_on' : 'integration_status_off', 'local_jedomi');
+    badge.classList.toggle('badge-success', enabled);
+    badge.classList.toggle('badge-secondary', !enabled);
+};
+
+/**
+ * Expand a collapsed card, so the settings shown by turning the integration on are visible.
+ *
+ * @param {HTMLElement} card Integration card.
+ */
+const expandCard = (card) => {
+    const toggler = card.querySelector(Selectors.integrations.collapseToggler);
+    if (toggler && toggler.getAttribute('aria-expanded') !== 'true') {
+        toggler.click();
+    }
+};
+
+/**
  * Reflect the enabled state on the card: the body is shown only while the integration is enabled.
  *
  * @param {HTMLElement} card Integration card.
@@ -89,6 +117,10 @@ const toggleTelegram = async(input) => {
         Notification.addNotification({message, type: 'error'});
     }
     setEnabledState(card, input.checked);
+    await setStatusBadge(card, input.checked);
+    if (input.checked) {
+        expandCard(card);
+    }
     input.disabled = false;
     pending.resolve();
 };

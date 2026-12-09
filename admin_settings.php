@@ -130,6 +130,8 @@ switch ($tab) {
         break;
 
     case 'integrations':
+        // After a save the page opens the saved section, so the administrator sees the result.
+        $telegramurl = new moodle_url($pageurl, ['open' => 'telegram']);
         $roles = admin_settings_service::get_roles();
         $telegram = admin_settings_service::get_telegram_settings();
         $form = new telegram_settings_form($pageurl, ['roles' => $roles, 'tokenset' => $telegram['bot_token_set']]);
@@ -140,7 +142,7 @@ switch ($tab) {
             $registered = \local_jedomi\telegram\manager::get_last_webhook_error() === '';
             $key = $registered ? 'telegram_secret_regenerated' : 'telegram_secret_regenerated_unregistered';
             redirect(
-                $pageurl,
+                $telegramurl,
                 get_string($key, 'local_jedomi'),
                 null,
                 $registered ? notification::NOTIFY_SUCCESS : notification::NOTIFY_WARNING
@@ -172,7 +174,7 @@ switch ($tab) {
                 telegram_settings_form::visible_role_ids($data, $roles),
                 !empty($data->telegram_require_pin)
             );
-            redirect($pageurl, $message, null, $type);
+            redirect($telegramurl, $message, null, $type);
         }
         $defaults = [
             'telegram_rate_limit' => $telegram['rate_limit'],
@@ -185,7 +187,11 @@ switch ($tab) {
             $defaults['telegram_role_visible_' . $role['id']] = (int) !in_array($role['id'], $telegram['hidden_role_ids'], true);
         }
         $form->set_data($defaults);
-        $content = new integrations_tab($telegram, $form->render());
+        $expanded = integrations_tab::expanded_sections(
+            optional_param('open', '', PARAM_ALPHA),
+            $form->is_submitted() && !$form->is_validated()
+        );
+        $content = new integrations_tab($telegram, $form->render(), $expanded);
         break;
 
     case 'apis':
