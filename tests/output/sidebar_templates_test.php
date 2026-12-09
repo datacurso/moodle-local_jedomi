@@ -452,7 +452,8 @@ final class sidebar_templates_test extends \advanced_testcase {
     public function test_panel_meets_the_basic_accessibility_criteria(): void {
         $this->resetAfterTest();
         $strings = ['open_sidebar' => 'Open Jedomi', 'new_conversation' => 'New conversation', 'close' => 'Close',
-            'conversation_options' => 'Options', 'download_conversation' => 'Download', 'half_width' => 'Half', 'full_width' => 'Full', 'attach' => 'Attach',
+            'conversation_options' => 'Options', 'download_conversation' => 'Download', 'half_width' => 'Half',
+            'full_width' => 'Full', 'attach' => 'Attach',
             'send' => 'Send', 'stop_answer' => 'Stop the answer', 'keyboard_shortcuts' => 'Keyboard shortcuts: Alt+Shift+J',
             'image' => 'Image', 'file' => 'File', 'audio_file' => 'Audio file', 'quick_actions_hide' => 'Hide'];
         $html = $this->render('sidebar', ['greeting' => 'Hi', 'strings' => $strings, 'files_enabled' => true,
