@@ -127,21 +127,21 @@ final class quick_actions_preference_test extends \advanced_testcase {
         $collapsed = $OUTPUT->render_from_template('local_jedomi/sidebar', ['strings' => $strings,
             'quick_actions_collapsed' => true]);
 
+        $toggleattr = 'data-action="local_jedomi/sidebar/quick-actions-toggle"';
+        $toggletag = '~<button\b[^>]*' . $toggleattr . '[^>]*>~';
+        $hidden = '~id="jedomi-quick-actions"[^>]*\bhidden\b~';
+
         $this->assertStringContainsString('Quick actions', $expanded);
-        $this->assertSame(1, preg_match('~<button\b[^>]*data-action="local_jedomi/sidebar/quick-actions-toggle"[^>]*>~',
-            $expanded, $toggle));
+        $this->assertSame(1, preg_match($toggletag, $expanded, $toggle));
         $this->assertStringContainsString('aria-expanded="true"', $toggle[0]);
         $this->assertStringContainsString('aria-controls="jedomi-quick-actions"', $toggle[0]);
-        $this->assertMatchesRegularExpression('~data-action="local_jedomi/sidebar/quick-actions-toggle"[^>]*>\s*Hide\s*<~',
-            $expanded);
-        $this->assertDoesNotMatchRegularExpression('~id="jedomi-quick-actions"[^>]*\bhidden\b~', $expanded);
+        $this->assertMatchesRegularExpression('~' . $toggleattr . '[^>]*>\s*Hide\s*<~', $expanded);
+        $this->assertDoesNotMatchRegularExpression($hidden, $expanded);
 
-        $this->assertSame(1, preg_match('~<button\b[^>]*data-action="local_jedomi/sidebar/quick-actions-toggle"[^>]*>~',
-            $collapsed, $toggle));
+        $this->assertSame(1, preg_match($toggletag, $collapsed, $toggle));
         $this->assertStringContainsString('aria-expanded="false"', $toggle[0]);
-        $this->assertMatchesRegularExpression('~data-action="local_jedomi/sidebar/quick-actions-toggle"[^>]*>\s*Show\s*<~',
-            $collapsed);
-        $this->assertMatchesRegularExpression('~id="jedomi-quick-actions"[^>]*\bhidden\b~', $collapsed);
+        $this->assertMatchesRegularExpression('~' . $toggleattr . '[^>]*>\s*Show\s*<~', $collapsed);
+        $this->assertMatchesRegularExpression($hidden, $collapsed);
     }
 
     /**
@@ -154,8 +154,11 @@ final class quick_actions_preference_test extends \advanced_testcase {
         $user = $this->getDataGenerator()->create_user();
         $collection = \local_jedomi\privacy\provider::get_metadata(new \core_privacy\local\metadata\collection('local_jedomi'));
 
-        $names = array_map(fn($item) => $item->get_name(), array_filter($collection->get_collection(),
-            fn($item) => $item instanceof \core_privacy\local\metadata\types\user_preference));
+        $preferences = array_filter(
+            $collection->get_collection(),
+            fn($item) => $item instanceof \core_privacy\local\metadata\types\user_preference
+        );
+        $names = array_map(fn($item) => $item->get_name(), $preferences);
         $this->assertContains(self::PREFERENCE, $names);
 
         set_user_preference(self::PREFERENCE, 1, $user);
