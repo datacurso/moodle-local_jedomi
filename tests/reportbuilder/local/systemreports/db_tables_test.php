@@ -54,7 +54,10 @@ final class db_tables_test extends \advanced_testcase {
     }
 
     /**
-     * Every table of the database is a row, once, with its component and its state, sorted by name.
+     * Every table of the database is a row, once, with its component and its state.
+     *
+     * The rows are compared as a set: the report sorts by name in SQL, with the collation of the database, which
+     * orders underscores differently from PHP and between MySQL, MariaDB and PostgreSQL.
      */
     public function test_lists_every_table_with_its_component_and_state(): void {
         $this->resetAfterTest();
@@ -64,7 +67,9 @@ final class db_tables_test extends \advanced_testcase {
         $rows = $this->rows();
         $byname = array_column($rows, null, 0);
 
-        $this->assertSame(table_settings_service::all_tables(), array_column($rows, 0));
+        $names = array_column($rows, 0);
+        $this->assertCount(count(array_unique($names)), $names);
+        $this->assertEqualsCanonicalizing(table_settings_service::all_tables(), $names);
         $this->assertSame('moodle', $byname['course'][1]);
         $this->assertSame('local_jedomi', $byname['local_jedomi_agents'][1]);
         $this->assertSame(get_string('tables_allowed', 'local_jedomi'), $byname['course'][2]);
@@ -108,7 +113,7 @@ final class db_tables_test extends \advanced_testcase {
     public function test_pages_the_rows(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        $all = table_settings_service::all_tables();
+        $all = array_column($this->rows(), 0);
 
         $first = array_column($this->rows([], 10, 0), 0);
         $second = array_column($this->rows([], 10, 1), 0);
