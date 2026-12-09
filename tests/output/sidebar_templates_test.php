@@ -543,7 +543,8 @@ final class sidebar_templates_test extends \advanced_testcase {
 
         $conversation = file_get_contents(__DIR__ . '/../../conversation.php');
         $this->assertStringContainsString("case 'undolast':", $conversation);
-        $this->assertStringContainsString("\$message['display'] = \$display;", $conversation);
+        $service = file_get_contents(__DIR__ . '/../../classes/local/service/conversation_history_service.php');
+        $this->assertStringContainsString("\$message['display'] = \$display;", $service);
     }
 
     /**
@@ -884,8 +885,9 @@ final class sidebar_templates_test extends \advanced_testcase {
         $this->assertStringContainsString('image_not_kept', $source);
 
         $endpoint = file_get_contents(__DIR__ . '/../../conversation.php');
-        $this->assertStringContainsString("\$message['images'] = \$images;", $endpoint);
-        $this->assertStringNotContainsString('base64', $endpoint, 'The images themselves are never stored');
+        $service = file_get_contents(__DIR__ . '/../../classes/local/service/conversation_history_service.php');
+        $this->assertStringContainsString("\$message['images'] = \$images;", $service);
+        $this->assertStringNotContainsString('base64', $endpoint . $service, 'The images themselves are never stored');
 
         $manager = get_string_manager();
         $this->assertNotSame(
