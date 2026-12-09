@@ -414,7 +414,18 @@ class handler {
             self::send_event(['_jedomi_heartbeat' => ['elapsed' => self::now() - $started]]);
         }, $abortcheck);
         try {
-            return self::run_rounds($messages, $role, $userid, $anonymizer, $started, $toolcontext, $courseid, $reportcomponent, $reportfunctions, $adherence);
+            return self::run_rounds(
+                $messages,
+                $role,
+                $userid,
+                $anonymizer,
+                $started,
+                $toolcontext,
+                $courseid,
+                $reportcomponent,
+                $reportfunctions,
+                $adherence
+            );
         } finally {
             \local_jedomi\ai\heartbeat::stop();
         }
@@ -524,7 +535,8 @@ class handler {
                 return false;
             }
             $remaining = $timelimit - $elapsed;
-            $response = self::call_ai($messages, $tools, $userid, $remaining < $configuredtimeout ? $remaining : null, $temperature);
+            $timeout = $remaining < $configuredtimeout ? $remaining : null;
+            $response = self::call_ai($messages, $tools, $userid, $timeout, $temperature);
             if (\local_jedomi\ai\heartbeat::aborted()) {
                 // The browser closed the request while the AI answered: the call was aborted, nothing more is sent.
                 \local_jedomi_log('CLIENT_ABORTED', ['iteration' => $i, 'during' => 'ai_call']);
