@@ -200,7 +200,10 @@ final class agents_tab_test extends \advanced_testcase {
         foreach (['edit', 'run', 'close'] as $action) {
             $this->assertStringContainsString('data-action="local_jedomi/admin/agents/panel-' . $action . '"', $footer);
         }
-        $readonly = $renderer->render_from_template('local_jedomi/admin/agent_details_footer', ['id' => 4, 'canmanage' => false]);
+        $readonly = $renderer->render_from_template(
+            'local_jedomi/admin/agent_details_footer',
+            ['id' => 4, 'canmanage' => false]
+        );
         $this->assertStringNotContainsString('panel-edit', $readonly, 'Only who manages the agent edits or runs it');
         $this->assertStringNotContainsString('panel-run', $readonly);
         $this->assertStringContainsString('panel-close', $readonly);
