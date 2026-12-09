@@ -239,10 +239,42 @@
     border-radius: 20px;
     display: inline-block;
     margin-top: 3px;
-    max-width: 180px;
+    max-width: 210px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+.jedomi-context-badge:focus-visible {
+    outline: 2px solid var(--j-accent);
+    outline-offset: 2px;
+}
+.jedomi-header-info > div {
+    position: relative;
+}
+.jedomi-context-tip {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 1;
+    width: max-content;
+    max-width: 320px;
+    margin-top: 6px;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.4;
+    color: #fff;
+    background: #111827;
+    border-radius: 6px;
+    pointer-events: none;
+}
+.jedomi-context-badge:hover + .jedomi-context-tip,
+.jedomi-context-badge:focus + .jedomi-context-tip {
+    display: block;
+}
+.jedomi-context-badge.jedomi-hidden + .jedomi-context-tip {
+    display: none;
 }
 .jedomi-header-actions {
     display: flex;

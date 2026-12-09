@@ -316,7 +316,7 @@ Feature: Web chat of Jedomi from the question to the answer, the actions and the
       | teacher2 | C2     | editingteacher |
     And I am on the "Course 1" "course" page logged in as "teacher1"
     When I click on "#jedomi-trigger" "css_element"
-    Then I should see "Course 1" in the "#jedomi-context-label" "css_element"
+    Then I should see "About: C1" in the "#jedomi-context-label" "css_element"
     And I should see "Top students" in the "#jedomi-quick-actions" "css_element"
     And I should see "Notify group" in the "#jedomi-quick-actions" "css_element"
     And I send "Summarise the PDF of the activity Jedomi reader of Course 1" to Jedomi

@@ -273,6 +273,67 @@ final class sidebar_config_test extends \advanced_testcase {
         }
     }
     /**
+     * 3489: the location badge says the course by its short name and, for who the level limits (students), the adherence
+     * level; teachers, managers and administrators, and pages outside a course, get no level.
+     *
+     * @return void
+     */
+    public function test_location_badge_data_shows_the_level_only_to_who_it_limits(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $gen = $this->getDataGenerator();
+        $course = $gen->create_course(['fullname' => 'Badge Course', 'shortname' => 'badge_short']);
+        $student = $gen->create_and_enrol($course, 'student');
+        $teacher = $gen->create_and_enrol($course, 'editingteacher');
+        $manager = $gen->create_user();
+        role_assign((int) $DB->get_field('role', 'id', ['shortname' => 'manager']), $manager->id, \context_system::instance());
+
+        \local_jedomi\local\course_adherence::save_course_level((int) $course->id, 'course_only');
+        $config = $this->config_on_page($student, $course);
+        $this->assertSame('badge_short', $config['context']['course_shortname']);
+        $this->assertSame('course_only', $config['context']['adherence_level']);
+        $this->assertSame(get_string('adherence_level_course_only', 'local_jedomi'), $config['context']['adherence_label']);
+
+        \local_jedomi\local\course_adherence::save_course_level((int) $course->id, '');
+        $config = $this->config_on_page($student, $course);
+        $this->assertSame(
+            \local_jedomi\local\course_adherence::site_default(),
+            $config['context']['adherence_level'],
+            'Site default'
+        );
+
+        foreach (['teacher' => $teacher, 'manager' => $manager, 'admin' => get_admin()] as $role => $user) {
+            $config = $this->config_on_page($user, $course);
+            $this->assertSame('badge_short', $config['context']['course_shortname'], $role);
+            $this->assertSame('', $config['context']['adherence_level'], "{$role} is not limited");
+            $this->assertSame('', $config['context']['adherence_label'], "{$role} is not limited");
+        }
+
+        $config = $this->config_on_page($student, null);
+        $this->assertSame('', $config['context']['course_shortname'], 'Outside a course');
+        $this->assertSame('', $config['context']['adherence_level']);
+
+        foreach (['ctx_about', 'ctx_about_course_title', 'ctx_about_level_title', 'ctx_about_page_title'] as $key) {
+            $this->assertNotSame('', $config['strings'][$key], $key);
+            $this->assertNotSame("[[{$key}]]", $config['strings'][$key], $key);
+        }
+    }
+
+    /**
+     * 3489: the badge can be reached with the keyboard and its full text is a tooltip linked to it.
+     *
+     * @return void
+     */
+    public function test_location_badge_is_focusable_and_described_by_a_tooltip(): void {
+        $template = file_get_contents(__DIR__ . '/../templates/sidebar.mustache');
+        $this->assertMatchesRegularExpression(
+            '~id="jedomi-context-label"[^>]*tabindex="0"[^>]*aria-describedby="jedomi-context-tip"~',
+            $template
+        );
+        $this->assertMatchesRegularExpression('~id="jedomi-context-tip"[^>]*role="tooltip"~', $template);
+    }
+
+    /**
      * MDL-INT-057: the chat permissions are renewed while the Moodle session is active and not after it ends, and no
      * recording of the voice conversation is transcribed or charged with expired permissions.
      *

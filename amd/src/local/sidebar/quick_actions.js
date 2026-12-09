@@ -69,30 +69,56 @@ export const toggleQuickActions = async() => {
     }
 };
 
-// Show the location of the page (course, activity, grades...) at the top of the panel.
+/**
+ * Text of the location badge and the full text shown as its tooltip.
+ *
+ * Inside a course the badge says "About: <course short name> · <level>"; the level is only there for the users it limits
+ * (the server sends it empty for teachers and managers). On the other pages it says the page.
+ *
+ * @param {Object} ctx Page context of the panel configuration.
+ * @param {Object} S Strings of the panel configuration.
+ * @param {string} pageLabel Label of the page, used outside a course.
+ * @returns {{text: string, title: string}}
+ */
+const badgeTexts = (ctx, S, pageLabel) => {
+    const about = (value) => (S.ctx_about || '{$a}').replace('{$a}', value);
+    if (ctx.course_id > 0 && ctx.course_shortname) {
+        const level = ctx.adherence_label || '';
+        const title = (S.ctx_about_course_title || '{$a}').replace('{$a}', ctx.course_name || ctx.course_shortname) +
+            (level ? ' ' + (S.ctx_about_level_title || '{$a}').replace('{$a}', level) : '');
+        return {text: '\uD83D\uDCDA ' + about(ctx.course_shortname + (level ? ' \u00B7 ' + level : '')), title};
+    }
+    return {text: pageLabel ? about(pageLabel) : '', title: (S.ctx_about_page_title || '{$a}').replace('{$a}', pageLabel)};
+};
+
+// Show what Jedomi answers about (course and level, or the page) at the top of the panel.
 export const updateContextLabel = () => {
     const ctx = cfg.context || {};
     const loc = ctx.location || 'unknown';
     const S = cfg.strings || {};
     const labels = {
-        course:    '\uD83D\uDCDA ' + (ctx.course_name || S.ctx_course || ''),
-        activity:  '\uD83D\uDCDD ' + (ctx.activity_name || ctx.course_name || S.ctx_activity || ''),
-        grades:    '\uD83D\uDCCA ' + (S.ctx_grades || ''),
-        admin:     '\u2699\uFE0F ' + (S.ctx_admin || ''),
-        dashboard: '\uD83C\uDFE0 ' + (S.ctx_dashboard || ''),
-        messages:  '\uD83D\uDCAC ' + (S.ctx_messages || ''),
-        profile:   '\uD83D\uDC64 ' + (S.ctx_profile || ''),
-        calendar:  '\uD83D\uDCC5 ' + (S.ctx_calendar || ''),
-        files:     '\uD83D\uDCC1 ' + (S.ctx_files || ''),
+        course:    ctx.course_name || S.ctx_course || '',
+        activity:  ctx.activity_name || ctx.course_name || S.ctx_activity || '',
+        grades:    S.ctx_grades || '',
+        admin:     S.ctx_admin || '',
+        dashboard: S.ctx_dashboard || '',
+        messages:  S.ctx_messages || '',
+        profile:   S.ctx_profile || '',
+        calendar:  S.ctx_calendar || '',
+        files:     S.ctx_files || '',
     };
     // Fallback: the page title (without the "| Moodle" suffix).
     const rawTitle = document.title.replace(/\s*[|\-]\s*Moodle.*$/i, '').trim();
     const pageTitle = rawTitle.length > 35 ? rawTitle.substring(0, 33) + '\u2026' : rawTitle;
-    const label = labels[loc] || (pageTitle ? '\uD83D\uDCC4 ' + pageTitle : '');
+    const {text, title} = badgeTexts(ctx, S, labels[loc] || pageTitle);
     const el = g('jedomi-context-label');
+    const tip = g('jedomi-context-tip');
     if (el) {
-        el.textContent = label;
-        el.classList.toggle('jedomi-hidden', !label);
+        el.textContent = text;
+        el.classList.toggle('jedomi-hidden', !text);
+    }
+    if (tip) {
+        tip.textContent = title;
     }
 };
 

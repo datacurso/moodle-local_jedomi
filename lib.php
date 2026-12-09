@@ -272,6 +272,10 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'unknown_error'            => get_string('unknown_error', 'local_jedomi'),
             'connection_error'         => get_string('connection_error', 'local_jedomi'),
             // Context labels.
+            'ctx_about'     => get_string('ctx_about', 'local_jedomi'),
+            'ctx_about_course_title' => get_string('ctx_about_course_title', 'local_jedomi'),
+            'ctx_about_level_title' => get_string('ctx_about_level_title', 'local_jedomi'),
+            'ctx_about_page_title' => get_string('ctx_about_page_title', 'local_jedomi'),
             'ctx_activity'  => get_string('ctx_activity', 'local_jedomi'),
             'ctx_admin'     => get_string('ctx_admin', 'local_jedomi'),
             'ctx_calendar'  => get_string('ctx_calendar', 'local_jedomi'),
@@ -570,6 +574,9 @@ function local_jedomi_get_page_context(array $page = []): array {
         'user_role'     => local_jedomi_get_user_role(),
         'course_id'     => 0,
         'course_name'   => '',
+        'course_shortname' => '',
+        'adherence_level' => '',
+        'adherence_label' => '',
         'activity_id'   => 0,
         'activity_type' => '',
         'activity_name' => '',
@@ -579,6 +586,17 @@ function local_jedomi_get_page_context(array $page = []): array {
     if ($courseid > SITEID) {
         $context['course_id']   = $courseid;
         $context['course_name'] = format_string($COURSE->fullname ?? '', true, ['context' => context_course::instance($courseid)]);
+        $context['course_shortname'] = format_string(
+            $COURSE->shortname ?? '',
+            true,
+            ['context' => context_course::instance($courseid)]
+        );
+        // Only the users the level limits (students) see it: teachers and managers are not limited.
+        $level = \local_jedomi\local\course_adherence::level_for_user($courseid, (int) ($USER->id ?? 0));
+        if ($level !== null) {
+            $context['adherence_level'] = $level;
+            $context['adherence_label'] = get_string('adherence_level_' . $level, 'local_jedomi');
+        }
     }
 
     $cm = local_jedomi_page_activity($courseid, (int) ($page['cmid'] ?? 0));
