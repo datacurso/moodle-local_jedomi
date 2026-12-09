@@ -292,9 +292,10 @@ fixed limits.
 ### Tables the AI may query
 
 The Tables tab of the settings lists the database tables of the site (without the prefix) with their component (`moodle`
-for core, the plugin for the tables its `db/install.xml` defines, `unknown` for the ones no install file defines). A
-checkbox per table says whether the AI may query it, with a filter by component, a name search, pagination, "Allow all" and
-"Block all" for the chosen component (allowing a whole component asks for a confirmation) and a save button. A blocked
+for core, the plugin for the tables its `db/install.xml` defines, `unknown` for the ones no install file defines) and whether
+the AI may query each one. The list is a Moodle report: it has filters (component, name, allowed), sorting and paging, and a
+checkbox per row. "Allow selected" and "Block selected" apply to the ticked rows, and "Allow all" and "Block all" apply to
+every table of the component chosen next to them (allowing a whole component asks for a confirmation). A blocked
 table is not found when the AI searches the schema, is not described, is not part of the schema the companion service
 downloads, and any query that names it is refused. The choice is kept in the `blocked_tables` and `allowed_tables` settings.
 
@@ -302,6 +303,22 @@ Until the tab is first saved every table is allowed except the ones of Heatmap, 
 only with groups of at least 5 people and its data reaches the AI only through its own tools. A Heatmap table created after
 the tab was saved (for example by a later version of the plugin) is blocked too until an administrator allows it; any other
 new table is allowed.
+
+### Admin tables
+
+The lists of the settings are Moodle system reports (Report Builder), so they share the same filters, sorting, paging and
+row selection: the agents (Agents tab), the profiled queries (Query profiler tab), the web service functions of a role
+(APIs tab) and the database tables (Tables tab). In the APIs tab the role is chosen with the buttons above the report; the
+report shows each function with its description, component, type (read or write) and whether the role may call it, filters
+by component, type, name and enabled state, and "Enable selected" and "Disable selected" act on the ticked rows (enabling a
+selection that has functions that change data first shows them and asks for a confirmation), next to "Enable all" and
+"Disable all" for a whole component. The enabled state and the type come from lists, not from table columns, so they are
+turned into SQL `IN` lists of function names; the list of database tables is not a database table either, so the report
+reads one constant row per table through a `UNION ALL`, which MySQL, MariaDB and PostgreSQL accept. The selection acts on the
+rows of the page shown.
+
+The details of an agent are the one exception: they are a sheet of one record (its name, creator, status, schedule, context,
+instruction, last result and approved writes) opened in a modal, not a list of rows, so Report Builder, which lists rows, does not apply to it.
 
 Row locking clauses (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`, `NOWAIT`, `SKIP LOCKED`) are rejected for every
 user, site administrators included. A user who does not manage every course writes a single `SELECT` with `FROM`,

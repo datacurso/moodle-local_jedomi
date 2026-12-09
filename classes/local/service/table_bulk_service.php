@@ -55,7 +55,21 @@ final class table_bulk_service {
      * @return int Number of tables of the component; 0 when there are none and nothing changed.
      */
     public static function set_allowed(string $component, bool $allowed): int {
-        $tables = self::tables_of($component);
+        return self::set_allowed_names(self::tables_of($component), $allowed);
+    }
+
+    /**
+     * Allow or block some tables, the selected rows of the tables report.
+     *
+     * @param string[] $names Table names without the prefix; the ones that are not tables of the database are ignored.
+     * @param bool $allowed True to allow them, false to block them.
+     * @return int Number of tables changed; 0 when there are none and nothing changed.
+     */
+    public static function set_allowed_names(array $names, bool $allowed): int {
+        $tables = array_values(array_intersect(
+            array_unique(array_map('strtolower', array_map('strval', $names))),
+            table_settings_service::all_tables()
+        ));
         if (empty($tables)) {
             return 0;
         }

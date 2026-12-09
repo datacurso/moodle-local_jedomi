@@ -27,23 +27,16 @@ namespace local_jedomi\output\admin;
  */
 final class tables_tab_test extends \advanced_testcase {
     /**
-     * Build a tab with two rows.
+     * Build a tab with a stand-in for the report.
      *
      * @return tables_tab
      */
-    private function tab(string $component = 'moodle'): tables_tab {
-        $table = [
-            'rows' => [
-                ['name' => 'course', 'component' => 'moodle', 'checked' => true],
-                ['name' => 'user', 'component' => 'moodle', 'checked' => false],
-            ],
-            'total' => 60, 'pages' => 3, 'page' => 2, 'count_all' => 500,
-        ];
-        return new tables_tab($table, ['moodle', 'mod_forum', 'unknown'], 'cou', $component, 25);
+    private function tab(): tables_tab {
+        return new tables_tab('<div data-region="core_reportbuilder/report">REPORT</div>', ['moodle', 'mod_forum', 'unknown'], 500);
     }
 
     /**
-     * The tab exports the filters, the rows and the pagination.
+     * The tab exports the forms, the components, the count and the report.
      */
     public function test_export_for_template(): void {
         global $PAGE;
@@ -52,34 +45,19 @@ final class tables_tab_test extends \advanced_testcase {
 
         $data = $this->tab()->export_for_template($PAGE->get_renderer('local_jedomi'));
 
-        $this->assertSame('cou', $data['search']);
-        $this->assertSame([true, false, false], array_column($data['components'], 'selected'));
-        $this->assertSame([true, false, false, false], array_column($data['perpageoptions'], 'selected'));
-        $this->assertTrue($data['hasrows']);
-        $this->assertTrue($data['hascomponent']);
-        $this->assertSame(['course', 'user'], array_column($data['rows'], 'name'));
+        $this->assertSame(['moodle', 'mod_forum', 'unknown'], array_column($data['components'], 'value'));
         $this->assertSame(500, $data['countall']);
-        $this->assertSame([1, 2, 3], array_column($data['pagination']['pagelinks'], 'page'));
+        $this->assertFalse($data['hasrole']);
+        $this->assertSame(['allow', 'block'], array_column($data['selectionbuttons'], 'state'));
+        $this->assertSame(['allow', 'block'], array_column($data['componentbuttons'], 'state'));
         $this->assertStringContainsString('tab=tables', $data['actionurl']);
+        $this->assertStringContainsString('REPORT', $data['report']);
         $this->assertSame(sesskey(), $data['sesskey']);
     }
 
     /**
-     * Without a component the bulk buttons are not usable.
-     */
-    public function test_without_component_the_bulk_actions_need_one(): void {
-        global $PAGE;
-        $this->resetAfterTest();
-        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
-
-        $data = $this->tab('')->export_for_template($PAGE->get_renderer('local_jedomi'));
-
-        $this->assertFalse($data['hascomponent']);
-        $this->assertSame('', $data['component']);
-    }
-
-    /**
-     * The tab renders with its template and names the checkbox of each table.
+     * The rendered tab has the report and two forms that post the session key: one for the ticked tables and one for a
+     * whole component. They carry no role.
      */
     public function test_renders_the_template(): void {
         global $PAGE;
@@ -88,9 +66,16 @@ final class tables_tab_test extends \advanced_testcase {
 
         $html = $PAGE->get_renderer('local_jedomi')->render($this->tab());
 
-        $this->assertStringContainsString('name="tb_allowed[]" value="course"', $html);
-        $this->assertStringContainsString('name="tb_shown[]" value="user"', $html);
-        $this->assertStringContainsString('value="saveallowedtables"', $html);
+        $this->assertStringContainsString('REPORT', $html);
+        $this->assertSame(2, substr_count($html, 'name="sesskey" value="' . sesskey() . '"'));
+        $this->assertStringNotContainsString('api_role', $html);
+        $this->assertStringContainsString('name="action" value="bulkselected"', $html);
+        $this->assertStringContainsString('name="action" value="bulkcomponent"', $html);
+        $this->assertStringContainsString(get_string('tables_allow_selected', 'local_jedomi'), $html);
+        $this->assertStringContainsString(get_string('tables_block_selected', 'local_jedomi'), $html);
+        $this->assertStringContainsString(get_string('tables_allow_all', 'local_jedomi'), $html);
+        $this->assertStringContainsString('<option value="mod_forum">', $html);
+        $this->assertMatchesRegularExpression('/name="bulk_state" value="allow" disabled/', $html);
     }
 
     /**

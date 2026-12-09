@@ -100,4 +100,56 @@ final class table_bulk_service_test extends \advanced_testcase {
         $this->assertSame(0, table_bulk_service::set_allowed('local_nosuchplugin', false));
         $this->assertFalse(get_config('local_jedomi', 'blocked_tables'));
     }
+
+    /**
+     * Allowing or blocking a selection of tables changes only those tables.
+     */
+    public function test_set_allowed_names_changes_only_the_selected_tables(): void {
+        $this->resetAfterTest();
+        unset_config('blocked_tables', 'local_jedomi');
+
+        $blocked = table_bulk_service::set_allowed_names(['course', 'user', 'local_jedomi_agents'], false);
+
+        $this->assertSame(3, $blocked);
+        $this->assertFalse(table_access::is_allowed('course'));
+        $this->assertFalse(table_access::is_allowed('user'));
+        $this->assertFalse(table_access::is_allowed('local_jedomi_agents'));
+        $this->assertTrue(table_access::is_allowed('course_modules'));
+
+        $allowed = table_bulk_service::set_allowed_names(['user'], true);
+
+        $this->assertSame(1, $allowed);
+        $this->assertTrue(table_access::is_allowed('user'));
+        $this->assertFalse(table_access::is_allowed('course'), 'The other blocked tables stay blocked');
+    }
+
+    /**
+     * Names that are not tables of the database are ignored, repeated names count once and the case does not matter.
+     */
+    public function test_set_allowed_names_ignores_unknown_and_repeated_names(): void {
+        $this->resetAfterTest();
+        unset_config('blocked_tables', 'local_jedomi');
+
+        $this->assertSame(1, table_bulk_service::set_allowed_names(['COURSE', 'course', 'no_such_table'], false));
+        $this->assertFalse(table_access::is_allowed('course'));
+        $this->assertSame(0, table_bulk_service::set_allowed_names([], false));
+        $this->assertSame(0, table_bulk_service::set_allowed_names(['no_such_table'], false));
+    }
+
+    /**
+     * Allowing a default-blocked table in a selection is an explicit decision.
+     */
+    public function test_set_allowed_names_allows_a_default_blocked_table_on_purpose(): void {
+        global $DB;
+        $this->resetAfterTest();
+        unset_config('blocked_tables', 'local_jedomi');
+        if (!$DB->get_manager()->table_exists('local_datacurso_heatmap_daily')) {
+            $this->markTestSkipped('local_datacurso_heatmap is not installed.');
+        }
+
+        table_bulk_service::set_allowed_names(['local_datacurso_heatmap_daily'], true);
+
+        $this->assertTrue(table_access::is_allowed('local_datacurso_heatmap_daily'));
+        $this->assertFalse(table_access::is_allowed('local_datacurso_heatmap_logs'));
+    }
 }

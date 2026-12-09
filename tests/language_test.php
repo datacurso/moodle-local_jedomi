@@ -75,6 +75,7 @@ final class language_test extends \basic_testcase {
             '/^course_mode_/',
             '/^agent_disabled_reason_creator_/',
             '/^query_profiler_origin_/',
+            '/^query_profiler_view_(grouped|recent)$/',
             '/^speech_placeholder_/',
             '/^telegram_step(U?\d)_(title|desc)$/',
             '/^tool_progress_/',

@@ -17,7 +17,8 @@
 namespace local_jedomi\local\service;
 
 /**
- * Enable or disable every web service function of a component for a role at once (the APIs tab).
+ * Enable or disable several web service functions for a role at once: the selected rows of the functions report, or every
+ * function of a component (the APIs tab).
  *
  * It builds on {@see admin_settings_service::save_ws_allowlist()}: the functions of the component are the ones "shown", so
  * the rest of the list is kept and a role without a saved list is first expanded to the full list.
@@ -62,7 +63,75 @@ final class ws_bulk_service {
     }
 
     /**
+     * Names of the web service functions behind the ids the checkboxes of the report carry.
+     *
+     * @param int[] $ids Ids of {external_functions}; zero, negative, repeated and unknown ids are ignored.
+     * @return string[] Function names, sorted.
+     */
+    public static function names_of_ids(array $ids): array {
+        global $DB;
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
+        if (empty($ids)) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED);
+        $names = $DB->get_fieldset_select('external_functions', 'name', "id $insql ORDER BY name", $params);
+        return array_map('strval', $names);
+    }
+
+    /**
+     * Enable or disable some functions for a role, asking for confirmation before enabling write functions.
+     *
+     * Names that are not web service functions are dropped. Enabling changes nothing until confirmed when the selection
+     * has functions that change data: the answer lists them so they can be shown. Disabling never needs confirmation.
+     *
+     * @param string $role Role key; an unknown key is treated as "admin".
+     * @param string[] $names Function names selected.
+     * @param bool $enabled True to enable them, false to disable them.
+     * @param bool $confirmed Whether the administrator already confirmed enabling the write functions of the selection.
+     * @return array{applied: bool, count: int, writes: string[]} Whether the change was made, how many functions the
+     *     selection has, and the ones of them that change data (listed only while enabling).
+     */
+    public static function apply_selection(string $role, array $names, bool $enabled, bool $confirmed): array {
+        global $DB;
+        $names = array_values(array_unique(array_map('strval', $names)));
+        if (!empty($names)) {
+            [$insql, $params] = $DB->get_in_or_equal($names, SQL_PARAMS_NAMED);
+            $names = array_map('strval', $DB->get_fieldset_select('external_functions', 'name', "name $insql", $params));
+        }
+        if (empty($names)) {
+            return ['applied' => false, 'count' => 0, 'writes' => []];
+        }
+        $writes = [];
+        if ($enabled) {
+            $writes = self::write_functions_among($names);
+        }
+        if (!empty($writes) && !$confirmed) {
+            return ['applied' => false, 'count' => count($names), 'writes' => $writes];
+        }
+        $selected = [];
+        if ($enabled) {
+            $selected = $names;
+        }
+        admin_settings_service::save_ws_allowlist($role, $selected, $names);
+        return ['applied' => true, 'count' => count($names), 'writes' => $writes];
+    }
+
+    /**
+     * The functions among some names that change data.
+     *
+     * @param string[] $names Function names.
+     * @return string[] Sorted names.
+     */
+    public static function write_functions_among(array $names): array {
+        $writes = array_intersect($names, (new ws_catalog())->write_names());
+        sort($writes);
+        return array_values($writes);
+    }
+
+    /**
      * Enable or disable every function of a component for a role.
+
      *
      * @param string $role Role key; an unknown key is treated as "admin".
      * @param string $component Component name; empty changes nothing.

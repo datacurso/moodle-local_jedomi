@@ -71,18 +71,6 @@ Feature: Jedomi settings page
       | /local/jedomi/ajax/telegram_webhook_status.php |
       | /local/jedomi/ajax/telegram_drop_pending.php   |
 
-  @MDL-INT-018
-  Scenario: Saving the web service list from another filter keeps the functions allowed in the first one
-    Given I log in as "admin"
-    And I visit "/local/jedomi/admin_settings.php?tab=apis&role=teacher&ap_search=core_course_get_courses"
-    And I set the field "core_course_get_courses" to "1"
-    And I press "Save changes"
-    And I visit "/local/jedomi/admin_settings.php?tab=apis&role=teacher&ap_search=core_user_get_users_by_field"
-    And I set the field "core_user_get_users_by_field" to "1"
-    And I press "Save changes"
-    When I visit "/local/jedomi/admin_settings.php?tab=apis&role=teacher&ap_search=core_course_get_courses"
-    Then the field "core_course_get_courses" matches value "1"
-
   @MDL-INT-021 @javascript
   Scenario: An agent is created, queued to run now and deleted after confirming
     Given I log in as "admin"
@@ -135,5 +123,4 @@ Feature: Jedomi settings page
     Examples:
       | page                                        |
       | /local/jedomi/admin_settings.php?tab=apis   |
-      | /local/jedomi/ajax/ws_table.php             |
       | /local/jedomi/ajax/profiler_stats.php       |

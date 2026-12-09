@@ -37,12 +37,6 @@ class admin_settings_service {
     /** @var string[] Role keys that have their own web service allowlist. */
     public const WS_ROLES = ['admin', 'manager', 'teacher', 'student'];
 
-    /** @var string[] Web service type filters: every function, read functions and write functions. */
-    public const WS_TYPES = ['all', 'Lectura', 'Escritura'];
-
-    /** @var int[] Page sizes offered for the web service table. */
-    public const WS_PERPAGE_OPTIONS = [25, 50, 100, 200];
-
     /**
      * Settings of the General tab.
      *
@@ -492,101 +486,6 @@ class admin_settings_service {
     }
 
     /**
-     * One page of the web service table of a role, with the type counts of the filtered functions.
-     *
-     * @param string $role Role key; an unknown key is treated as "admin".
-     * @param string $search Text the function name must contain; empty for any.
-     * @param string $component Component the function must belong to; empty for any.
-     * @param string $type One of {@see self::WS_TYPES}; anything else is treated as "all".
-     * @param int $page Page number, starting at 1; capped to the last page.
-     * @param int $perpage Rows per page, between 10 and 200.
-     * @return array{rows: array<int, array{name: string, description: string, component: string, iswrite: bool,
-     *     checked: bool}>, total: int, pages: int, page: int, count_all: int, count_read: int, count_write: int}
-     */
-    public static function get_ws_table(
-        string $role,
-        string $search,
-        string $component,
-        string $type,
-        int $page,
-        int $perpage
-    ): array {
-        global $CFG, $DB;
-        require_once($CFG->dirroot . '/local/jedomi/lib.php');
-
-        $role = self::normalise_ws_role($role);
-        $type = in_array($type, self::WS_TYPES, true) ? $type : 'all';
-        $perpage = max(10, min(200, $perpage));
-
-        $where = [];
-        $params = [];
-        if ($search !== '') {
-            $where[] = $DB->sql_like('ef.name', ':search', false, false);
-            $params['search'] = '%' . $DB->sql_like_escape($search) . '%';
-        }
-        if ($component !== '') {
-            $where[] = 'ef.component = :component';
-            $params['component'] = $component;
-        }
-        $wheresql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
-        $functions = $DB->get_records_sql(
-            "SELECT ef.name, ef.component
-               FROM {external_functions} ef
-               $wheresql
-           ORDER BY ef.component, ef.name",
-            $params
-        );
-
-        // The type and the description are declared in the db/services.php of each component, so the type is
-        // filtered here and not in SQL. Every function is either read or write.
-        $declarations = self::ws_declarations(array_unique(array_column($functions, 'component')));
-        $filtered = [];
-        $countread = 0;
-        $countwrite = 0;
-        foreach ($functions as $function) {
-            $declared = $declarations[$function->name] ?? [];
-            $access = self::ws_access((string) $function->name, (string) ($declared['type'] ?? ''));
-            if ($access === 'Escritura') {
-                $countwrite++;
-            } else {
-                $countread++;
-            }
-            if ($type === 'all' || $access === $type) {
-                $filtered[] = ['name' => (string) $function->name, 'component' => (string) $function->component,
-                    'iswrite' => $access === 'Escritura', 'description' => (string) ($declared['description'] ?? '')];
-            }
-        }
-
-        $total = count($filtered);
-        $pages = max(1, (int) ceil($total / $perpage));
-        $page = min(max(1, $page), $pages);
-
-        $allowlist = \local_jedomi_get_role_allowlist($role);
-        // Before the first save the administrator can run every function: the table shows it.
-        $fullaccess = \local_jedomi_role_has_full_ws_access($role);
-        $rows = [];
-        foreach (array_slice($filtered, ($page - 1) * $perpage, $perpage) as $function) {
-            $rows[] = [
-                'name' => $function['name'],
-                'description' => shorten_text($function['description'], 160),
-                'component' => $function['component'],
-                'iswrite' => $function['iswrite'],
-                'checked' => $fullaccess || in_array($function['name'], $allowlist, true),
-            ];
-        }
-
-        return [
-            'rows' => $rows,
-            'total' => $total,
-            'pages' => $pages,
-            'page' => $page,
-            'count_all' => count($functions),
-            'count_read' => $countread,
-            'count_write' => $countwrite,
-        ];
-    }
-
-    /**
      * Type and description of the web service functions declared by some components.
      *
      * Read from the db/services.php of each component, where Moodle reads them too.
@@ -619,7 +518,7 @@ class admin_settings_service {
      *
      * @param string $name Function name.
      * @param string $declared Type declared in db/services.php ("read" or "write"), or empty.
-     * @return string "Lectura" or "Escritura", see {@see self::WS_TYPES}.
+     * @return string "Lectura" (read) or "Escritura" (write).
      */
     public static function ws_access(string $name, string $declared): string {
         if ($declared === 'write') {
