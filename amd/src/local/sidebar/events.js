@@ -46,7 +46,8 @@ export const wireUp = () => {
         ?.addEventListener('click', () => g('jedomi-input')?.focus());
     initDropZone();
     on('jedomi-close', 'click', closeSidebar);
-    // The quick actions toggle, and the conversation options menu: its items start a new conversation (after a confirmation) or download it.
+    // The quick actions toggle, and the conversation options menu: its items start a new conversation (after a
+    // confirmation) or download it.
     g('jedomi-sidebar')?.addEventListener('click', (e) => {
         if (e.target.closest(Selectors.actions.quickActionsToggle)) {
             toggleQuickActions();
