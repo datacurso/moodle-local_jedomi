@@ -100,7 +100,10 @@ switch ($tab) {
             );
             redirect($pageurl, $saved, null, notification::NOTIFY_SUCCESS);
         }
-        $form->set_data(admin_settings_service::get_course_settings());
+        $form->set_data(
+            admin_settings_service::get_course_settings()
+            + ['adherence_default' => \local_jedomi\local\course_adherence::site_default()]
+        );
         $content = new courses_tab($form->render());
         break;
 

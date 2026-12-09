@@ -243,10 +243,6 @@ final class course_adherence_test extends \advanced_testcase {
         $this->resetAfterTest();
         \local_jedomi\local\service\admin_settings_service::save_course_settings('all', [], course_adherence::COURSE_ONLY);
         $this->assertSame(course_adherence::COURSE_ONLY, course_adherence::site_default());
-        $this->assertSame(
-            course_adherence::COURSE_ONLY,
-            \local_jedomi\local\service\admin_settings_service::get_course_settings()['adherence_default']
-        );
 
         \local_jedomi\local\service\admin_settings_service::save_course_settings('all', [], 'bogus');
         $this->assertSame(course_adherence::COURSE_FIRST, course_adherence::site_default());

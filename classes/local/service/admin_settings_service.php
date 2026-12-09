@@ -108,7 +108,6 @@ class admin_settings_service {
         return [
             'course_mode' => (string) (get_config('local_jedomi', 'course_mode') ?: 'all'),
             'course_ids' => self::parse_ids((string) (get_config('local_jedomi', 'course_list') ?: '')),
-            'adherence_default' => \local_jedomi\local\course_adherence::site_default(),
         ];
     }
 
