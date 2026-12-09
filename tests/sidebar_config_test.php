@@ -60,11 +60,11 @@ final class sidebar_config_test extends \advanced_testcase {
      * @return void
      */
     public function test_sidebar_config_has_what_the_conversation_download_needs(): void {
-        global $COURSE, $PAGE;
+        global $COURSE, $PAGE, $SITE;
         $this->resetAfterTest();
         $this->setUser($this->getDataGenerator()->create_user());
         $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
-        set_config('fullname', 'Campus & Co', 'moodle');
+        $SITE->fullname = 'Campus & Co';
         $course = $this->getDataGenerator()->create_course(['fullname' => 'Maths <1> & more']);
 
         $config = local_jedomi_get_sidebar_config();

@@ -113,7 +113,7 @@ function local_jedomi_pluginfile($course, $cm, $context, $filearea, $args, $forc
  * @return array
  */
 function local_jedomi_get_sidebar_config(array $page = []): array {
-    global $USER, $CFG;
+    global $USER, $CFG, $SITE;
 
     $context = local_jedomi_get_page_context($page);
     $voiceenabled = \local_jedomi\ai\model_settings::is_voice_enabled();
@@ -132,6 +132,9 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
         'max_upload_bytes' => \local_jedomi\local\service\provider_upload_service::MAX_UPLOAD_BYTES,
         'voice_enabled' => $voiceenabled,
         'user_name'     => fullname($USER),
+        // Plain names of the site and of the course of the page (empty outside a course), for the downloaded conversation.
+        'site_name'     => format_string($SITE->fullname, true, ['context' => context_system::instance(), 'escape' => false]),
+        'course_name'   => local_jedomi_page_course_name(),
         // Name, avatar and position of the assistant set in the Personalization tab.
         'assistant'     => local_jedomi_sidebar_assistant(),
         // Plain text: the panel template escapes it.
@@ -151,7 +154,9 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'open_sidebar'      => get_string('open_sidebar', 'local_jedomi', $assistantname),
             'close'             => get_string('close', 'local_jedomi'),
             'new_conversation'  => get_string('new_conversation', 'local_jedomi'),
-            'export_conversation' => get_string('export_conversation', 'local_jedomi'),
+            'conversation_options' => get_string('conversation_options', 'local_jedomi'),
+            'download_conversation' => get_string('download_conversation', 'local_jedomi'),
+            'download_empty' => get_string('download_empty', 'local_jedomi'),
             'toggle_thinking'   => get_string('toggle_thinking', 'local_jedomi'),
             'half_width'        => get_string('half_width', 'local_jedomi'),
             'full_width'        => get_string('full_width', 'local_jedomi'),
@@ -186,9 +191,12 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'csv_download'         => get_string('csv_download', 'local_jedomi'),
             // Export of the conversation and of the tables, and the labels of the Moodle links.
             'export_csv_filename'    => get_string('export_csv_filename', 'local_jedomi'),
+            'export_course'          => get_string('export_course', 'local_jedomi'),
+            'export_date'            => get_string('export_date', 'local_jedomi'),
             'export_filename'        => get_string('export_filename', 'local_jedomi'),
             'export_role_assistant'  => get_string('export_role_assistant', 'local_jedomi'),
             'export_role_user'       => get_string('export_role_user', 'local_jedomi'),
+            'export_site'            => get_string('export_site', 'local_jedomi'),
             'export_title'           => get_string('export_title', 'local_jedomi'),
             'link_external'          => get_string('link_external', 'local_jedomi'),
             'link_type_admin'        => get_string('link_type_admin', 'local_jedomi'),

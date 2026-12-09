@@ -111,24 +111,14 @@ switch ($action) {
             $history = array_merge(array_values($system), array_slice(array_values($rest), -38));
         }
 
-        $message = ['role' => $role, 'content' => $content];
-        // What the chat showed for a user message (the question and the names of its files, not the text read from
-        // them), so the conversation looks the same after a reload.
-        $display = \core_text::substr(optional_param('display', '', PARAM_RAW_TRIMMED), 0, 4000);
-        if ($role === 'user' && $display !== '' && $display !== $content) {
-            $message['display'] = $display;
-        }
-        // The images of a user message are not kept (they would fill the session cache): only how many there were,
-        // so the chat shows a note in their place after a reload.
-        $images = min(10, max(0, optional_param('images', 0, PARAM_INT)));
-        if ($role === 'user' && $images > 0) {
-            $message['images'] = $images;
-        }
-        // Id of an answer, so its rating is kept (changed, not added again) after a reload.
-        $messageid = \core_text::substr(optional_param('messageid', '', PARAM_ALPHANUMEXT), 0, 64);
-        if ($role === 'assistant' && $messageid !== '') {
-            $message['id'] = $messageid;
-        }
+        $message = \local_jedomi\local\service\conversation_history_service::build_message(
+            $role,
+            $content,
+            optional_param('display', '', PARAM_RAW_TRIMMED),
+            optional_param('images', 0, PARAM_INT),
+            optional_param('messageid', '', PARAM_ALPHANUMEXT),
+            time()
+        );
         $history[] = $message;
         $cache->set($key, $history);
 

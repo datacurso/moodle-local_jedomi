@@ -25,7 +25,7 @@ import Log from 'core/log';
 import Templates from 'core/templates';
 import {buildActionConfirmUI} from './actions';
 import {callGatewayStream} from './api';
-import {g, renderInto, setThinking} from './dom';
+import {g, nowInSeconds, renderInto, setThinking} from './dom';
 import {addMessageActions} from './feedback';
 import {saveConversation, undoLastQuestion} from './history';
 import {renderMarkdown} from './markdown';
@@ -199,7 +199,7 @@ const endStoppedAnswer = (controller, streamBubble, fullText, pendingAction) => 
     streamBubble.inner.appendChild(note);
     streamBubble.el.classList.remove('jedomi-hidden');
     addMessageActions(streamBubble.wrap, partial, messageId);
-    state.conversation.push({role: 'assistant', content: partial, id: messageId});
+    state.conversation.push({role: 'assistant', content: partial, id: messageId, time: nowInSeconds()});
     saveConversation();
 };
 
@@ -212,7 +212,7 @@ export const runChat = async(displayText, modelText, image = null, voiceHooks = 
     const sendBtn = g('jedomi-send');
 
     const userWrap = addMessage('user', displayText, image);
-    const userMessage = {role: 'user', content: modelText};
+    const userMessage = {role: 'user', content: modelText, time: nowInSeconds()};
     // What the chat shows for the question (without the text read from its files), kept for a reload.
     if (displayText && displayText !== modelText) {
         userMessage.display = displayText;
@@ -322,7 +322,7 @@ export const runChat = async(displayText, modelText, image = null, voiceHooks = 
             showAnswer();
         }
 
-        state.conversation.push({role: 'assistant', content: fullText, id: messageId});
+        state.conversation.push({role: 'assistant', content: fullText, id: messageId, time: nowInSeconds()});
         saveConversation(); // Save it on the server.
         voiceHooks?.onDone();
 

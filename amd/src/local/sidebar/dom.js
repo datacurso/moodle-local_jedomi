@@ -27,6 +27,9 @@ import Templates from 'core/templates';
 // An element of the panel by its id.
 export const g = (id) => document.getElementById(id);
 
+// The current time as unix seconds, the unit the server keeps for the messages of a conversation.
+export const nowInSeconds = () => Math.floor(Date.now() / 1000);
+
 // Listen to an event of an element of the panel, when the element exists.
 export const on = (id, ev, fn) => g(id)?.addEventListener(ev, fn);
 

@@ -36,7 +36,7 @@
       breaks are kept by the stylesheet
     * assistant object - From local_jedomi_get_sidebar_config(): name, avatar_url (empty for the Jedomi icon), corner
       (bottom-left, bottom-right, top-left or top-right) and side (left or right) of the Personalization tab
-    * strings object - Sidebar strings from local_jedomi_get_sidebar_config(): open_sidebar, export_conversation, half_width,
+    * strings object - Sidebar strings from local_jedomi_get_sidebar_config(): open_sidebar, conversation_options, half_width,
       full_width, new_conversation, close, thinking, toggle_thinking, placeholder, message_input, attach,
       attach_image, image, attach_file, file, attach_audio, audio_file, voice_input, send, attached_image, ai_disclaimer,
       drop_files_here, voice_mode, voice_mode_exit, voice_mode_listening, keyboard_shortcuts, stop_answer
@@ -78,7 +78,6 @@
             </div>
         </div>
         <div class="jedomi-header-actions">
-            <button type="button" id="jedomi-export" class="jedomi-btn-icon" title="{{strings.export_conversation}}" aria-label="{{strings.export_conversation}}"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
             <button type="button" id="jedomi-expand-half" class="jedomi-btn-icon jedomi-expand-btn" title="{{strings.half_width}}"
                 aria-label="{{strings.half_width}}" data-mode="half">
                 <svg aria-hidden="true" focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="8" height="18" rx="1"/><rect x="13" y="3" width="8" height="18" rx="1" opacity=".4"/></svg>
@@ -87,8 +86,15 @@
                 aria-label="{{strings.full_width}}" data-mode="full">
                 <svg aria-hidden="true" focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
             </button>
-            <button type="button" id="jedomi-clear" class="jedomi-btn-icon jedomi-btn-new" title="{{strings.new_conversation}}"
-                aria-label="{{strings.new_conversation}}" aria-keyshortcuts="Alt+Shift+N"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+            <div class="dropdown jedomi-options">
+                <button type="button" id="jedomi-options" class="jedomi-btn-icon" title="{{strings.conversation_options}}" aria-label="{{strings.conversation_options}}"
+                    aria-haspopup="true" aria-expanded="false" data-toggle="dropdown" data-bs-toggle="dropdown"><svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+                <div class="dropdown-menu dropdown-menu-right dropdown-menu-end jedomi-options-menu" role="menu" aria-labelledby="jedomi-options">
+                    <button type="button" class="dropdown-item" role="menuitem" data-action="local_jedomi/sidebar/new-conversation"
+                        aria-keyshortcuts="Alt+Shift+N">{{strings.new_conversation}}</button>
+                    <button type="button" class="dropdown-item" role="menuitem" data-action="local_jedomi/sidebar/download-conversation">{{strings.download_conversation}}</button>
+                </div>
+            </div>
             <button type="button" id="jedomi-close" class="jedomi-btn-close" data-action="local_jedomi/sidebar/close" title="{{strings.close}}" aria-label="{{strings.close}}"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
     </div>
