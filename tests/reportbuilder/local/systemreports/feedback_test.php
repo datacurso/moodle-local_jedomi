@@ -137,15 +137,15 @@ final class feedback_test extends \advanced_testcase {
         $this->assertCount(4, $rows);
         $this->assertSame([fullname($bob), fullname($ann), fullname($ann), fullname($bob)], $this->texts($rows, 1));
         $this->assertSame(
-            [get_string('action_helpful', 'local_jedomi'), get_string('action_helpful', 'local_jedomi'),
-                get_string('action_improve', 'local_jedomi'), get_string('action_improve', 'local_jedomi')],
+            [get_string('action_helpful', 'local_jedomi'), get_string('action_improve', 'local_jedomi'),
+                get_string('action_helpful', 'local_jedomi'), get_string('action_improve', 'local_jedomi')],
             $this->texts($rows, 2)
         );
-        $this->assertSame(['Answer A', 'Answer B', 'Answer C'], array_slice($this->texts($rows, 3), 1));
+        $this->assertSame(['Answer B', 'Answer A', 'Answer C'], array_slice($this->texts($rows, 3), 1));
         $this->assertLessThan(200, \core_text::strlen($this->texts($rows, 3)[0]), 'The rated answer is shortened');
         $this->assertStringNotContainsString('<b>', $rows[0][3], 'The answer is escaped');
         $this->assertStringNotContainsString('<i>', $rows[0][4], 'The comment is escaped');
-        $this->assertSame(['<i>nice</i>', '', 'Too vague', ''], array_map(
+        $this->assertSame(['<i>nice</i>', 'Too vague', '', ''], array_map(
             fn(string $cell): string => trim(html_entity_decode(strip_tags($cell))),
             array_column($rows, 4)
         ));
@@ -167,7 +167,7 @@ final class feedback_test extends \advanced_testcase {
 
         $this->assertSame(['Answer B', 'Answer C'], $this->texts($this->rows($bad), 3));
         $this->assertSame(['Answer C'], $this->texts($this->rows($byuser), 3));
-        $this->assertSame(['Answer A', 'Answer B'], $this->texts($this->rows($recent), 3));
+        $this->assertSame(['Answer B', 'Answer A'], $this->texts($this->rows($recent), 3));
     }
 
     /**
