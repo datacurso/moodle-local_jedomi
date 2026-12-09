@@ -17,8 +17,9 @@
 {{!
     @template local_jedomi/admin/profiler_tab
 
-    Profiler tab of the Jedomi settings: indicators of the queries of every channel, the slowest queries report
-    (grouped by query) and the recent queries report. The indicators follow the filters of the recent queries report.
+    Profiler tab of the Jedomi settings: indicators of the queries of every channel and, below a view selector, either
+    the queries grouped by text or the recent queries report. The indicators follow the filters of the recent queries
+    report.
 
     Classes required for JS:
     * none
@@ -26,23 +27,27 @@
     Data attributes required for JS:
     * data-region="local_jedomi/admin/profiler" on the root
     * data-indicator (total, slow, avg, max) on each indicator value
-    * data-region="local_jedomi/admin/profiler/recent" around the recent queries report
+    * data-region="local_jedomi/admin/profiler/recent" around the recent queries report (recent view only)
 
     Context variables required for this template:
     * total int - Number of queries that match the filters
     * slow int - Number of slow queries
     * avg string - Average duration, formatted
     * max string - Maximum duration, formatted
-    * recentreport string - HTML of the recent queries report
-    * slowestreport string - HTML of the slowest queries report
+    * viewselector string - HTML of the view selector (url_select)
+    * isgrouped bool - The grouped queries view is shown
+    * isrecent bool - The recent queries view is shown
+    * report string - HTML of the report of the view
 
     Example context (json):
     {
         "total": 12, "slow": 2, "avg": "3.50 ms", "max": "1500.00 ms",
-        "recentreport": "<div></div>", "slowestreport": "<div></div>"
+        "viewselector": "<div></div>", "isgrouped": true, "isrecent": false, "report": "<div></div>"
     }
 }}
 <div class="local_jedomi-admin local_jedomi-admin-profiler_tab" data-region="local_jedomi/admin/profiler">
+    <div class="mb-3" data-region="local_jedomi/admin/profiler/view">{{{viewselector}}}</div>
+
     {{< local_jedomi/admin/card }}
         {{$icon}}{{#pix}} i/dashboard, core {{/pix}}{{/icon}}
         {{$color}}amber{{/color}}
@@ -72,22 +77,20 @@
     {{/ local_jedomi/admin/card }}
 
     {{< local_jedomi/admin/card }}
-        {{$icon}}{{#pix}} i/warning, core {{/pix}}{{/icon}}
-        {{$color}}red{{/color}}
-        {{$title}}{{#str}} query_profiler_slowest, local_jedomi {{/str}}{{/title}}
+        {{$icon}}{{#pix}} {{#isrecent}}i/report{{/isrecent}}{{#isgrouped}}i/warning{{/isgrouped}}, core {{/pix}}{{/icon}}
+        {{$color}}{{#isrecent}}purple{{/isrecent}}{{#isgrouped}}red{{/isgrouped}}{{/color}}
+        {{$title}}{{#isrecent}}{{#str}} query_profiler_recent, local_jedomi {{/str}}{{/isrecent}}{{#isgrouped}}{{#str}} query_profiler_slowest, local_jedomi {{/str}}{{/isgrouped}}{{/title}}
         {{$body}}
-            {{{slowestreport}}}
-        {{/body}}
-    {{/ local_jedomi/admin/card }}
-
-    {{< local_jedomi/admin/card }}
-        {{$icon}}{{#pix}} i/report, core {{/pix}}{{/icon}}
-        {{$color}}purple{{/color}}
-        {{$title}}{{#str}} query_profiler_recent, local_jedomi {{/str}}{{/title}}
-        {{$body}}
+            {{#isrecent}}
             <div data-region="local_jedomi/admin/profiler/recent">
-                {{{recentreport}}}
+                {{{report}}}
             </div>
+            {{/isrecent}}
+            {{#isgrouped}}
+            <div data-region="local_jedomi/admin/profiler/grouped">
+                {{{report}}}
+            </div>
+            {{/isgrouped}}
         {{/body}}
     {{/ local_jedomi/admin/card }}
 </div>

@@ -47,10 +47,7 @@ use local_jedomi\output\admin\personalization_tab;
 use local_jedomi\output\admin\privacy_tab;
 use local_jedomi\output\admin\profiler_tab;
 use local_jedomi\output\admin\tables_tab;
-use local_jedomi\reportbuilder\local\helpers\filtered_ids;
 use local_jedomi\reportbuilder\local\systemreports\agents as agents_report;
-use local_jedomi\reportbuilder\local\systemreports\query_log as query_log_report;
-use local_jedomi\reportbuilder\local\systemreports\query_log_aggregate as query_log_aggregate_report;
 
 // Tab key => lang string of its label.
 $tabs = [
@@ -299,13 +296,11 @@ switch ($tab) {
         break;
 
     case 'profiler':
-        // The indicators follow the filters of the recent queries report, as the profiler module does when they change.
-        $recent = system_report_factory::create(query_log_report::class, $context);
-        $slowest = system_report_factory::create(query_log_aggregate_report::class, $context);
-        $content = new profiler_tab(
-            \local_jedomi\agent\query_profiler::get_aggregate(null, ['idsql' => filtered_ids::sql($recent)]),
-            $recent->output(),
-            $slowest->output()
+        // One report per view (grouped by default); the indicators follow the filters of the recent queries report.
+        $content = profiler_tab::for_view(
+            optional_param('view', profiler_tab::VIEW_GROUPED, PARAM_ALPHA),
+            $context,
+            new moodle_url($pageurl, ['tab' => 'profiler'])
         );
         break;
 
