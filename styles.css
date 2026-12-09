@@ -273,6 +273,42 @@
     pointer-events: none;
 }
 
+/* Close button: its own look, independent of the theme (same in Boost and Classic). */
+.jedomi-sidebar .jedomi-btn-close {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid #adb5bd;
+    border-radius: 8px;
+    background: #fff;
+    color: #212529;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+}
+.jedomi-sidebar .jedomi-btn-close:hover {
+    background: #f1f3f5;
+    border-color: #6c757d;
+}
+.jedomi-sidebar .jedomi-btn-close:focus-visible {
+    outline: 2px solid #6d28d9;
+    outline-offset: 2px;
+    box-shadow: none;
+}
+.jedomi-sidebar .jedomi-btn-close svg {
+    width: 14px;
+    height: 14px;
+    pointer-events: none;
+}
+
 /* ── Messages — flex-1, free body between header and input ──────────────────── */
 .jedomi-messages {
     flex: 1;

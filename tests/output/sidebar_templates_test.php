@@ -92,6 +92,27 @@ final class sidebar_templates_test extends \advanced_testcase {
     }
 
     /**
+     * The close control has its own style class, a hook, an accessible name and a decorative icon.
+     *
+     * @return void
+     */
+    public function test_close_button_has_own_style_hook_and_label(): void {
+        $this->resetAfterTest();
+
+        $html = $this->render('sidebar', ['strings' => ['close' => 'Close (Esc)']]);
+
+        $this->assertSame(1, preg_match('~<button\b[^>]*\bid="jedomi-close"[^>]*>.*?</button>~s', $html, $matches));
+        $button = $matches[0];
+        $this->assertStringContainsString('type="button"', $button);
+        $this->assertMatchesRegularExpression('~class="[^"]*\bjedomi-btn-close\b[^"]*"~', $button);
+        $this->assertStringContainsString('data-action="local_jedomi/sidebar/close"', $button);
+        $this->assertStringContainsString('aria-label="Close (Esc)"', $button);
+        $this->assertStringContainsString('title="Close (Esc)"', $button);
+        $this->assertStringContainsString('aria-hidden="true"', $button);
+        $this->assertStringNotContainsString('jedomi-btn-icon', $button);
+    }
+
+    /**
      * Quick actions carry the message and the requested icon, escaped.
      *
      * @return void
