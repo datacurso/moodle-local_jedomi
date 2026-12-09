@@ -30,6 +30,7 @@ import {downloadTableCsv} from './csv';
 import {g, on} from './dom';
 import {editLastMessage} from './messages';
 import {closeSidebar, isInCoreModal, openSidebar, setExpandMode, trapFocus} from './panel';
+import {toggleQuickActions} from './quick_actions';
 import Selectors from './selectors';
 import {state} from './state';
 import {handleVoiceAction, startRecording} from './voice_message';
@@ -42,6 +43,11 @@ export const wireUp = () => {
         ?.addEventListener('click', () => g('jedomi-input')?.focus());
     initDropZone();
     on('jedomi-close', 'click', closeSidebar);
+    g('jedomi-sidebar')?.addEventListener('click', (e) => {
+        if (e.target.closest(Selectors.actions.quickActionsToggle)) {
+            toggleQuickActions();
+        }
+    });
     on('jedomi-clear', 'click', clearChat);
     on('jedomi-export', 'click', exportConversation);
     on('jedomi-expand-half', 'click', () => setExpandMode(state.expandMode === 'half' ? 'normal' : 'half'));

@@ -21,9 +21,53 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import Notification from 'core/notification';
+import {setUserPreference} from 'core_user/repository';
 import {sendMessage} from './composer';
 import {g, renderInto} from './dom';
+import Selectors from './selectors';
 import {cfg} from './state';
+
+// User preference with the folded state of the quick actions (1 folded, 0 open); declared in lib.php.
+const COLLAPSED_PREFERENCE = 'local_jedomi_quick_actions_collapsed';
+
+// Pages that belong to a course: the actions of the course only apply there. Any other page of the site (dashboard,
+// administration, messages, calendar, profile, private files, site home) gets the actions of the site.
+const COURSE_LOCATIONS = ['course', 'activity', 'grades'];
+
+// Whether the quick actions of a course apply to the page: it is a page of a course and the server gave its id.
+export const isCoursePage = (loc, cid) => cid > 0 && COURSE_LOCATIONS.includes(loc);
+
+// Show the quick actions folded or open: the panel class, the container, the toggle label and aria-expanded.
+const applyCollapsed = (panel, collapsed) => {
+    const S = cfg.strings || {};
+    panel.classList.toggle('jedomi-quick-collapsed', collapsed);
+    const container = g('jedomi-quick-actions');
+    if (container) {
+        container.hidden = collapsed;
+    }
+    const toggle = panel.querySelector(Selectors.actions.quickActionsToggle);
+    if (toggle) {
+        toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        toggle.textContent = collapsed ? (S.quick_actions_show || '') : (S.quick_actions_hide || '');
+    }
+};
+
+// Fold or open the quick actions, and remember the choice as a preference of the user.
+export const toggleQuickActions = async() => {
+    const panel = document.querySelector(Selectors.region('quick-panel'));
+    if (!panel) {
+        return;
+    }
+    const collapsed = !panel.classList.contains('jedomi-quick-collapsed');
+    applyCollapsed(panel, collapsed);
+    cfg.quick_actions_collapsed = collapsed;
+    try {
+        await setUserPreference(COLLAPSED_PREFERENCE, collapsed ? 1 : 0);
+    } catch (error) {
+        Notification.exception(error);
+    }
+};
 
 // Show the location of the page (course, activity, grades...) at the top of the panel.
 export const updateContextLabel = () => {
@@ -126,9 +170,9 @@ const managerActions = ({S, inCourse, courseName}) => {
 };
 
 // Quick actions of a teacher: in a course (by their capabilities) or elsewhere.
-const teacherActions = ({S, caps, loc, cid, courseName}) => {
+const teacherActions = ({S, caps, inCourse, courseName}) => {
     let actions = [];
-    if ((loc === 'course' || loc === 'activity' || loc === 'grades') && cid) {
+    if (inCourse) {
         actions = [
             {icon: 'chart', label: S.qa_teacher_performance_label || '',
               msg: (S.qa_teacher_performance_msg || '').replace('{$a}', courseName)},
@@ -159,9 +203,9 @@ const teacherActions = ({S, caps, loc, cid, courseName}) => {
 };
 
 // Quick actions of a student: in a course or elsewhere.
-const studentActions = ({S, cid, courseName}) => {
+const studentActions = ({S, inCourse, courseName}) => {
     let actions = [];
-    if (cid) {
+    if (inCourse) {
         actions = [
             {icon: 'task', label: S.qa_student_my_tasks_label || '',
               msg: (S.qa_student_my_tasks_msg || '').replace('{$a}', courseName)},
@@ -220,8 +264,9 @@ export const loadQuickActions = async() => {
         ? `"${ctx.course_name}"`
         : (cid ? (S.qa_course_with_id || '').replace('{$a}', cid) : (S.qa_course_current || ''));
 
-    // ── Inside a course: the course of the page, as the server gave it ──
-    const inCourse = cid > 0 && loc !== 'admin' && loc !== 'dashboard';
+    // Inside a course: the course of the page, as the server gave it, and only on the pages of the course itself,
+    // so no action of the course shows on a site page and no action of the site shows inside a course.
+    const inCourse = isCoursePage(loc, cid);
 
     const actions = roleActions(role, {S, caps, loc, cid, courseName, inCourse});
 
@@ -233,6 +278,12 @@ export const loadQuickActions = async() => {
         '📚': 'chart', '💬': 'mic', '🔒': 'shield', '📅': 'task',
     };
     const iconName = (icon) => iconMap[icon] || (/^[a-z]+$/.test(icon) ? icon : 'chart');
+    // No actions for the page: no panel at all, instead of an empty title.
+    const panel = container.closest(Selectors.region('quick-panel'));
+    panel?.classList.toggle('jedomi-hidden', actions.length === 0);
+    if (panel) {
+        applyCollapsed(panel, !!cfg.quick_actions_collapsed);
+    }
     await renderInto(container, 'local_jedomi/local/sidebar/quick_actions', {
         actions: actions.map(a => ({label: a.label, msg: a.msg, icon: {[iconName(a.icon)]: true}})),
     });
