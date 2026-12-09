@@ -52,4 +52,14 @@ if (!empty($_POST['generate_spt'])) {
 }
 $_GET = $_POST;
 
+// The test process only resets the tables it wrote to itself, so a system report record created by this page would
+// survive the test while the id sequence of its table is restarted (on PostgreSQL the next report then collides with
+// it). The pages end with exit(), so the records are removed by a shutdown callback, which runs before Moodle closes
+// the database connection.
+$lastreportid = (int) $DB->get_field_sql('SELECT MAX(id) FROM {reportbuilder_report}');
+\core_shutdown_manager::register_function(static function () use ($lastreportid): void {
+    global $DB;
+    $DB->delete_records_select('reportbuilder_report', 'id > ?', [$lastreportid]);
+});
+
 require($CFG->dirroot . '/local/jedomi/' . clean_param($script, PARAM_PATH));
