@@ -172,7 +172,19 @@ class handler {
         $requestcontext = $courseid > SITEID
             ? (\context_course::instance($courseid, IGNORE_MISSING) ?: \context_system::instance())
             : \context_system::instance();
-        if (self::run(array_merge([$system], $messages), $role, $userid, $anonymizer, $requestcontext, $courseid, $reportcomponent, $reportfunctions, $adherence)) {
+        if (
+            self::run(
+                array_merge([$system], $messages),
+                $role,
+                $userid,
+                $anonymizer,
+                $requestcontext,
+                $courseid,
+                $reportcomponent,
+                $reportfunctions,
+                $adherence
+            )
+        ) {
             // Audit trail without the conversation: who was answered, where and through which channel.
             \local_jedomi\event\chat_answered::create_for_channel('web', $requestcontext, $userid)->trigger();
         }
