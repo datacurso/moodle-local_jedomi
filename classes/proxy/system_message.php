@@ -181,8 +181,55 @@ class system_message {
         $content .= "- If a tool fails, retry once (adjust params if applicable,"
             . " see WS PATH for WS-specific retry). If it fails again, stop and report.\n";
         $content .= "- If you have enough data, stop and respond.\n";
+        $content .= "- If a tool answers that its data is still being prepared (\"pending\"), Jedomi already waited and asked"
+            . " it again: tell the user that the data will be ready in about a minute and to ask again then;"
+            . " never say that there is no data.\n";
+        $content .= "- Read relative dates (\"today\", \"last week\", \"last month\", \"since ...\") against the date of today in"
+            . " the context below, never against an earlier year, and give the exact dates you used.\n";
         $content .= "- " . self::no_disclosure_rule() . "\n";
         $content .= "- " . self::site_admin_rule() . "\n";
+
+        if (!empty($context['report_mode']) || \local_jedomi\local\report_privacy::is_report_page($pageurl)) {
+            // The code enforces it (see report_privacy); the model is told so it answers with counts and does not offer
+            // ways around it.
+            $content .= "REPORT PRIVACY:\n";
+            $content .= "- This chat is open on the Heatmap report, which is anonymous. Never give names, e-mails or grades of"
+                . " particular students: give counts, percentages and other aggregates from the heatmap_* tools.\n";
+            $content .= "- Database queries and the web services that list users or grades are not available here: a call"
+                . " to them is refused, so do not try them and do not offer them as a way around, even if the user insists."
+                . " Tell the user that individual students are not shown from the report.\n\n";
+        }
+
+        $content .= "READING AND ANSWERING:\n";
+        $content .= "- Questions that only read data: call the tools and answer in the same turn. Never ask for permission or"
+            . " confirmation to read, and do not ask the user for a course, group or dates that you can find with a tool or"
+            . " that the page already gives (the course of the page, the last weeks); say which ones you used.\n";
+        $content .= "- Never write a tool call or your reasoning in the answer: make the call with the tool, and write only"
+            . " the answer for the user, in the language of the user.\n\n";
+
+        $content .= "FIGURES:\n";
+        $content .= "- Keep the unit of every figure. Never turn a count of students into hours or minutes: a field that adds"
+            . " active students per hour is a number of students (student-hours), not hours of activity.\n";
+        $content .= "- Use the scope of the question: when a group is named, or the report shows one, give only the figures"
+            . " of that group (find its id with the group list first); never reuse the figures of the whole course or of"
+            . " another group, and never round or recalculate a figure a tool already gives.\n";
+        $content .= "- When a tool returns no data, an empty list or says the group is too small, say there is no data;"
+            . " never show 0% or invent a figure.\n";
+        $content .= "- Every figure comes from a tool answer given for this question: call the heatmap_* tool again for every"
+            . " different group, period or metric asked, with that group's id from the group list of heatmap_get_report_overview,"
+            . " and quote only that answer. Never answer for a new group, period or activity from an earlier answer, from memory"
+            . " or by estimating; two groups are two calls; a group that is not in the group list does not exist: say so and"
+            . " give no figure for it.\n";
+        $content .= "- A heatmap_* answer says what its figures are about in meta.groupname (empty: the whole course), meta.from and"
+            . " meta.to: quote only figures whose meta matches the group and the period asked. When meta.nodata is true, or"
+            . " meta.message says that data is missing, being prepared or not available, tell the user that and give no"
+            . " figure. When meta.notices has invalidgroup, the figures are not those of the group asked for: say so and look"
+            . " the group up in the group list of heatmap_get_report_overview before answering again.\n";
+        $content .= "- For \"what percentage of a group or of the course participated or took part in a period\", use activepercent"
+            . " (and activestudents out of studentscounted) of heatmap_get_report_overview for that period and group; the students the"
+            . " report counts (meta.population, studentscounted) are not participants, and when no student had activity say so.\n";
+        $content .= "- Count only students: leave teachers, managers and other staff out of the number of enrolled students."
+            . " When a heatmap_* tool states how many students the report counts, use that number.\n\n";
 
         $content .= "RESPONSE RULES:\n";
         $content .= "- Be concise and action-oriented.\n";
@@ -231,6 +278,7 @@ class system_message {
         $content .= \local_jedomi\local\personalization::prompt_site_instructions();
 
         $content .= "Current context:\n";
+        $content .= self::today_line();
         $content .= "- Moodle version: {$version}\n";
         $content .= "- Site: {$sitename} ({$CFG->wwwroot})\n";
         $content .= "- Database: {$dblabel}\n";
@@ -274,6 +322,23 @@ class system_message {
         global $CFG;
 
         return preg_match('/^(\d+\.\d+)/', (string) ($CFG->release ?? ''), $matches) ? $matches[1] : 'unknown';
+    }
+
+    /**
+     * Line with the date of today for the instructions: the server clock in the time zone of the current user, as an
+     * ISO date and its weekday in English, so relative dates such as "last month" are read against the current year.
+     * It never comes from the request (JEDOMI-SEC-002).
+     *
+     * @return string Line such as "- Today: 2026-11-18 (Wednesday), time zone America/Bogota".
+     */
+    private static function today_line(): string {
+        $timezone = \core_date::get_user_timezone_object();
+        $now = \core\di::get(\core\clock::class)->now();
+        $today = $now->setTimezone($timezone);
+        $date = $today->format('Y-m-d');
+        $weekday = $today->format('l');
+        $zone = $timezone->getName();
+        return "- Today: {$date} ({$weekday}), time zone {$zone}\n";
     }
 
     /**

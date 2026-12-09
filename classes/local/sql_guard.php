@@ -1124,7 +1124,7 @@ class sql_guard {
      */
     public static function is_sensitive_table(string $table): bool {
         $table = strtolower($table);
-        if (in_array($table, self::SENSITIVE_TABLES, true)) {
+        if (in_array($table, self::SENSITIVE_TABLES, true) || \local_jedomi\schema\hidden_tables::is_hidden($table)) {
             return true;
         }
         foreach (self::SENSITIVE_TABLE_PREFIXES as $prefix) {

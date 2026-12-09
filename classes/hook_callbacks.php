@@ -78,13 +78,20 @@ class hook_callbacks {
 
         // The page the panel is on, read here from the page itself: the configuration is requested by AJAX, where the
         // page is the endpoint. The server checks these values again before using them.
-        $configurl = (new \moodle_url('/local/jedomi/ajax/sidebar_config.php', [
+        $params = [
             'sesskey' => sesskey(),
             'courseid' => (int) $PAGE->course->id,
             'cmid' => !empty($PAGE->cm) ? (int) $PAGE->cm->id : 0,
             'pagetype' => (string) $PAGE->pagetype,
             'pagepath' => self::page_path(),
-        ]))->out(false);
+        ];
+        // The page of the Heatmap report is known here, on the server: the panel gets a signed token of it, and the
+        // permissions asked with it are signed as the report's (see report_privacy).
+        if (\local_jedomi\local\report_privacy::is_report_page($params['pagepath'])) {
+            global $USER;
+            $params['reportsig'] = \local_jedomi\local\report_privacy::token((int) $USER->id);
+        }
+        $configurl = (new \moodle_url('/local/jedomi/ajax/sidebar_config.php', $params))->out(false);
 
         // The notice shown when the configuration cannot be loaded needs its texts before the configuration.
         $PAGE->requires->js_call_amd('local_jedomi/sidebar', 'init', [[
@@ -94,6 +101,9 @@ class hook_callbacks {
                 'config_load_retry' => get_string('config_load_retry', 'local_jedomi'),
             ],
         ]]);
+        // Mark of the page for local_jedomi/api: the panel is going to start here, so a suggestion of another plugin
+        // made while it is still loading waits for it instead of being refused.
+        $hook->add_html(\html_writer::span('', '', ['data-region' => 'local_jedomi-panel', 'hidden' => 'hidden']));
     }
 
     /**

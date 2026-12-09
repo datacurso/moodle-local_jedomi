@@ -54,7 +54,7 @@ final class site_overview_tool_test extends \advanced_testcase {
         $users = ['total', 'active', 'suspended', 'active_in_window', 'never_logged_in'];
         $this->assertSame($users, array_keys($overview['users']));
         $this->assertSame(['total', 'visible', 'hidden', 'categories', 'without_teacher'], array_keys($overview['courses']));
-        $this->assertSame(['active'], array_keys($overview['enrolments']));
+        $this->assertSame(['active', 'students'], array_keys($overview['enrolments']));
         $this->assertSame(['total', 'top_types'], array_keys($overview['activities']));
         $this->assertSame(['total', 'enabled', 'disabled'], array_keys($overview['agents']));
         $this->assertSame(['bytes', 'human'], array_keys($overview['storage']));
@@ -132,6 +132,8 @@ final class site_overview_tool_test extends \advanced_testcase {
 
         // The suspended enrolment is not active.
         $this->assertSame($before['enrolments']['active'] + 2, $after['enrolments']['active']);
+        // The teacher is an active enrolment but not a student: the students are counted apart (3279).
+        $this->assertSame($before['enrolments']['students'] + 1, $after['enrolments']['students']);
 
         $this->assertSame($before['activities']['total'] + 4, $after['activities']['total']);
         $types = array_column($after['activities']['top_types'], 'count', 'type');
