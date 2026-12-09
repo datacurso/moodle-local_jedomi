@@ -296,7 +296,11 @@ final class sidebar_config_test extends \advanced_testcase {
 
         \local_jedomi\local\course_adherence::save_course_level((int) $course->id, '');
         $config = $this->config_on_page($student, $course);
-        $this->assertSame(\local_jedomi\local\course_adherence::site_default(), $config['context']['adherence_level'], 'Site default');
+        $this->assertSame(
+            \local_jedomi\local\course_adherence::site_default(),
+            $config['context']['adherence_level'],
+            'Site default'
+        );
 
         foreach (['teacher' => $teacher, 'manager' => $manager, 'admin' => get_admin()] as $role => $user) {
             $config = $this->config_on_page($user, $course);
@@ -322,7 +326,10 @@ final class sidebar_config_test extends \advanced_testcase {
      */
     public function test_location_badge_is_focusable_and_described_by_a_tooltip(): void {
         $template = file_get_contents(__DIR__ . '/../templates/sidebar.mustache');
-        $this->assertMatchesRegularExpression('~id="jedomi-context-label"[^>]*tabindex="0"[^>]*aria-describedby="jedomi-context-tip"~', $template);
+        $this->assertMatchesRegularExpression(
+            '~id="jedomi-context-label"[^>]*tabindex="0"[^>]*aria-describedby="jedomi-context-tip"~',
+            $template
+        );
         $this->assertMatchesRegularExpression('~id="jedomi-context-tip"[^>]*role="tooltip"~', $template);
     }
 
