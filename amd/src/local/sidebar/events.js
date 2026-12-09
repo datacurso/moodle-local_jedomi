@@ -25,7 +25,7 @@ import {closeAttachMenu, initDropZone, toggleAttachMenu} from './attach_controls
 import {clearImage, handleFileSelect, handleImageSelect, removeFile} from './attachments';
 import {stopAnswer} from './chat';
 import {sendMessage} from './composer';
-import {clearChat, confirmNewConversation, exportConversation} from './conversation';
+import {confirmNewConversation, downloadConversation} from './conversation';
 import {downloadTableCsv} from './csv';
 import {g, on} from './dom';
 import {editLastMessage} from './messages';
@@ -36,6 +36,9 @@ import {state} from './state';
 import {handleVoiceAction, startRecording} from './voice_message';
 import {exitVoiceMode, startVoiceMode} from './voice_mode';
 
+// Whether the options menu was open when Escape was pressed.
+let optionsMenuWasOpen = false;
+
 // Wire the events of the panel, once it is in the page.
 export const wireUp = () => {
     on('jedomi-trigger', 'click', openSidebar);
@@ -43,13 +46,22 @@ export const wireUp = () => {
         ?.addEventListener('click', () => g('jedomi-input')?.focus());
     initDropZone();
     on('jedomi-close', 'click', closeSidebar);
+    // The quick actions toggle, and the conversation options menu: its items start a new conversation (after a
+    // confirmation) or download it.
     g('jedomi-sidebar')?.addEventListener('click', (e) => {
         if (e.target.closest(Selectors.actions.quickActionsToggle)) {
             toggleQuickActions();
+        } else if (e.target.closest(Selectors.actions.newConversation)) {
+            confirmNewConversation();
+        } else if (e.target.closest(Selectors.actions.downloadConversation)) {
+            downloadConversation();
         }
     });
-    on('jedomi-clear', 'click', clearChat);
-    on('jedomi-export', 'click', exportConversation);
+    // Escape closes the open options menu first, and only the next one closes the panel. The menu is closed by
+    // Bootstrap before the shortcuts below see the key, so whether it was open is read in the capture phase.
+    g('jedomi-sidebar')?.addEventListener('keydown', (e) => {
+        optionsMenuWasOpen = e.key === 'Escape' && g('jedomi-options')?.getAttribute('aria-expanded') === 'true';
+    }, true);
     on('jedomi-expand-half', 'click', () => setExpandMode(state.expandMode === 'half' ? 'normal' : 'half'));
     on('jedomi-expand-full', 'click', () => setExpandMode(state.expandMode === 'full' ? 'normal' : 'full'));
     on('jedomi-thinking-toggle-btn', 'click', () => {
@@ -138,6 +150,10 @@ export const wireUp = () => {
         // A key pressed in a core modal (for example the new conversation confirmation) belongs to that modal:
         // its Escape only closes the modal, not the sidebar.
         if (isInCoreModal(e.target)) {
+            return;
+        }
+        if (e.key === 'Escape' && optionsMenuWasOpen) {
+            optionsMenuWasOpen = false;
             return;
         }
         // Escape → end the voice conversation first, then close the sidebar.

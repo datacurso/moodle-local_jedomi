@@ -42,6 +42,8 @@ export default {
         confirmNo: '[data-action="local_jedomi/sidebar/confirm-no"]',
         csvDownload: '[data-csv-download]',
         quickActionsToggle: '[data-action="local_jedomi/sidebar/quick-actions-toggle"]',
+        newConversation: '[data-action="local_jedomi/sidebar/new-conversation"]',
+        downloadConversation: '[data-action="local_jedomi/sidebar/download-conversation"]',
     },
     regions: {
         feedbackCommentText: '[data-region="local_jedomi/sidebar/feedback-comment-text"]',

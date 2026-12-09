@@ -249,6 +249,22 @@
     gap: 2px;
     align-items: center;
 }
+/* Conversation options menu: a text item for each action. */
+.jedomi-options {
+    position: relative;
+}
+.jedomi-options-menu {
+    min-width: 200px;
+    font-size: 13px;
+}
+.jedomi-options-menu .dropdown-item {
+    display: block;
+    width: 100%;
+    padding: 8px 14px;
+    text-align: start;
+    font-family: inherit;
+    cursor: pointer;
+}
 
 /* ── Icon buttons ──────────────────────────────────────────────────────────── */
 .jedomi-btn-icon {
@@ -812,12 +828,6 @@
 .jedomi-action-btn:hover {
     background: var(--j-surface-2);
     color: var(--j-text);
-}
-
-.jedomi-btn-icon.jedomi-btn-new {
-    font-size: 16px;
-    font-weight: 700;
-    line-height: 1;
 }
 
 .jedomi-btn-icon.jedomi-expand-active {

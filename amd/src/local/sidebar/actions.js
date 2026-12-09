@@ -23,7 +23,7 @@
  */
 
 import Ajax from 'core/ajax';
-import {g, renderInto} from './dom';
+import {g, nowInSeconds, renderInto} from './dom';
 import {saveConversation} from './history';
 import Selectors from './selectors';
 import {cfg, hooks, state} from './state';
@@ -40,7 +40,7 @@ const resolveAction = async(id, confirm, keyword = '') => {
 
 // A short note keeps the outcome in the conversation, so the next answer knows it.
 const addActionNote = (pending, message) => {
-    state.conversation.push({role: 'assistant', content: `${pending.description} — ${message}`});
+    state.conversation.push({role: 'assistant', content: `${pending.description} — ${message}`, time: nowInSeconds()});
     saveConversation();
 };
 

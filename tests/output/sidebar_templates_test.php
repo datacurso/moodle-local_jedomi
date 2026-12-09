@@ -75,8 +75,8 @@ final class sidebar_templates_test extends \advanced_testcase {
             'files_enabled' => true, 'documents_enabled' => true, 'audio_enabled' => true, 'attach_enabled' => true]);
 
         foreach (
-            ['jedomi-trigger', 'jedomi-sidebar', 'jedomi-messages', 'jedomi-input', 'jedomi-send', 'jedomi-clear',
-                'jedomi-close', 'jedomi-export', 'jedomi-expand-half', 'jedomi-expand-full', 'jedomi-quick-actions',
+            ['jedomi-trigger', 'jedomi-sidebar', 'jedomi-messages', 'jedomi-input', 'jedomi-send', 'jedomi-options',
+                'jedomi-close', 'jedomi-expand-half', 'jedomi-expand-full', 'jedomi-quick-actions',
                 'jedomi-thinking-wrapper', 'jedomi-thinking-toggle-btn', 'jedomi-attach-btn', 'jedomi-attach-menu',
                 'jedomi-image-input', 'jedomi-file-input', 'jedomi-image-preview', 'jedomi-preview-img',
                 'jedomi-remove-image', 'jedomi-file-preview',
@@ -110,6 +110,39 @@ final class sidebar_templates_test extends \advanced_testcase {
         $this->assertStringContainsString('title="Close (Esc)"', $button);
         $this->assertStringContainsString('aria-hidden="true"', $button);
         $this->assertStringNotContainsString('jedomi-btn-icon', $button);
+    }
+
+    /**
+     * The two loose buttons of the header are one options menu with a text item for each action.
+     *
+     * @return void
+     */
+    public function test_conversation_options_menu(): void {
+        $this->resetAfterTest();
+        $strings = ['conversation_options' => 'Conversation options', 'new_conversation' => 'New conversation',
+            'download_conversation' => 'Download conversation'];
+
+        $html = $this->render('sidebar', ['strings' => $strings]);
+
+        $this->assertStringNotContainsString('id="jedomi-export"', $html);
+        $this->assertStringNotContainsString('id="jedomi-clear"', $html);
+        $this->assertSame(1, preg_match('~<button\b[^>]*\bid="jedomi-options"[^>]*>~', $html, $toggle));
+        $this->assertStringContainsString('aria-label="Conversation options"', $toggle[0]);
+        $this->assertStringContainsString('title="Conversation options"', $toggle[0]);
+        $this->assertStringContainsString('aria-haspopup="true"', $toggle[0]);
+        $this->assertStringContainsString('aria-expanded="false"', $toggle[0]);
+        $this->assertStringContainsString('data-toggle="dropdown"', $toggle[0]);
+        $this->assertStringContainsString('data-bs-toggle="dropdown"', $toggle[0]);
+        $this->assertMatchesRegularExpression(
+            '~<button\b[^>]*data-action="local_jedomi/sidebar/new-conversation"[^>]*>\s*New conversation\s*</button>~',
+            $html
+        );
+        $this->assertMatchesRegularExpression(
+            '~<button\b[^>]*data-action="local_jedomi/sidebar/download-conversation"[^>]*>\s*Download conversation\s*</button>~',
+            $html
+        );
+        $this->assertSame(2, preg_match_all('~<button\b[^>]*class="[^"]*\bdropdown-item\b[^"]*"[^>]*role="menuitem"~', $html));
+        $this->assertStringContainsString('aria-keyshortcuts="Alt+Shift+N"', $html);
     }
 
     /**
@@ -365,7 +398,8 @@ final class sidebar_templates_test extends \advanced_testcase {
         }
 
         $texts = self::sidebar_source('markdown', 'csv', 'conversation');
-        $keys = ['export_csv_filename', 'export_filename', 'export_role_user', 'export_title', 'link_type_admin',
+        $keys = ['download_empty', 'export_course', 'export_csv_filename', 'export_date', 'export_filename', 'export_role_user',
+            'export_site', 'export_title', 'link_type_admin',
             'link_type_assign', 'link_type_course', 'link_type_grades', 'link_type_messages', 'link_type_profile',
             'link_type_quiz'];
         $manager = get_string_manager();
@@ -418,7 +452,8 @@ final class sidebar_templates_test extends \advanced_testcase {
     public function test_panel_meets_the_basic_accessibility_criteria(): void {
         $this->resetAfterTest();
         $strings = ['open_sidebar' => 'Open Jedomi', 'new_conversation' => 'New conversation', 'close' => 'Close',
-            'export_conversation' => 'Export', 'half_width' => 'Half', 'full_width' => 'Full', 'attach' => 'Attach',
+            'conversation_options' => 'Options', 'download_conversation' => 'Download', 'half_width' => 'Half',
+            'full_width' => 'Full', 'attach' => 'Attach',
             'send' => 'Send', 'stop_answer' => 'Stop the answer', 'keyboard_shortcuts' => 'Keyboard shortcuts: Alt+Shift+J',
             'image' => 'Image', 'file' => 'File', 'audio_file' => 'Audio file', 'quick_actions_hide' => 'Hide'];
         $html = $this->render('sidebar', ['greeting' => 'Hi', 'strings' => $strings, 'files_enabled' => true,
@@ -435,11 +470,10 @@ final class sidebar_templates_test extends \advanced_testcase {
             'New answers are announced'
         );
         $this->assertStringNotContainsString('jedomi-overlay', $html, 'No backdrop that never appears');
-        $this->assertStringContainsString('aria-label="New conversation" aria-keyshortcuts="Alt+Shift+N"', $html);
         $this->assertMatchesRegularExpression(
-            '~aria-keyshortcuts="Alt\+Shift\+N"><svg aria-hidden="true"~',
+            '~data-action="local_jedomi/sidebar/new-conversation"[^>]*aria-keyshortcuts="Alt\+Shift\+N"[^>]*>\s*New conversation~',
             $html,
-            'The "+" icon is not its name'
+            'The new conversation item has a text and its shortcut'
         );
 
         // Every button has a name: a text of its own or an aria-label.
@@ -510,7 +544,8 @@ final class sidebar_templates_test extends \advanced_testcase {
 
         $conversation = file_get_contents(__DIR__ . '/../../conversation.php');
         $this->assertStringContainsString("case 'undolast':", $conversation);
-        $this->assertStringContainsString("\$message['display'] = \$display;", $conversation);
+        $service = file_get_contents(__DIR__ . '/../../classes/local/service/conversation_history_service.php');
+        $this->assertStringContainsString("\$message['display'] = \$display;", $service);
     }
 
     /**
@@ -623,7 +658,7 @@ final class sidebar_templates_test extends \advanced_testcase {
 
         $html = $this->render_panel(true, true);
 
-        foreach (['export_conversation', 'half_width', 'full_width', 'new_conversation', 'close'] as $key) {
+        foreach (['conversation_options', 'half_width', 'full_width', 'close'] as $key) {
             $this->assertStringContainsString('title="' . s(get_string($key, 'local_jedomi')) . '"', $html, $key);
         }
         $greeting = str_replace(
@@ -851,8 +886,9 @@ final class sidebar_templates_test extends \advanced_testcase {
         $this->assertStringContainsString('image_not_kept', $source);
 
         $endpoint = file_get_contents(__DIR__ . '/../../conversation.php');
-        $this->assertStringContainsString("\$message['images'] = \$images;", $endpoint);
-        $this->assertStringNotContainsString('base64', $endpoint, 'The images themselves are never stored');
+        $service = file_get_contents(__DIR__ . '/../../classes/local/service/conversation_history_service.php');
+        $this->assertStringContainsString("\$message['images'] = \$images;", $service);
+        $this->assertStringNotContainsString('base64', $endpoint . $service, 'The images themselves are never stored');
 
         $manager = get_string_manager();
         $this->assertNotSame(

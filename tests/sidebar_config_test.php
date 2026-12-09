@@ -55,6 +55,35 @@ final class sidebar_config_test extends \advanced_testcase {
         $this->assertStringEndsWith('/local/jedomi/chatproxy.php', $config['chatproxy_url']);
     }
     /**
+     * The panel gets the plain names of the site and of the course, and the strings, for the downloaded conversation.
+     *
+     * @return void
+     */
+    public function test_sidebar_config_has_what_the_conversation_download_needs(): void {
+        global $COURSE, $PAGE, $SITE;
+        $this->resetAfterTest();
+        $this->setUser($this->getDataGenerator()->create_user());
+        $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
+        $SITE->fullname = 'Campus & Co';
+        $course = $this->getDataGenerator()->create_course(['fullname' => 'Maths & more']);
+
+        $config = local_jedomi_get_sidebar_config();
+        $this->assertSame('Campus & Co', $config['site_name']);
+        $this->assertSame('', $config['course_name']);
+
+        $COURSE = $course;
+        $config = local_jedomi_get_sidebar_config();
+        $this->assertSame('Maths & more', $config['course_name']);
+        foreach (
+            ['conversation_options', 'download_conversation', 'download_empty', 'export_course', 'export_date',
+                'export_site', 'new_conversation'] as $key
+        ) {
+            $this->assertSame(get_string($key, 'local_jedomi'), $config['strings'][$key] ?? null, $key);
+        }
+        $this->assertArrayNotHasKey('export_conversation', $config['strings']);
+    }
+
+    /**
      * MDL-UNIT-072: the configuration has the tool and session strings.
      * MDL-UNIT-075: each tool status text and the generic one are delivered to the panel.
      * The sidebar gets every string it shows, so it never falls back to hardcoded text.
