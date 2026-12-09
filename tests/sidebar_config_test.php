@@ -51,7 +51,7 @@ final class sidebar_config_test extends \advanced_testcase {
         $encoded = json_encode($config);
         $this->assertStringNotContainsString('legacy-gateway.invalid', $encoded);
         $this->assertStringNotContainsString('legacy-key-value', $encoded);
-        $this->assertStringEndsWith('/local/jedomi/ajax/feedback.php', $config['feedback_url']);
+        $this->assertArrayNotHasKey('feedback_url', $config);
         $this->assertStringEndsWith('/local/jedomi/chatproxy.php', $config['chatproxy_url']);
     }
     /**

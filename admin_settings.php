@@ -17,7 +17,7 @@
 /**
  * Jedomi settings page: one tab per settings area, each rendered from a renderable and a template.
  *
- * Tabs: general, courses, privacy, integrations, apis, tables, agents, profiler and personalization.
+ * Tabs: general, courses, privacy, integrations, apis, tables, agents, profiler, feedback and personalization.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -40,6 +40,7 @@ use local_jedomi\local\service\table_settings_service;
 use local_jedomi\output\admin\agents_tab;
 use local_jedomi\output\admin\apis_tab;
 use local_jedomi\output\admin\courses_tab;
+use local_jedomi\output\admin\feedback_tab;
 use local_jedomi\output\admin\general_tab;
 use local_jedomi\output\admin\integrations_tab;
 use local_jedomi\output\admin\personalization_tab;
@@ -60,6 +61,7 @@ $tabs = [
     'tables' => 'tab_tables',
     'agents' => 'tab_agents',
     'profiler' => 'tab_profiler',
+    'feedback' => 'tab_feedback',
     'personalization' => 'tab_personalization',
 ];
 $tab = optional_param('tab', 'general', PARAM_ALPHA);
@@ -220,6 +222,11 @@ switch ($tab) {
             $context,
             new moodle_url($pageurl, ['tab' => 'profiler'])
         );
+        break;
+
+    case 'feedback':
+        // The figures follow the filters of the report of the ratings.
+        $content = feedback_tab::for_context($context);
         break;
 
     case 'personalization':
