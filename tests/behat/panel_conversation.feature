@@ -125,7 +125,8 @@ Feature: Conversation in the Jedomi panel
     And the Jedomi AI answers "Your next task is the essay."
     And I send "What is my next task?" to Jedomi
     And I should see "Your next task is the essay." in the "#jedomi-messages" "css_element"
-    When I click on "#jedomi-export" "css_element"
+    When I click on "#jedomi-options" "css_element"
+    And I click on "Download conversation" "button" in the ".jedomi-options-menu" "css_element"
     Then the exported Jedomi conversation should contain "What is my next task?"
     And the exported Jedomi conversation should contain "Your next task is the essay."
     And the exported Jedomi conversation file name should include the date of today
@@ -135,9 +136,11 @@ Feature: Conversation in the Jedomi panel
     Given I log in as "student1"
     And I am on homepage
     And I click on "#jedomi-trigger" "css_element"
-    And I click on "#jedomi-clear" "css_element"
+    And I click on "#jedomi-options" "css_element"
+    And I click on "New conversation" "button" in the ".jedomi-options-menu" "css_element"
     And the Jedomi conversation export is captured
-    When I click on "#jedomi-export" "css_element"
+    When I click on "#jedomi-options" "css_element"
+    And I click on "Download conversation" "button" in the ".jedomi-options-menu" "css_element"
     Then no Jedomi conversation should have been exported
 
   @MDL-UNIT-077
@@ -198,7 +201,9 @@ Feature: Conversation in the Jedomi panel
     And the Jedomi AI answers "Your next task is the essay."
     And I send "What is my next task?" to Jedomi
     And I should see "Your next task is the essay." in the "#jedomi-messages" "css_element"
-    When I click on "#jedomi-clear" "css_element"
+    When I click on "#jedomi-options" "css_element"
+    And I click on "New conversation" "button" in the ".jedomi-options-menu" "css_element"
+    And I click on "New conversation" "button" in the ".modal-dialog" "css_element"
     Then I should see "New conversation started. How can I help you?" in the "#jedomi-messages" "css_element"
     And I should not see "What is my next task?" in the "#jedomi-messages" "css_element"
     And I reload the page
@@ -221,11 +226,14 @@ Feature: Conversation in the Jedomi panel
     And I click on "#jedomi-trigger" "css_element"
     And I should see "Your next task is the essay." in the "#jedomi-messages" "css_element"
     And the Jedomi conversation export is captured
-    And I click on "#jedomi-export" "css_element"
+    And I click on "#jedomi-options" "css_element"
+    And I click on "Download conversation" "button" in the ".jedomi-options-menu" "css_element"
     And the exported Jedomi conversation should contain "What is my next task?"
     And the exported Jedomi conversation should contain "Your next task is the essay."
     And the exported Jedomi conversation file name should include the date of today
-    And I click on "#jedomi-clear" "css_element"
+    And I click on "#jedomi-options" "css_element"
+    And I click on "New conversation" "button" in the ".jedomi-options-menu" "css_element"
+    And I click on "New conversation" "button" in the ".modal-dialog" "css_element"
     And I should see "New conversation started. How can I help you?" in the "#jedomi-messages" "css_element"
     And I should not see "What is my next task?" in the "#jedomi-messages" "css_element"
     And the Jedomi AI answers "Course 1 has two sections."
