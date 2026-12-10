@@ -31,12 +31,16 @@ use MoodleQuickForm;
  */
 class ws_role extends select {
     /**
-     * Add the select of the role, with no operator.
+     * Add the select of the role, with no operator, in a group whose label is hidden like the filters of core, so the
+     * name of the filter shows once, as its header.
      *
      * @param MoodleQuickForm $mform Form of the filters.
      */
     public function setup_form(MoodleQuickForm $mform): void {
-        $mform->addElement('select', $this->name . '_value', $this->get_header(), $this->get_select_options());
+        $label = get_string('filterfieldvalue', 'core_reportbuilder', $this->get_header());
+        $value = $mform->createElement('select', $this->name . '_value', $label, $this->get_select_options());
+        $mform->addGroup([$value], $this->name . '_group', $this->get_header(), '', false)
+            ->setHiddenLabel(true);
     }
 
     /**
