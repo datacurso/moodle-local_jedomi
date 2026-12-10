@@ -1131,6 +1131,9 @@ final class webhook_handler_test extends \advanced_testcase {
      * The first round of a question is not a follow-up, so the limit counts it; later rounds are.
      */
     public function test_telegram_question_refused_by_the_request_limit_tells_when_to_retry(): void {
+        if (!class_exists(\aiprovider_datacurso\local\request_limit_exceeded::class)) {
+            $this->markTestSkipped('Needs an AI Provider that refuses requests over the limit before sending.');
+        }
         $this->require_provider();
         $chatid = '990000007';
         $fake = new fake_ai_client();

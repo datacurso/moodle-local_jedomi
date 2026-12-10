@@ -139,6 +139,9 @@ final class handler_test extends \advanced_testcase {
      * Request limit: a refused question reaches the chat with the time to try again, and nothing else is asked.
      */
     public function test_run_shows_the_request_limit_refusal_with_the_retry_time(): void {
+        if (!class_exists(\aiprovider_datacurso\local\request_limit_exceeded::class)) {
+            $this->markTestSkipped('Needs an AI Provider that refuses requests over the limit before sending.');
+        }
         $this->resetAfterTest();
         $this->setAdminUser();
         $resetat = time() + 7200;
