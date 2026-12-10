@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+### Changed
+
+- The request limit of the Datacurso AI provider counts one question, not each round: the first call of a question is
+  counted and the following rounds (after a tool result) are marked as follow-ups in the web chat, Telegram, the agent
+  preview and the scheduled agents. The provider enables the limit by default (100 questions per user per day for
+  Jedomi, documented in the README)
+- A question refused by the limit shows the time to try again in the web chat and Telegram. A scheduled agent refused by
+  it waits for that time instead of counting a failure, so the limit never disables an agent
+
 ## 1.0.1 (2026-12-03)
 
 ### Security

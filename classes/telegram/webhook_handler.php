@@ -1693,7 +1693,10 @@ class webhook_handler {
                     $userid,
                     $tools,
                     $aitimeout,
-                    0.2
+                    0.2,
+                    // Only the first round of a question counts for the request limit; the state keeps the round
+                    // across the worker hand-offs of one question.
+                    $iteration > 0
                 );
             } catch (\Throwable $e) {
                 $error = \local_jedomi\ai\error_message::from_exception($e, $userlang);

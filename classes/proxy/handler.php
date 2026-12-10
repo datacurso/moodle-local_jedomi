@@ -466,7 +466,8 @@ class handler {
                 return false;
             }
             $remaining = $timelimit - $elapsed;
-            $response = self::call_ai($messages, $tools, $userid, $remaining < $configuredtimeout ? $remaining : null);
+            // Only the first round of the question counts for the request limit; the rest follow it.
+            $response = self::call_ai($messages, $tools, $userid, $remaining < $configuredtimeout ? $remaining : null, $i > 0);
             if (\local_jedomi\ai\heartbeat::aborted()) {
                 // The browser closed the request while the AI answered: the call was aborted, nothing more is sent.
                 \local_jedomi_log('CLIENT_ABORTED', ['iteration' => $i, 'during' => 'ai_call']);
@@ -657,16 +658,23 @@ class handler {
      * @param  array $tools    OpenAI-format tool definitions.
      * @param  int   $userid   Moodle user the call is made for.
      * @param  int|null $timeout Total timeout of the call in seconds; null for the AI request timeout of the settings.
+     * @param  bool $followup True for every round after the first of the question (not counted by the request limit).
      * @return array           ['type'=>'text', 'content'=>'...']
      *                         ['type'=>'empty', 'finish_reason'=>'...'] for a final answer without text
      *                         ['type'=>'tool_calls', 'tool_calls'=>[...]]
      *                         ['type'=>'error', 'error'=>['code'=>'...', 'message'=>'...']]
      */
-    private static function call_ai(array $messages, array $tools, int $userid, ?int $timeout = null): array {
+    private static function call_ai(
+        array $messages,
+        array $tools,
+        int $userid,
+        ?int $timeout = null,
+        bool $followup = false
+    ): array {
         // With the custom service, the oldest history is dropped so the request fits in the context window of its model.
         $messages = \local_jedomi\ai\context_window::fit_for_custom_service($messages, $tools);
         try {
-            $answer = \local_jedomi\ai\client::instance()->complete($messages, $userid, $tools, $timeout);
+            $answer = \local_jedomi\ai\client::instance()->complete($messages, $userid, $tools, $timeout, null, $followup);
         } catch (\Throwable $e) {
             return ['type' => 'error', 'error' => \local_jedomi\ai\error_message::from_exception($e)];
         }
