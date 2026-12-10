@@ -198,8 +198,13 @@ switch ($tab) {
         if (in_array(optional_param('action', '', PARAM_ALPHA), ['bulkselected', 'bulkcomponent'], true)) {
             bulk_actions::apis($pageurl);
         }
-        $role = admin_settings_service::normalise_ws_role(optional_param('role', 'admin', PARAM_ALPHA));
-        $report = system_report_factory::create(ws_functions_report::class, $context, '', '', 0, ['role' => $role]);
+        // A link that carries a role (the "role" parameter) chooses it in the role filter of the report.
+        $linkedrole = optional_param('role', '', PARAM_ALPHA);
+        if ($linkedrole !== '') {
+            ws_functions_report::select_role($context, $linkedrole);
+        }
+        $report = system_report_factory::create(ws_functions_report::class, $context);
+        $role = $report->get_role();
         $content = new apis_tab($role, $report->output(), admin_settings_service::get_ws_components());
         break;
 

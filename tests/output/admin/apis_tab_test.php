@@ -36,7 +36,7 @@ final class apis_tab_test extends \advanced_testcase {
     }
 
     /**
-     * The tab exports the role pills, the role label, the forms and the report.
+     * The tab exports the role label, the forms and the report.
      */
     public function test_export_for_template(): void {
         global $PAGE;
@@ -47,9 +47,7 @@ final class apis_tab_test extends \advanced_testcase {
 
         $this->assertSame('teacher', $data['role']);
         $this->assertSame(get_string('api_role_teacher', 'local_jedomi'), $data['rolelabel']);
-        $this->assertSame(['admin', 'manager', 'teacher', 'student'], array_column($data['roles'], 'key'));
-        $this->assertSame([false, false, true, false], array_column($data['roles'], 'active'));
-        $this->assertStringContainsString('role=manager', $data['roles'][1]['url']);
+        $this->assertArrayNotHasKey('roles', $data, 'The role is chosen in the filters menu of the report');
         $this->assertSame(['moodle', 'mod_forum'], array_column($data['components'], 'value'));
         $this->assertSame(['enable', 'disable'], array_column($data['selectionbuttons'], 'state'));
         $this->assertSame(['enable', 'disable'], array_column($data['componentbuttons'], 'state'));
@@ -59,7 +57,7 @@ final class apis_tab_test extends \advanced_testcase {
     }
 
     /**
-     * The rendered tab has the role pills, the report, and two forms that post the role and the session key: one for the
+     * The rendered tab has no role pills of its own, the report, and two forms that post the role and the session key: one for the
      * ticked functions and one for a whole component.
      */
     public function test_render(): void {
@@ -70,7 +68,9 @@ final class apis_tab_test extends \advanced_testcase {
         $html = $PAGE->get_renderer('local_jedomi')->render($this->tab());
 
         $this->assertStringContainsString('REPORT', $html);
-        $this->assertStringContainsString(get_string('ws_role_filter', 'local_jedomi'), $html);
+        $label = 'local_jedomi-admin-filter-label">' . get_string('ws_role_filter', 'local_jedomi');
+        $this->assertStringNotContainsString($label, $html);
+        $this->assertStringNotContainsString('role=manager', $html, 'No role links above the report');
         $this->assertStringContainsString('data-region="local_jedomi/admin/selection-wrapper"', $html);
         $this->assertSame(2, substr_count($html, 'name="sesskey" value="' . sesskey() . '"'));
         $this->assertSame(2, substr_count($html, 'name="api_role" value="teacher"'));

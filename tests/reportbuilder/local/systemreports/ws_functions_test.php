@@ -69,6 +69,8 @@ final class ws_functions_test extends \advanced_testcase {
      */
     private function rows(string $role, array $filters = []): array {
         $this->report($role, $filters);
+        // In the browser the filters are saved by one request and read by the next; here the report must be read again.
+        manager::reset_caches();
         $result = retrieve::execute(
             ws_functions::class,
             ['contextid' => \context_system::instance()->id],
@@ -152,6 +154,53 @@ final class ws_functions_test extends \advanced_testcase {
         $this->assertSame(get_string('ws_enabled', 'local_jedomi'), $manager['local_jedomi_validate_password']);
         $this->assertSame(get_string('ws_disabled', 'local_jedomi'), $manager['local_jedomi_save_feedback']);
         $this->assertSame([get_string('ws_disabled', 'local_jedomi')], array_values(array_unique($student)));
+    }
+
+    /**
+     * The role whose list is shown is a filter of the Report Builder filters menu, and its value wins over the parameter.
+     */
+    public function test_the_role_is_a_report_filter_that_chooses_the_list_shown(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('ws_allowlist_manager', json_encode(['local_jedomi_validate_password']), 'local_jedomi');
+
+        $this->assertArrayHasKey('ws_function:role', $this->report('admin')->get_filter_instances());
+        $viafilter = array_column($this->rows('admin', $this->plugin(['ws_function:role_value' => 'manager'])), 4, 0);
+        $withoutfilter = array_column($this->rows('manager', $this->plugin()), 4, 0);
+
+        $this->assertSame($withoutfilter, $viafilter);
+        $this->assertSame(get_string('ws_enabled', 'local_jedomi'), $viafilter['local_jedomi_validate_password']);
+        $this->assertSame(get_string('ws_disabled', 'local_jedomi'), $viafilter['local_jedomi_save_feedback']);
+    }
+
+    /**
+     * The role filter never removes rows: it only chooses the list the enabled column reads.
+     */
+    public function test_the_role_filter_does_not_remove_rows(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $all = $this->names('admin', $this->plugin());
+        $student = $this->names('admin', $this->plugin(['ws_function:role_value' => 'student']));
+
+        $this->assertSame($all, $student);
+    }
+
+    /**
+     * A link that carries a role (the "role" URL parameter) is saved as the value of the role filter.
+     */
+    public function test_selecting_a_role_saves_it_as_the_filter_value(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $context = \context_system::instance();
+
+        $this->assertNull(ws_functions::saved_role($context));
+        ws_functions::select_role($context, 'teacher');
+        $this->assertSame('teacher', ws_functions::saved_role($context));
+        $this->assertSame('teacher', $this->report('admin', ['ws_function:role_value' => 'teacher'])->get_role());
+
+        ws_functions::select_role($context, 'nosuchrole');
+        $this->assertSame('admin', ws_functions::saved_role($context), 'An unknown role is the administrator');
     }
 
     /**

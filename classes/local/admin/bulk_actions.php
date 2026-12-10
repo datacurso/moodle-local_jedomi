@@ -20,6 +20,7 @@ use core\output\notification;
 use local_jedomi\local\service\admin_settings_service;
 use local_jedomi\local\service\table_bulk_service;
 use local_jedomi\local\service\ws_bulk_service;
+use local_jedomi\reportbuilder\local\systemreports\ws_functions;
 use moodle_url;
 use single_button;
 
@@ -45,7 +46,9 @@ final class bulk_actions {
     public static function apis(moodle_url $pageurl): never {
         global $OUTPUT;
         self::require_permission();
-        $role = admin_settings_service::normalise_ws_role(required_param('api_role', PARAM_ALPHA));
+        // The role of the report filter is the one the administrator sees; the posted one is the fallback.
+        $role = ws_functions::saved_role(\context_system::instance())
+            ?? admin_settings_service::normalise_ws_role(required_param('api_role', PARAM_ALPHA));
         $enable = required_param('bulk_state', PARAM_ALPHA) === 'enable';
         $confirmed = (bool) optional_param('confirmed', 0, PARAM_BOOL);
         $back = new moodle_url($pageurl, ['role' => $role]);

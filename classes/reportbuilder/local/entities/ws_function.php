@@ -25,11 +25,13 @@ use core_reportbuilder\local\report\filter;
 use lang_string;
 use local_jedomi\local\service\admin_settings_service;
 use local_jedomi\local\service\ws_catalog;
+use local_jedomi\reportbuilder\local\filters\ws_role;
 
 /**
  * Web service function entity for the functions report of the APIs tab.
  *
- * Backed by {external_functions}. The role whose list is shown is set before the entity is added to the report: the
+ * Backed by {external_functions}. The role whose list is shown (a filter of the report's filters menu) is set before the
+ * entity is added to the report: the
  * enabled state of each function comes from the list of that role, stored as a JSON setting, so it is turned into a SQL
  * IN list of the names in it. The type of each function (read or write) is declared in the db/services.php of its
  * component, so it is turned into an IN list of the names of the write functions.
@@ -87,7 +89,11 @@ class ws_function extends base {
         }
 
         foreach ($this->get_all_filters() as $filter) {
-            $this->add_filter($filter)->add_condition($filter);
+            $this->add_filter($filter);
+            // The role chooses the list the enabled column reads; it is not a condition for custom reports.
+            if ($filter->get_name() !== 'role') {
+                $this->add_condition($filter);
+            }
         }
 
         return $this;
@@ -222,6 +228,22 @@ class ws_function extends base {
         [$enabledsql, $enabledparams] = $this->enabled_sql();
 
         $filters = [];
+
+        $filters[] = (new filter(
+            ws_role::class,
+            'role',
+            new lang_string('ws_role_filter', 'local_jedomi'),
+            $this->get_entity_name(),
+            "{$tablealias}.id"
+        ))
+            ->add_joins($this->get_joins())
+            ->set_options_callback(static function (): array {
+                $roles = [];
+                foreach (admin_settings_service::WS_ROLES as $key) {
+                    $roles[$key] = get_string('api_role_' . $key, 'local_jedomi');
+                }
+                return $roles;
+            });
 
         $filters[] = (new filter(
             select::class,
