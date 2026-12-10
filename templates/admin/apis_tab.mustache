@@ -17,8 +17,8 @@
 {{!
     @template local_jedomi/admin/apis_tab
 
-    APIs tab of the Jedomi settings: the web service functions a role may call through the chat. The role pills choose
-    the role of the report, which lists the functions with filters, sorting and paging; the forms above it enable or
+    APIs tab of the Jedomi settings: the web service functions a role may call through the chat. The role is a filter of the
+    report, which lists the functions with filters, sorting and paging; the forms above it enable or
     disable the ticked functions or a whole component.
 
     Classes required for JS:
@@ -33,7 +33,6 @@
     * rolelabel string - Name of that role
     * actionurl string - URL the forms post to
     * sesskey string - Session key
-    * roles array - Role pills: key string, label string, url string, active bool
     * hasrole bool - Always true: the forms post the role
     * selectionlabel string - Label of the form of the ticked functions, already translated
     * selectionbuttons array - Its buttons: state string, label string, primary bool
@@ -46,7 +45,6 @@
     {
         "role": "admin", "rolelabel": "Admin", "actionurl": "https://example.com/local/jedomi/admin_settings.php?tab=apis&role=admin",
         "sesskey": "abc123",
-        "roles": [{"key": "admin", "label": "Administrator", "url": "#", "active": true}],
         "hasrole": true, "role": "admin",
         "selectionlabel": "Selected functions:",
         "selectionbuttons": [{"state": "enable", "label": "Enable selected", "primary": true}],
@@ -63,12 +61,6 @@
         {{$title}}{{#str}} tab_apis_heading, local_jedomi {{/str}}{{/title}}
         {{$subtitle}}{{#str}} tab_apis_heading_help, local_jedomi {{/str}}{{/subtitle}}
         {{$body}}
-            <div class="mb-3 d-flex align-items-center flex-wrap">
-                <span class="local_jedomi-admin-filter-label">{{#str}} ws_role_filter, local_jedomi {{/str}}</span>
-                {{#roles}}
-                <a href="{{url}}" class="btn btn-sm rounded-pill mr-2 mb-1 {{#active}}btn-primary{{/active}}{{^active}}btn-outline-secondary{{/active}}">{{label}}</a>
-                {{/roles}}
-            </div>
             <div data-region="local_jedomi/admin/selection-wrapper">
                 {{> local_jedomi/admin/bulk_forms }}
                 {{{report}}}

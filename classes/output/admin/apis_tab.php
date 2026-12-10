@@ -16,13 +16,11 @@
 
 namespace local_jedomi\output\admin;
 
-use local_jedomi\local\service\admin_settings_service;
-
 /**
  * APIs tab of the Jedomi settings: the web services each role may call through the chat.
  *
- * The functions are listed by the web service functions system report; this tab adds the role pills (the report
- * parameter), the form that enables or disables the selected rows and the one that enables or disables a whole component.
+ * The functions are listed by the web service functions system report, and the role is a filter of that report; this
+ * tab adds the form that enables or disables the selected rows and the one for a whole component.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -50,18 +48,12 @@ class apis_tab implements \core\output\named_templatable, \renderable, \templata
     }
 
     /**
-     * Export the role pills, the bulk forms and the report for the template.
+     * Export the bulk forms and the report for the template.
      *
      * @param \renderer_base $output Renderer used to render the tab.
      * @return array
      */
     public function export_for_template(\renderer_base $output): array {
-        $roles = [];
-        foreach (admin_settings_service::WS_ROLES as $key) {
-            $url = new \moodle_url('/local/jedomi/admin_settings.php', ['tab' => 'apis', 'role' => $key]);
-            $roles[] = ['key' => $key, 'label' => get_string('api_role_' . $key, 'local_jedomi'), 'url' => $url->out(false),
-                'active' => $key === $this->role];
-        }
         $components = [];
         foreach ($this->components as $component) {
             $components[] = ['value' => $component];
@@ -84,7 +76,6 @@ class apis_tab implements \core\output\named_templatable, \renderable, \templata
                 ['state' => 'enable', 'label' => get_string('ws_enable_all', 'local_jedomi'), 'primary' => true],
                 ['state' => 'disable', 'label' => get_string('ws_disable_all', 'local_jedomi'), 'primary' => false],
             ],
-            'roles' => $roles,
             'components' => $components,
             'report' => $this->report,
         ];
