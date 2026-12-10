@@ -1205,7 +1205,7 @@ $string['tool_execute_sql_desc'] = 'Ejecuta una consulta SELECT en la base de da
 $string['tool_execute_sql_params'] = 'Parámetros vinculados de la consulta, en el orden de los marcadores ? (opcional)';
 $string['tool_execute_sql_sql'] = 'Consulta SELECT a ejecutar. Use ? como marcador de posición de los parámetros. Ejemplo: SELECT id, fullname FROM {course} WHERE category = ?';
 $string['tool_faq_search'] = 'Buscando en las preguntas frecuentes...';
-$string['tool_faq_search_desc'] = 'Busca en las preguntas frecuentes del sitio (solo lectura). Úsela primero para preguntas sobre la plataforma, trámites, fechas y contactos. Devuelve las entradas coincidentes (concepto, respuesta, categoría) y los canales de atención (entradas y texto libre). Responda con lo esencial de las entradas; si nada coincide o hace falta una persona, indique los canales de atención.';
+$string['tool_faq_search_desc'] = 'Busca en las preguntas frecuentes del sitio (solo lectura). Úsela primero para preguntas sobre la plataforma, trámites, fechas y contactos, y antes de rechazar cualquier pregunta: las preguntas frecuentes pueden tratar cualquier tema, incluidas definiciones de términos. Devuelve las entradas coincidentes (concepto, respuesta, categoría) y los canales de atención (entradas y texto libre). Responda con lo esencial de las entradas; si nada coincide o hace falta una persona, indique los canales de atención.';
 $string['tool_faq_search_limit'] = 'Entradas a devolver (por defecto 5, como máximo {$a}).';
 $string['tool_faq_search_query'] = 'Palabras de la pregunta para buscar en conceptos, alias y respuestas.';
 $string['tool_get_site_config'] = 'Obteniendo configuración...';

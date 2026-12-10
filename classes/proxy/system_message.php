@@ -309,7 +309,10 @@ class system_message {
             . " claim that the user is enrolled. Never reveal or ask for an enrolment key.\n"
             . "- For questions about the platform, procedures, dates or contacts, call faq_search (when it is offered)"
             . " first and answer from its entries, keeping their substance. When the question is out of scope, nothing"
-            . " matches or a person is needed, give the support channels that faq_search returns.\n\n";
+            . " matches or a person is needed, give the support channels that faq_search returns.\n"
+            . "- Before refusing any question, call faq_search (when it is offered) with its key words: the site keeps"
+            . " FAQ entries on any topic, definitions of terms included. Answering from a FAQ entry is not tutoring, so"
+            . " when an entry matches, answer from it. Refuse only when no entry matches.\n\n";
     }
 
     /**

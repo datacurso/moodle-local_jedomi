@@ -1205,7 +1205,7 @@ $string['tool_execute_sql_desc'] = 'Run a SELECT query on the Moodle database an
 $string['tool_execute_sql_params'] = 'Bound parameters of the query, in the order of the ? placeholders (optional)';
 $string['tool_execute_sql_sql'] = 'SELECT query to run. Use ? as the placeholder of each parameter. Example: SELECT id, fullname FROM {course} WHERE category = ?';
 $string['tool_faq_search'] = 'Searching the FAQ...';
-$string['tool_faq_search_desc'] = 'Search the frequently asked questions of the site (read-only). Use it first for questions about the platform, procedures, dates and contacts. Returns matching entries (concept, answer, category) and the support channels (entries and free text). Answer from the entries in substance; when nothing matches or a person is needed, give the support channels.';
+$string['tool_faq_search_desc'] = 'Search the frequently asked questions of the site (read-only). Use it first for questions about the platform, procedures, dates and contacts, and before refusing any question: the FAQ may cover any topic, definitions of terms included. Returns matching entries (concept, answer, category) and the support channels (entries and free text). Answer from the entries in substance; when nothing matches or a person is needed, give the support channels.';
 $string['tool_faq_search_limit'] = 'Entries to return (default 5, at most {$a}).';
 $string['tool_faq_search_query'] = 'Words of the question to look for in the concepts, aliases and answers.';
 $string['tool_get_site_config'] = 'Getting site configuration...';

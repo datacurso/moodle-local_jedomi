@@ -407,4 +407,17 @@ final class system_message_test extends \advanced_testcase {
         }
         $this->assertStringNotContainsString('faq_search', system_message::build('teacher', [])['content']);
     }
+
+    /**
+     * The FAQ is searched before any refusal, whatever its topic: answering from it is not tutoring.
+     */
+    public function test_orientation_block_searches_the_faq_before_refusing(): void {
+        $this->resetAfterTest();
+
+        foreach (['student', 'visitor'] as $role) {
+            $content = system_message::build($role, [])['content'];
+            $this->assertStringContainsString('Before refusing any question, call faq_search', $content, $role);
+            $this->assertStringContainsString('Answering from a FAQ entry is not tutoring', $content, $role);
+        }
+    }
 }
