@@ -174,6 +174,28 @@ final class ws_functions_test extends \advanced_testcase {
     }
 
     /**
+     * The role filter shows its name once, as the header of the filter, like the filters of core.
+     */
+    public function test_the_role_filter_shows_its_name_once(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        global $CFG;
+        require_once($CFG->libdir . '/formslib.php');
+        $filter = $this->report('admin')->get_filter_instances()['ws_function:role'];
+        $mform = new \MoodleQuickForm('rolefilter', 'post', '');
+        $filter->setup_form($mform);
+
+        $this->assertTrue($mform->elementExists('ws_function:role_group'));
+        $group = $mform->getElement('ws_function:role_group');
+        $elements = $group->getElements();
+        $this->assertSame(['ws_function:role_value'], array_map(fn($e) => $e->getName(), $elements));
+        $header = get_string('ws_role_filter', 'local_jedomi');
+        $this->assertSame(get_string('filterfieldvalue', 'core_reportbuilder', $header), $elements[0]->getLabel());
+        $this->assertStringContainsString('<legend class="sr-only">' . $header . '<', $mform->toHtml());
+    }
+
+    /**
      * The role filter never removes rows: it only chooses the list the enabled column reads.
      */
     public function test_the_role_filter_does_not_remove_rows(): void {
