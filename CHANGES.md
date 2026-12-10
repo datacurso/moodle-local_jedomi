@@ -1,5 +1,15 @@
 # Changes
 
+## [Unreleased]
+
+### Fixed
+
+- The panel sends the activity of the page when it asks for its configuration, so the tutor mode is resolved for that
+  activity. `empty($PAGE->cm)` was always true, because `moodle_page` has no `__isset`, and every activity page asked
+  with `cmid=0` and got the assistant mode
+- The panel is shown in the Jedomi 3D player of mod_jedomiar (`mod-jedomiar-player`), an embedded page whose tutor
+  talks to the student through the chat of that same page. Pop-up, secure and the other embedded pages keep it hidden
+
 ## 1.0.1 (2026-12-03)
 
 ### Security
