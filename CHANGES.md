@@ -1,5 +1,100 @@
 # Changes
 
+## Unreleased (Moodle 4.4 standalone build)
+
+**Compatibility note:** This version is compatible only with **Moodle 4.4**.
+
+This unreleased build adds orientation mode in five steps: (1) the Datacurso service as an alternative to the custom
+service, (2) the capabilities `usechat`, `viewcatalogue` and `viewowndata`, (3) the chat for anonymous visitors with usage
+limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs/INSTALL_ORIENTATION.md` to set it up.
+
+### Added
+
+- New **Ratings** tab in the Jedomi settings (`/local/jedomi/admin_settings.php?tab=ratings`, site administrators): a
+  Report Builder list, newest first, of the ratings that logged-in users of any role gave to the answers (date, user
+  linked to the profile, rating, answer excerpt and comment), with sorting, download and filters by rating, date, user
+  and comment (has a comment or contains words), and a summary (total, helpful, need improvement, % helpful) that
+  follows the filters of the list. Ratings of the guest user are left out
+- Hidden developer page `/local/jedomi/devsettings.php` (site administrators only, not linked anywhere) to set the
+  development URLs of the Datacurso service (standard and EU region); empty means production. Changes are logged and
+  plain `http://` still needs `$CFG->local_jedomi_allow_insecure_transport`
+- Read-only `faq_search` tool for the orientation chat (same audience as the catalogue, capability
+  `local/jedomi:viewcatalogue`): answers from the approved entries of a Moodle glossary (concept, aliases and definition
+  as plain text, ranked by term matches) when the session user, a visitor included, can open the glossary, and always
+  adds the support channels (entries of a glossary category named like "canal", "support" or "soporte", plus the free
+  text). New General tab settings `faq_glossary_cmid` (glossary selector) and `support_channels`; the orientation
+  prompt tells the model to call `faq_search` first and to give the support channels when a person is needed
+- Read-only `course_catalogue` tool for the orientation chat (visitors and users with `local/jedomi:viewcatalogue`):
+  searches visible courses of visible categories by interest (name, summary, category, tags), upcoming courses and
+  category, and reports course and enrolment links, dates and the enrolment methods (self, manual, guest) with a
+  plain-language modality; never enrols, never returns an enrolment key and no teacher or participant data. New General
+  tab setting `catalogue_upcoming_days` (90)
+- The chat is open to anonymous visitors (users not logged in and the guest user) while the guest role has
+  `local/jedomi:usechat`: `access::is_visitor()` tells them apart, they get the role `visitor` (orientation only, a
+  short system prompt with no personal data) and only the tools of `local_jedomi\local\visitor_tools::NAMES`
+  (`course_catalogue`, `faq_search`, to be registered by the catalogue and FAQ phases); never own data, SQL, web services,
+  agents, site settings or file reading. File and image upload, voice, speech and the server-side history stay off for
+  visitors
+- Usage limits for visitors in the General tab: messages per session and hour (20), per address and hour (40), all
+  visitors per day (500) and maximum message length (1000); 0 turns a limit off. New caches `visitor_session`,
+  `visitor_ip` and `visitor_global` (version 2026120801); the address is only kept hashed
+- Capabilities `local/jedomi:usechat`, `local/jedomi:viewcatalogue` and `local/jedomi:viewowndata`: who can use the chat
+  and the tools that read the own courses, grades and assignments is decided with Moodle permissions, per role and per
+  course; `local_jedomi\local\access` is the single place that checks them. Students without `viewowndata` get no own
+  data tools nor grade and assignment quick actions, and the student role gets an orientation-only system prompt
+- Upgrade step `2026120800` turns the retired `hidden_roles` setting into prevents of `usechat` and removes it; the
+  Privacy tab points to the role definitions instead of listing roles
+- The "AI service" tab of the Jedomi settings (`admin_settings.php?tab=aiservice`) holds the endpoint, the API key,
+  the models, the feature switches, the AI request timeout and the "Enabled" switch of Jedomi
+- `local_jedomi\plugin_state` owns the enabled flag of Jedomi; changes are written to the Moodle config log
+- Upgrade step `2026120400` copies the previous enabled flag into the plugin settings
+- Guard tests that fail if a plugin file names the retired Datacurso provider plugin outside the upgrade code
+- The Datacurso service is back as an alternative to the custom service, with its own client in `local_jedomi\datacurso`
+  (no provider plugin): the "AI service" tab has a service select, the license key (stored encrypted, masked in the
+  config log, never shown again) and the read-only credit balance; chat, audio, speech, image and file requests use the
+  `/jedomi/v1/*` routes with the `License-Key` header, HTTPS only, and a pseudonym of the user instead of the user id
+- Errors of the Datacurso service (license, site, subscription, credits, usage limit and plugin update required) have
+  their own messages in English and Spanish
+- Privacy provider: the Datacurso AI services and the Datacurso shop are declared as external locations
+- Installation and configuration guide for orientation mode (`docs/INSTALL_ORIENTATION.md`) and dispatch tests of the
+  catalogue and FAQ tools for visitors and students
+- The write calls of one web chat answer (up to 25) are held as one batch with one card ("Confirm all" / "Cancel all",
+  the keyword once when one is critical) and run one after the other through the new `local_jedomi_resolve_actions`,
+  reporting each result; upgrade step `2026120900` adds `batchid` to `local_jedomi_pending_actions` (Telegram unchanged)
+
+### Changed
+
+- Visitors (not logged in, or the guest user) no longer see the Helpful and Improve buttons under the answers, only
+  Copy: they could press them but their rating was never saved. The feedback web service keeps refusing them
+- Jedomi is standalone: it requires Moodle 4.4 only and no longer depends on a Moodle AI provider plugin
+- Every AI request goes to the service chosen in the "AI service" tab: the custom (OpenAI-compatible) service by default,
+  or Datacurso; with the custom service PDF files are read through the document service
+- The slowest queries report of the Query profiler groups the runs with a derived table, because system reports of
+  Moodle 4.4 do not group rows
+- The Agents link of managers who cannot configure the site is in the plugins category of the administration menu,
+  because Moodle 4.4 has no AI category
+- Privacy provider: the locations of the retired provider (conversations, speech and files) are no longer declared; the
+  custom AI service and its document service remain declared
+- The README describes the standalone build
+
+### Removed
+
+- The model catalogue and the settings extension of the Datacurso provider plugin; the consumption reports of Datacurso
+  are not part of this build
+- Unused language strings of the retired provider in English and Spanish
+
+### Fixed
+
+- The welcome message greets a visitor with a neutral word ("visitor") instead of leaving "Hi, !" when it uses `{username}` or `{firstname}`
+- The permission tests of the Agents and Query profiler reports use the exception class of Moodle 4.4
+- The Telegram handler frees the chat when Jedomi is disabled while a tool loop is running
+
+### Upgrade notes
+
+- Upgrade step `2026120401` forces the AI service to the custom service. Sites that used the Datacurso service, or never
+  chose a service, have no AI until the custom service is configured in `admin_settings.php?tab=aiservice`
+- The settings kept by the Datacurso service are left in the database and are not read any more
+
 ## 1.0.1 (2026-12-03)
 
 ### Security

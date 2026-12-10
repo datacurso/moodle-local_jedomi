@@ -239,12 +239,12 @@ class webhook_handler {
     }
 
     /**
-     * Answer an update with the "not enabled" message while Jedomi is disabled in the Datacurso AI provider.
+     * Answer an update with the "not enabled" message while Jedomi is disabled.
      *
      * Nothing else runs: no AI call, no link code, no inline action.
      *
      * @param array $update Decoded JSON from Telegram webhook
-     * @param string $message The provider's "not enabled" message
+     * @param string  The "not enabled" message
      */
     private static function reply_plugin_disabled(array $update, string $message): void {
         $client = api_client::instance();
@@ -596,7 +596,7 @@ class webhook_handler {
                     $client,
                     (string) ($file['file_id'] ?? ''),
                     static fn(string $path): array =>
-                        vision_service::read_upload($userid, $path, $filename, $caption, null, $anonymizer)
+                        vision_service::read_upload($userid, $path, $filename, $caption, $anonymizer)
                 );
             } catch (\Throwable $e) {
                 $client->send_message($chatid, vision_service::error_for($e)['message']);
@@ -620,12 +620,12 @@ class webhook_handler {
      * @param string $fileid Telegram file id.
      * @param callable $callback Receives the local path and returns the result.
      * @return array Result of the callback.
-     * @throws \moodle_exception emptyresponse when the file cannot be downloaded.
+     * @throws \moodle_exception telegram_file_unavailable when the file cannot be downloaded.
      */
     private static function with_download(api_client $client, string $fileid, callable $callback): array {
         $path = $fileid !== '' ? $client->download_file($fileid) : null;
         if ($path === null || !file_exists($path)) {
-            throw new \moodle_exception('emptyresponse', 'aiprovider_datacurso');
+            throw new \moodle_exception('telegram_file_unavailable', 'local_jedomi');
         }
         try {
             return $callback($path);
@@ -1339,8 +1339,9 @@ class webhook_handler {
 
         $disabled = \local_jedomi_plugin_disabled_error();
         if ($disabled !== null) {
-            // Disabled in the Datacurso AI provider: do not continue the tool loop with the AI.
+            // Jedomi is disabled: do not continue the tool loop with the AI, and free the chat.
             api_client::instance()->send_message($chatid, $disabled['message']);
+            session::set_context('tool_loop_' . $chatid, []);
             return;
         }
         if (!manager::is_enabled()) {

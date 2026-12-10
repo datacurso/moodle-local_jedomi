@@ -27,27 +27,23 @@ namespace local_jedomi\form;
  */
 final class privacy_settings_form_test extends \advanced_testcase {
     /**
-     * MDL-UNIT-010: the form has one visibility box per role and returns which roles were left visible.
+     * MDL-UNIT-010: the form returns the anonymization level and has no role boxes, only the note about the capability.
      *
      * @return void
      */
-    public function test_role_visibility_is_returned(): void {
+    public function test_form_returns_the_level_and_points_to_the_roles_page(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        $roles = [['id' => 3, 'shortname' => 'editingteacher', 'name' => 'Teacher'],
-            ['id' => 5, 'shortname' => 'student', 'name' => 'Student']];
-        privacy_settings_form::mock_submit([
-            'anonymization_level' => 'strict',
-            'role_visible_3' => 1,
-            'role_visible_5' => 0,
-        ]);
+        privacy_settings_form::mock_submit(['anonymization_level' => 'strict']);
 
-        $form = new privacy_settings_form(null, ['roles' => $roles]);
+        $form = new privacy_settings_form(null);
         $data = $form->get_data();
 
-        $this->assertObjectNotHasProperty('hide_from_guests', $data);
         $this->assertSame('strict', $data->anonymization_level);
-        $this->assertSame([3], privacy_settings_form::visible_role_ids($data, $roles));
+        $this->assertObjectNotHasProperty('role_visible_5', $data);
+        $html = $form->render();
+        $this->assertStringContainsString('local/jedomi:usechat', $html);
+        $this->assertStringContainsString('/admin/roles/manage.php', $html);
     }
 
     /**
@@ -60,6 +56,6 @@ final class privacy_settings_form_test extends \advanced_testcase {
         $this->setAdminUser();
         privacy_settings_form::mock_submit(['anonymization_level' => 'everything']);
 
-        $this->assertNull((new privacy_settings_form(null, ['roles' => []]))->get_data());
+        $this->assertNull((new privacy_settings_form(null))->get_data());
     }
 }

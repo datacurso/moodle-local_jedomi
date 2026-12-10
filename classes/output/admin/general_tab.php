@@ -17,37 +17,13 @@
 namespace local_jedomi\output\admin;
 
 /**
- * General tab of the Jedomi settings: link to the AI service settings in the provider and the general form.
+ * General tab of the Jedomi settings: the general settings form.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class general_tab extends form_tab {
-    /** @var string URL of the Jedomi settings page in the Datacurso AI provider. */
-    protected string $providerurl;
-
-    /**
-     * Store the provider link and the rendered form.
-     *
-     * @param string $providerurl URL of the Jedomi settings page in the Datacurso AI provider.
-     * @param string $formhtml HTML of the general settings form.
-     */
-    public function __construct(string $providerurl, string $formhtml) {
-        parent::__construct($formhtml);
-        $this->providerurl = $providerurl;
-    }
-
-    /**
-     * Export the provider link and the form for the template.
-     *
-     * @param \renderer_base $output Renderer used to render the tab.
-     * @return array{provider: array{url: string}, form: string}
-     */
-    public function export_for_template(\renderer_base $output): array {
-        return ['provider' => ['url' => $this->providerurl]] + parent::export_for_template($output);
-    }
-
     /**
      * Template of the tab.
      *

@@ -156,7 +156,7 @@ Feature: Scheduled agents and their queries in the Jedomi settings
     And I press "View details" action in the "Daily courses" report row
     Then I should see "12:00 AM" in the ".modal-dialog" "css_element"
 
-  # Needs the real AI service (JEDOMI_BEHAT_LICENSE).
+  # Needs the real AI service (JEDOMI_BEHAT_AI_URL).
   @SYS-E2E-010
   Scenario: The preview of an agent shows its timeline, tools, total time and answer, and uses the cache until cleared
     Given the Jedomi AI service is available for acceptance tests

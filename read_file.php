@@ -35,6 +35,13 @@ require_once(__DIR__ . '/lib.php');
 use local_jedomi\local\service\chat_rate_limit_service;
 use local_jedomi\local\service\vision_service;
 
+// Visitors (not logged in, or the guest user) cannot attach files, images or voice.
+if (\local_jedomi\local\access::is_visitor()) {
+    http_response_code(403);
+    header('Content-Type: application/json; charset=utf-8');
+    die(json_encode(['error' => ['code' => 'visitor_files_not_allowed',
+        'message' => get_string('chat_error_visitor_files', 'local_jedomi')]], JSON_UNESCAPED_UNICODE));
+}
 require_login(null, false);
 require_sesskey();
 
@@ -57,7 +64,7 @@ if ($disabled !== null) {
     local_jedomi_read_file_error(403, $disabled);
 }
 
-// Same access rules as the panel: guests, an unavailable course or hidden roles are refused. The course is the one
+// Same access rules as the panel: guests, an unavailable course or a user without the chat capability are refused. The course is the one
 // signed in the permissions of the panel, never the course the browser names (a different one is refused).
 $signed = local_jedomi_request_signed_course();
 if ($signed['error'] !== null) {

@@ -88,6 +88,7 @@ final class cli_registry_test extends \advanced_testcase {
 
         $this->assertSame('destination_outside_dataroot', $result['error'] ?? null);
         $this->assertSame(get_string('cli_backup_destination_outside_dataroot', 'local_jedomi'), $result['message']);
+        $this->assertSame($result['message'], $result['usermessage']);
         $this->assertSame($before, $DB->count_records('backup_controllers'), 'No backup was started');
         $this->assertEmpty(glob($outside . '/*.mbz'));
     }
@@ -128,6 +129,7 @@ final class cli_registry_test extends \advanced_testcase {
         $result = cli_registry::store_backup_copy($file, $dir, 'backup.mbz');
 
         $this->assertSame('copy to the destination failed', $result['error']);
+        $this->assertSame(get_string('cli_error_backup_copy', 'local_jedomi'), $result['usermessage']);
         $this->assertArrayNotHasKey('stored_at', $result);
     }
 
@@ -166,5 +168,238 @@ final class cli_registry_test extends \advanced_testcase {
         $result = cli_registry::store_backup_copy($file, $dir, 'backup.mbz');
 
         $this->assertSame(['stored_at' => $dir . DIRECTORY_SEPARATOR . 'backup.mbz'], $result);
+    }
+    /**
+     * An operation refused before it runs keeps the error the model reads and adds a reason for the user, which the
+     * confirmation card shows.
+     */
+    public function test_refused_operations_give_a_reason_for_the_user(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $adminid = (int) get_admin()->id;
+        $reason = static fn(string $id, $a = null): string => get_string($id, 'local_jedomi', $a);
+        $cases = [
+            'create_mod without a course' => [['create_mod', ['courseid' => 0, 'resource_type' => 'label']],
+                'invalid course id', $reason('cli_error_course_missing')],
+            'backup without a course' => [['backup', []], 'invalid course id', $reason('cli_error_course_required')],
+            'create_mod without a type' => [['create_mod', ['courseid' => 2]], 'resource_type is required',
+                $reason('cli_error_resource_type_required')],
+            'task without a class' => [['scheduled_task', []], 'task_class is required',
+                $reason('cli_error_task_class_required')],
+            'unknown task class' => [['scheduled_task', ['task_class' => '\\local_jedomi\\no_such_task']],
+                'task class not found: \\local_jedomi\\no_such_task',
+                $reason('cli_error_task_not_found', '\\local_jedomi\\no_such_task')],
+            'unknown operation' => [['nosuchoperation', []], 'unknown operation: nosuchoperation',
+                $reason('cli_error_operation_unknown')],
+        ];
+        foreach ($cases as $case => [[$name, $params], $error, $usermessage]) {
+            $result = cli_registry::execute($name, $params, $adminid);
+            $this->assertSame($error, $result['error'] ?? null, $case);
+            $this->assertSame($usermessage, $result['usermessage'] ?? null, $case);
+        }
+    }
+
+    /**
+     * A confirmed create_mod without a course tells the user why it failed, through the JSON the tool returns.
+     */
+    public function test_confirmation_card_shows_the_reason_of_a_failed_operation(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $result = cli_registry::execute('create_mod', ['courseid' => 0, 'resource_type' => 'label'], (int) get_admin()->id);
+
+        $summary = \local_jedomi\local\service\pending_action_service::summarise(
+            'admin_execute',
+            json_decode(json_encode($result), true)
+        );
+
+        $this->assertStringContainsString(get_string('cli_error_course_missing', 'local_jedomi'), $summary['message']);
+        $this->assertNotSame(get_string('pending_action_failed', 'local_jedomi'), $summary['message']);
+    }
+
+    /**
+     * Skip a test of the core fallback of create_mod when local_coursegen is installed (it then creates the activity).
+     */
+    private function require_no_coursegen(): void {
+        global $CFG;
+        if (file_exists($CFG->dirroot . '/local/coursegen/classes/mod_manager.php')) {
+            $this->markTestSkipped('local_coursegen is installed on this site.');
+        }
+    }
+
+    /**
+     * Without local_coursegen, create_mod of a type Moodle core cannot create says which types it can create.
+     */
+    public function test_create_mod_without_coursegen_lists_the_types_it_can_create(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->require_no_coursegen();
+        $course = $this->getDataGenerator()->create_course();
+
+        $result = cli_registry::execute(
+            'create_mod',
+            ['courseid' => (int) $course->id, 'resource_type' => 'quiz', 'parameters' => ['name' => 'Quiz']],
+            (int) get_admin()->id
+        );
+
+        $this->assertStringContainsString('local_coursegen', $result['error'] ?? '');
+        $this->assertSame(get_string('cli_error_coursegen_types', 'local_jedomi'), $result['usermessage'] ?? null);
+    }
+
+    /**
+     * Without local_coursegen, a FAQ glossary is created on the site home with Moodle core, its entries approved by
+     * default and not the main glossary.
+     */
+    public function test_create_mod_without_coursegen_creates_a_faq_glossary_on_the_site_home(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->require_no_coursegen();
+
+        $result = cli_registry::execute('create_mod', ['courseid' => SITEID, 'resource_type' => 'glossary', 'section' => 1,
+            'parameters' => ['name' => 'Frequent questions', 'intro' => '<p>Answers</p><script>alert(1)</script>',
+                'displayformat' => 'FAQ']], (int) get_admin()->id);
+
+        $this->assertTrue($result['success'] ?? false, json_encode($result));
+        $this->assertSame((int) SITEID, $result['courseid']);
+        $this->assertSame('glossary', $result['modname']);
+        $this->assertSame(1, $result['sectionnum']);
+        $glossary = $DB->get_record('glossary', ['id' => $result['instance']], '*', MUST_EXIST);
+        $this->assertSame('Frequent questions', $glossary->name);
+        $this->assertSame('faq', $glossary->displayformat);
+        $this->assertEquals(1, $glossary->defaultapproval);
+        $this->assertEquals(0, $glossary->mainglossary);
+        $this->assertEquals(SITEID, $glossary->course);
+        $this->assertStringNotContainsString('<script', $glossary->intro);
+        $cm = get_coursemodule_from_id('glossary', $result['cmid'], SITEID, false, MUST_EXIST);
+        $this->assertEquals($result['instance'], $cm->instance);
+    }
+
+    /**
+     * Without local_coursegen, a page and a link are created in a course with Moodle core.
+     */
+    public function test_create_mod_without_coursegen_creates_a_page_and_a_url(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->require_no_coursegen();
+        $course = $this->getDataGenerator()->create_course();
+        $adminid = (int) get_admin()->id;
+
+        $page = cli_registry::execute('create_mod', ['courseid' => (int) $course->id, 'resource_type' => 'page',
+            'parameters' => ['name' => 'Welcome', 'content' => '<p>Hello</p>']], $adminid);
+        $url = cli_registry::execute('create_mod', ['courseid' => (int) $course->id, 'resource_type' => 'url',
+            'parameters' => ['name' => 'Moodle', 'externalurl' => 'https://moodle.org/']], $adminid);
+
+        $this->assertTrue($page['success'] ?? false, json_encode($page));
+        $this->assertSame('<p>Hello</p>', $DB->get_field('page', 'content', ['id' => $page['instance']]));
+        $this->assertSame('page', $page['modname']);
+        $this->assertTrue($url['success'] ?? false, json_encode($url));
+        $this->assertSame('https://moodle.org/', $DB->get_field('url', 'externalurl', ['id' => $url['instance']]));
+    }
+
+    /**
+     * Without local_coursegen, a label, a folder and a forum are created with Moodle core, before another activity.
+     */
+    public function test_create_mod_without_coursegen_creates_a_label_a_folder_and_a_forum(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->require_no_coursegen();
+        $course = $this->getDataGenerator()->create_course();
+        $first = $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
+        $adminid = (int) get_admin()->id;
+        $create = static fn(string $type, array $fields): array => cli_registry::execute('create_mod',
+            ['courseid' => (int) $course->id, 'resource_type' => $type, 'beforemod' => (int) $first->cmid,
+                'parameters' => $fields], $adminid);
+
+        $label = $create('label', ['intro' => '<p>Read this first</p>']);
+        $folder = $create('folder', ['name' => 'Files']);
+        $forum = $create('forum', ['name' => 'Questions', 'intro' => '<p>Ask here</p>']);
+
+        foreach (['label' => $label, 'folder' => $folder, 'forum' => $forum] as $type => $result) {
+            $this->assertTrue($result['success'] ?? false, $type . ': ' . json_encode($result));
+            $this->assertTrue($DB->record_exists($type, ['id' => $result['instance'], 'course' => $course->id]), $type);
+        }
+        $this->assertSame('general', $DB->get_field('forum', 'type', ['id' => $forum['instance']]));
+        $this->assertSame(
+            get_string('cli_error_label_text_required', 'local_jedomi'),
+            $create('label', ['intro' => ' '])['usermessage'] ?? null
+        );
+        $sequence = explode(',', $DB->get_field('course_sections', 'sequence', ['course' => $course->id, 'section' => 0]));
+        $this->assertLessThan(array_search($first->cmid, $sequence), array_search($forum['cmid'], $sequence));
+    }
+
+    /**
+     * Without local_coursegen, a link with an address that is not a web address is refused, and nothing is created.
+     */
+    public function test_create_mod_without_coursegen_refuses_an_invalid_url(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->require_no_coursegen();
+        $course = $this->getDataGenerator()->create_course();
+
+        foreach (['javascript:alert(1)', 'not a url', ''] as $address) {
+            $result = cli_registry::execute('create_mod', ['courseid' => (int) $course->id, 'resource_type' => 'url',
+                'parameters' => ['name' => 'Link', 'externalurl' => $address]], (int) get_admin()->id);
+            $this->assertArrayHasKey('error', $result, $address);
+            $this->assertSame(get_string('cli_error_url_invalid', 'local_jedomi'), $result['usermessage'] ?? null);
+        }
+        $this->assertSame(0, $DB->count_records('url', ['course' => $course->id]));
+    }
+
+    /**
+     * Without local_coursegen, an activity without a name (other than a label) is refused.
+     */
+    public function test_create_mod_without_coursegen_needs_a_name(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->require_no_coursegen();
+        $course = $this->getDataGenerator()->create_course();
+
+        $result = cli_registry::execute('create_mod', ['courseid' => (int) $course->id, 'resource_type' => 'forum',
+            'parameters' => ['name' => '  ']], (int) get_admin()->id);
+
+        $this->assertArrayHasKey('error', $result);
+        $this->assertSame(get_string('cli_error_name_required', 'local_jedomi'), $result['usermessage'] ?? null);
+    }
+
+    /**
+     * A user who may run the administration operations but may not add that activity to the course is refused, whether
+     * local_coursegen or Moodle core would create it.
+     */
+    public function test_create_mod_needs_the_addinstance_capability(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $user = $this->getDataGenerator()->create_user();
+        $roleid = create_role('Site configurator', 'jedomisiteconfig', '');
+        $system = \context_system::instance();
+        assign_capability('moodle/site:config', CAP_ALLOW, $roleid, $system->id);
+        assign_capability('mod/page:addinstance', CAP_PROHIBIT, $roleid, $system->id);
+        role_assign($roleid, $user->id, $system->id);
+        $this->setUser($user);
+
+        $result = cli_registry::execute('create_mod', ['courseid' => (int) $course->id, 'resource_type' => 'page',
+            'parameters' => ['name' => 'Welcome', 'content' => '<p>Hello</p>']], (int) $user->id);
+
+        $this->assertSame('permission_denied', $result['error'] ?? null);
+        $this->assertSame(0, $DB->count_records('page', ['course' => $course->id]));
+    }
+
+    /**
+     * An operation on a course excluded from Jedomi gives the exclusion message to the user.
+     */
+    public function test_excluded_course_gives_its_message_to_the_user(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        set_config('course_mode', 'exclude', 'local_jedomi');
+        set_config('course_list', (string) $course->id, 'local_jedomi');
+
+        $result = cli_registry::execute('backup', ['courseid' => (int) $course->id], (int) get_admin()->id);
+
+        $this->assertSame('error_course_excluded', $result['error'] ?? null);
+        $this->assertSame(get_string('error_course_excluded', 'local_jedomi'), $result['usermessage'] ?? null);
     }
 }

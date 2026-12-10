@@ -50,9 +50,6 @@ final class chat_cli_test extends \advanced_testcase {
      */
     private function ask_the_console(string $tool, array $args, string $input = "Please do it\nno\nexit\n"): string {
         global $CFG;
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the console checks the plugin state through it.');
-        }
         $toolcalls = [['id' => 'call_1', 'type' => 'function', 'function' => ['name' => $tool,
             'arguments' => json_encode($args)]]];
         $runner = $CFG->dirroot . '/local/jedomi/tests/fixtures/chat_cli_runner.php';
@@ -152,23 +149,20 @@ final class chat_cli_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-004: with Jedomi disabled in the provider the console shows the not enabled message of the provider, in
+     * MDL-INT-004: with Jedomi disabled the console shows the not enabled message, in
      * English, and makes no AI call.
      *
      * @return void
      */
-    public function test_console_with_jedomi_disabled_shows_the_provider_message(): void {
+    public function test_console_with_jedomi_disabled_shows_the_disabled_message(): void {
         $this->resetAfterTest();
-        if (!class_exists(\aiprovider_datacurso\local\plugin_settings::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the console checks the plugin state through it.');
-        }
-        \aiprovider_datacurso\local\plugin_settings::set_enabled('local_jedomi', false);
+        \local_jedomi\plugin_state::set_enabled(false);
         $message = \local_jedomi_plugin_disabled_error()['message'];
 
         try {
             $output = $this->ask_the_console('list_agents', []);
         } finally {
-            \aiprovider_datacurso\local\plugin_settings::set_enabled('local_jedomi', true);
+            \local_jedomi\plugin_state::set_enabled(true);
         }
 
         $this->assertStringContainsString($message, $output);

@@ -31,6 +31,14 @@ namespace local_jedomi;
  * @covers     ::local_jedomi_upgrade_custom_feature_switches
  * @covers     ::local_jedomi_upgrade_agentwrites_email_default
  * @covers     ::local_jedomi_upgrade_encrypt_secrets
+ * @covers     ::local_jedomi_upgrade_enabled_flag
+ * @covers     ::local_jedomi_upgrade_legacy_model_settings
+ * @covers     ::local_jedomi_upgrade_reset_unlisted_model
+ * @covers     ::local_jedomi_upgrade_media_defaults
+ * @covers     ::local_jedomi_upgrade_voice_defaults
+ * @covers     ::local_jedomi_upgrade_force_custom_service
+ * @covers     ::local_jedomi_upgrade_hidden_roles_to_capability
+ * @covers     ::local_jedomi_hide_roles_from_chat
  */
 final class upgradelib_test extends \advanced_testcase {
     #[\Override]
@@ -685,5 +693,375 @@ final class upgradelib_test extends \advanced_testcase {
         $stored = (string) get_config('local_jedomi', 'hmac_secret');
         $this->assertTrue(\local_jedomi\local\secret_store::is_encrypted($stored));
         $this->assertSame('plain-hmac-before-upgrade', \local_jedomi\local\secret_store::get('hmac_secret'));
+    }
+
+    /**
+     * M44-S4, M44-S5, M44-S6: the provider flag is copied to local_jedomi/enabled only when that is unset.
+     *
+     * @dataProvider enabled_flag_provider
+     * @param string|null $provider Provider flag before the step (null = unset).
+     * @param string|null $local Local flag before the step (null = unset).
+     * @param string|false $expected Local flag after the step (false = unset).
+     */
+    public function test_enabled_flag_is_copied_from_the_provider(?string $provider, ?string $local, $expected): void {
+        unset_config('enabled', 'local_jedomi');
+        unset_config('plugin_enabled_local_jedomi', 'aiprovider_datacurso');
+        if ($provider !== null) {
+            set_config('plugin_enabled_local_jedomi', $provider, 'aiprovider_datacurso');
+        }
+        if ($local !== null) {
+            set_config('enabled', $local, 'local_jedomi');
+        }
+
+        local_jedomi_upgrade_enabled_flag();
+
+        $this->assertSame($expected, get_config('local_jedomi', 'enabled'));
+        $this->assertSame($provider ?? false, get_config('aiprovider_datacurso', 'plugin_enabled_local_jedomi'));
+    }
+
+    /**
+     * Provider flag, local flag and the local flag expected after the step.
+     *
+     * @return array
+     */
+    public static function enabled_flag_provider(): array {
+        return [
+            'provider off, local unset' => ['0', null, '0'],
+            'provider on, local unset' => ['1', null, '1'],
+            'local already set is kept' => ['0', '1', '1'],
+            'provider unset, local unset' => [null, null, false],
+        ];
+    }
+
+    /**
+     * M44-S7: running the step again leaves the same state and writes no extra config_log rows.
+     */
+    public function test_enabled_flag_step_is_idempotent(): void {
+        global $DB;
+        unset_config('enabled', 'local_jedomi');
+        set_config('plugin_enabled_local_jedomi', '0', 'aiprovider_datacurso');
+
+        local_jedomi_upgrade_enabled_flag();
+        $rows = $DB->count_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'enabled']);
+        local_jedomi_upgrade_enabled_flag();
+
+        $this->assertSame('0', get_config('local_jedomi', 'enabled'));
+        $this->assertSame($rows, $DB->count_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'enabled']));
+    }
+
+    /**
+     * M44-R6: the frozen helper of step 2026102700 removes the legacy gateway URL and key and resets an unlisted chat
+     * model, with literal values and no model catalogue.
+     */
+    public function test_frozen_legacy_model_settings_drop_the_gateway_and_reset_an_unlisted_model(): void {
+        set_config('gateway_url', 'https://old.example.com', 'local_jedomi');
+        set_config('api_key', 'old-key', 'local_jedomi');
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('model', 'jedomi/mistralai/Mistral-Small-3.2', 'local_jedomi');
+
+        local_jedomi_upgrade_legacy_model_settings();
+
+        $this->assertFalse(get_config('local_jedomi', 'gateway_url'));
+        $this->assertFalse(get_config('local_jedomi', 'api_key'));
+        $this->assertSame('https://api.example.com', get_config('local_jedomi', 'custom_gateway_url'));
+        $this->assertSame('jedomi/google/gemma-4-26B-A4B-it', get_config('local_jedomi', 'model'));
+    }
+
+    /**
+     * Chat models the legacy step kept, and others it replaced.
+     *
+     * @return array
+     */
+    public static function legacy_chat_model_provider(): array {
+        return [
+            'default' => ['jedomi/google/gemma-4-26B-A4B-it', 'jedomi/google/gemma-4-26B-A4B-it'],
+            'deepseek' => ['jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017', 'jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017'],
+            'glm' => ['jedomi/zai-org/GLM-5.3-Flash', 'jedomi/zai-org/GLM-5.3-Flash'],
+            'mimo' => ['jedomi/XiaomiMiMo/MiMo-V2.6-Flash', 'jedomi/XiaomiMiMo/MiMo-V2.6-Flash'],
+            'kimi' => ['jedomi/moonshotai/Kimi-K3.1-Pro', 'jedomi/moonshotai/Kimi-K3.1-Pro'],
+            'vision only model' => ['jedomi/Qwen/Qwen3-VL-30B-A3B-Instruct', 'jedomi/google/gemma-4-26B-A4B-it'],
+            'case differs' => ['jedomi/google/GEMMA-4-26B-A4B-it', 'jedomi/google/gemma-4-26B-A4B-it'],
+            'unknown' => ['gpt-4o', 'jedomi/google/gemma-4-26B-A4B-it'],
+            'empty' => ['', 'jedomi/google/gemma-4-26B-A4B-it'],
+        ];
+    }
+
+    /**
+     * M44-R6: the frozen helper of step 2026102801 keeps the five chat models and replaces any other value.
+     *
+     * @dataProvider legacy_chat_model_provider
+     * @param string $saved Saved model.
+     * @param string $expected Model after the step.
+     */
+    public function test_frozen_reset_unlisted_model(string $saved, string $expected): void {
+        set_config('model', $saved, 'local_jedomi');
+
+        local_jedomi_upgrade_reset_unlisted_model();
+
+        $this->assertSame($expected, get_config('local_jedomi', 'model'));
+    }
+
+    /**
+     * M44-R6: a missing model is also replaced, and running the helper again changes nothing.
+     */
+    public function test_frozen_reset_unlisted_model_sets_a_missing_model_once(): void {
+        unset_config('model', 'local_jedomi');
+
+        local_jedomi_upgrade_reset_unlisted_model();
+        local_jedomi_upgrade_reset_unlisted_model();
+
+        $this->assertSame('jedomi/google/gemma-4-26B-A4B-it', get_config('local_jedomi', 'model'));
+    }
+
+    /**
+     * M44-S9: the frozen helper of step 2026110301 saves the media defaults that are not set and removes the document
+     * service URL; saved values are kept.
+     */
+    public function test_frozen_media_defaults_fill_only_what_is_unset(): void {
+        foreach (['files_enabled', 'audio_enabled', 'vision_model', 'audio_model'] as $name) {
+            unset_config($name, 'local_jedomi');
+        }
+        set_config('audio_enabled', '1', 'local_jedomi');
+        set_config('docservice_url', 'https://docs.example.com', 'local_jedomi');
+
+        local_jedomi_upgrade_media_defaults();
+
+        $this->assertSame('1', get_config('local_jedomi', 'files_enabled'));
+        $this->assertSame('1', get_config('local_jedomi', 'audio_enabled'), 'A saved value is kept');
+        $this->assertSame('jedomi/Qwen/Qwen3-VL-30B-A3B-Instruct', get_config('local_jedomi', 'vision_model'));
+        $this->assertSame('jedomi/openai/whisper-large-v3-turbo', get_config('local_jedomi', 'audio_model'));
+        $this->assertFalse(get_config('local_jedomi', 'docservice_url'));
+    }
+
+    /**
+     * M44-S9: audio stays off until it is saved, and a second run changes nothing.
+     */
+    public function test_frozen_media_defaults_leave_audio_off_and_are_idempotent(): void {
+        foreach (['files_enabled', 'audio_enabled', 'vision_model', 'audio_model'] as $name) {
+            unset_config($name, 'local_jedomi');
+        }
+
+        local_jedomi_upgrade_media_defaults();
+        set_config('vision_model', 'custom-choice', 'local_jedomi');
+        local_jedomi_upgrade_media_defaults();
+
+        $this->assertSame('0', get_config('local_jedomi', 'audio_enabled'));
+        $this->assertSame('custom-choice', get_config('local_jedomi', 'vision_model'));
+    }
+
+    /**
+     * M44-S9: the frozen helper of step 2026111100 saves the voice defaults that are not set (off, the default speech
+     * model and its first voice, Rafael) and keeps what is saved.
+     */
+    public function test_frozen_voice_defaults_fill_only_what_is_unset(): void {
+        foreach (['voice_enabled', 'speech_model', 'speech_voice'] as $name) {
+            unset_config($name, 'local_jedomi');
+        }
+        set_config('speech_voice', 'Diego', 'local_jedomi');
+
+        local_jedomi_upgrade_voice_defaults();
+
+        $this->assertSame('0', get_config('local_jedomi', 'voice_enabled'));
+        $this->assertSame('jedomi/inworld-ai/inworld-tts-1.5-mini', get_config('local_jedomi', 'speech_model'));
+        $this->assertSame('Diego', get_config('local_jedomi', 'speech_voice'), 'A saved voice is kept');
+    }
+
+    /**
+     * M44-S9: an empty site gets the default speech model with the voice Rafael.
+     */
+    public function test_frozen_voice_defaults_use_rafael_on_an_empty_site(): void {
+        foreach (['voice_enabled', 'speech_model', 'speech_voice'] as $name) {
+            unset_config($name, 'local_jedomi');
+        }
+
+        local_jedomi_upgrade_voice_defaults();
+
+        $this->assertSame('Rafael', get_config('local_jedomi', 'speech_voice'));
+    }
+
+    /**
+     * M44-R6: the old steps call the frozen helpers of upgradelib, not the model settings class, so pruning it cannot
+     * change what they do.
+     */
+    public function test_old_upgrade_steps_call_the_frozen_helpers(): void {
+        global $CFG;
+        $source = file_get_contents($CFG->dirroot . '/local/jedomi/db/upgrade.php');
+
+        foreach (['migrate_legacy_settings', 'reset_unlisted_model', 'apply_media_defaults', 'apply_voice_defaults'] as $method) {
+            $this->assertStringNotContainsString('model_settings::' . $method, $source, $method);
+        }
+        foreach (
+            ['legacy_model_settings', 'reset_unlisted_model', 'media_defaults', 'voice_defaults'] as $helper
+        ) {
+            $this->assertStringContainsString('local_jedomi_upgrade_' . $helper . '();', $source, $helper);
+        }
+    }
+
+    /**
+     * Saved choices of the AI service before the step and the one after it.
+     *
+     * @return array
+     */
+    public static function force_custom_provider(): array {
+        return [
+            'datacurso' => ['datacurso'],
+            'retired none' => ['none'],
+            'unknown value' => ['other'],
+            'unset' => [null],
+            'custom is kept' => ['custom'],
+        ];
+    }
+
+    /**
+     * M44-S8: the step leaves every site on the custom service, whatever it had saved.
+     *
+     * @dataProvider force_custom_provider
+     * @param string|null $saved Saved ai_service before the step (null = unset).
+     */
+    public function test_force_custom_service_always_ends_on_custom(?string $saved): void {
+        unset_config('ai_service', 'local_jedomi');
+        if ($saved !== null) {
+            set_config('ai_service', $saved, 'local_jedomi');
+        }
+
+        local_jedomi_upgrade_force_custom_service();
+
+        $this->assertSame('custom', get_config('local_jedomi', 'ai_service'));
+    }
+
+    /**
+     * M44-S8: a second run changes nothing and writes no extra config_log rows.
+     */
+    public function test_force_custom_service_is_idempotent(): void {
+        global $DB;
+        set_config('ai_service', 'datacurso', 'local_jedomi');
+
+        local_jedomi_upgrade_force_custom_service();
+        $rows = $DB->count_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'ai_service']);
+        local_jedomi_upgrade_force_custom_service();
+
+        $this->assertSame('custom', get_config('local_jedomi', 'ai_service'));
+        $this->assertSame($rows, $DB->count_records('config_log', ['plugin' => 'local_jedomi', 'name' => 'ai_service']));
+    }
+
+    /**
+     * M44-S8: the rows of the retired provider and the other settings of the plugin are left untouched.
+     */
+    public function test_force_custom_service_leaves_other_settings_alone(): void {
+        set_config('ai_service', 'datacurso', 'local_jedomi');
+        set_config('licensekey', 'provider-key-left-alone', 'aiprovider_datacurso');
+        set_config('plugin_enabled_local_jedomi', '1', 'aiprovider_datacurso');
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('enabled', '0', 'local_jedomi');
+
+        local_jedomi_upgrade_force_custom_service();
+
+        $this->assertSame('provider-key-left-alone', get_config('aiprovider_datacurso', 'licensekey'));
+        $this->assertSame('1', get_config('aiprovider_datacurso', 'plugin_enabled_local_jedomi'));
+        $this->assertSame('https://api.example.com', get_config('local_jedomi', 'custom_gateway_url'));
+        $this->assertSame('0', get_config('local_jedomi', 'enabled'));
+    }
+
+    /**
+     * M44-S8: the upgrade step 2026120401 runs the helper, after the released steps.
+     */
+    public function test_upgrade_step_forces_the_custom_service(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/local/jedomi/db/upgrade.php');
+        set_config('version', 2026120400, 'local_jedomi');
+        set_config('ai_service', 'datacurso', 'local_jedomi');
+
+        $this->assertTrue(xmldb_local_jedomi_upgrade(2026120400));
+
+        $this->assertSame('custom', get_config('local_jedomi', 'ai_service'));
+    }
+
+    /**
+     * Id of a role.
+     *
+     * @param string $shortname Role short name.
+     * @return int
+     */
+    private function role_id(string $shortname): int {
+        global $DB;
+        return (int) $DB->get_field('role', 'id', ['shortname' => $shortname], MUST_EXIST);
+    }
+
+    /**
+     * The hidden roles become a prevent of the chat capability that really blocks their users, the other roles keep it
+     * and the setting is removed.
+     */
+    public function test_hidden_roles_become_chat_capability_overrides(): void {
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $creator = $this->getDataGenerator()->create_user();
+        role_assign($this->role_id('coursecreator'), $creator->id, \context_system::instance());
+        set_config('hidden_roles', $this->role_id('student') . ',' . $this->role_id('coursecreator'), 'local_jedomi');
+
+        local_jedomi_upgrade_hidden_roles_to_capability();
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $coursecontext = \context_course::instance($course->id);
+        $system = \context_system::instance();
+        $this->assertFalse(\local_jedomi\local\access::can_use_chat((int) $student->id, $coursecontext));
+        $this->assertFalse(\local_jedomi\local\access::can_use_chat((int) $creator->id, $system));
+        $this->assertTrue(\local_jedomi\local\access::can_use_chat((int) $teacher->id, $coursecontext));
+        $this->assertTrue(\local_jedomi\local\access::can_use_chat((int) get_admin()->id, $coursecontext));
+        $this->assertFalse(get_config('local_jedomi', 'hidden_roles'));
+    }
+
+    /**
+     * Without hidden roles the capabilities stay as installed, and the step can run again.
+     */
+    public function test_no_hidden_roles_changes_nothing(): void {
+        global $DB;
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        set_config('hidden_roles', '', 'local_jedomi');
+        $before = $DB->count_records('role_capabilities', ['capability' => 'local/jedomi:usechat']);
+
+        local_jedomi_upgrade_hidden_roles_to_capability();
+        local_jedomi_upgrade_hidden_roles_to_capability();
+
+        $this->assertSame($before, $DB->count_records('role_capabilities', ['capability' => 'local/jedomi:usechat']));
+        $this->assertTrue(\local_jedomi\local\access::can_use_chat((int) $student->id, \context_course::instance($course->id)));
+        $this->assertFalse(get_config('local_jedomi', 'hidden_roles'));
+    }
+
+    /**
+     * Hiding the authenticated user role blocks a user without roles but not a teacher.
+     */
+    public function test_hiding_the_authenticated_user_role(): void {
+        $course = $this->getDataGenerator()->create_course();
+        $plain = $this->getDataGenerator()->create_user();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        set_config('hidden_roles', (string) $this->role_id('user'), 'local_jedomi');
+
+        local_jedomi_upgrade_hidden_roles_to_capability();
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $this->assertFalse(\local_jedomi\local\access::can_use_chat((int) $plain->id, \context_system::instance()));
+        $this->assertTrue(\local_jedomi\local\access::can_use_chat((int) $teacher->id, \context_course::instance($course->id)));
+    }
+
+    /**
+     * The upgrade step 2026120800 runs the migration.
+     */
+    public function test_upgrade_step_migrates_the_hidden_roles(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/local/jedomi/db/upgrade.php');
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        set_config('version', 2026120401, 'local_jedomi');
+        set_config('hidden_roles', (string) $this->role_id('student'), 'local_jedomi');
+
+        $this->assertTrue(xmldb_local_jedomi_upgrade(2026120401));
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $this->assertFalse(get_config('local_jedomi', 'hidden_roles'));
+        $this->assertFalse(\local_jedomi\local\access::can_use_chat((int) $student->id, \context_course::instance($course->id)));
     }
 }

@@ -16,20 +16,16 @@
 
 namespace local_jedomi\ai;
 
+use local_jedomi\datacurso\ai_services_api;
+
 /**
- * Datacurso AI services client with a total request timeout.
- *
- * The provider's \curl wrapper has a connect timeout but no total timeout, and request() takes no
- * options; overriding create_curl() is the only way to bound a call without changing the provider.
- *
- * request_audio() asks the provider for the body of the answer without decoding it (request_raw(), provider
- * 1.8.0), so the request keeps the provider's licence, rate-limit headers, pseudonymised user and error handling.
+ * Datacurso AI services client of the AI calls: a total request timeout and the heartbeat of the web chat.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class provider_api extends \aiprovider_datacurso\httpclient\ai_services_api {
+class provider_api extends ai_services_api {
     /** @var int Total request timeout, in seconds. */
     private int $timeout;
 
@@ -47,10 +43,9 @@ class provider_api extends \aiprovider_datacurso\httpclient\ai_services_api {
      * POST a JSON request to a route that answers audio, and return the audio.
      *
      * @param string $path Route of the AI service.
-     * @param array $body JSON body; the provider adds the site, the pseudonymised user, the timezone and the language.
+     * @param array $body JSON body; the client adds the site, the pseudonymised user, the time zone and the language.
      * @return string Audio bytes of the answer.
-     * @throws \moodle_exception Provider errors (component aiprovider_datacurso), or ai_error_invalidanswer
-     *         when a successful answer has no audio.
+     * @throws \moodle_exception Datacurso errors, or ai_error_invalidanswer when a successful answer has no audio.
      */
     public function request_audio(string $path, array $body): string {
         $audio = $this->request_raw('POST', $path, $body);
@@ -63,19 +58,15 @@ class provider_api extends \aiprovider_datacurso\httpclient\ai_services_api {
     }
 
     #[\Override]
-    protected function create_curl(): \curl {
-        $curl = $this->create_transport();
-        // While a question waits, the progress of the request sends its signals of life ({@see heartbeat}).
-        $curl->setopt(['CURLOPT_TIMEOUT' => $this->timeout] + heartbeat::curl_options());
-        return $curl;
+    protected function get_timeout(): int {
+        return $this->timeout;
     }
 
-    /**
-     * Create the bare cURL wrapper. Seam for tests.
-     *
-     * @return \curl
-     */
-    protected function create_transport(): \curl {
-        return new \curl();
+    #[\Override]
+    protected function create_curl(bool $ignoresecurity = false): \curl {
+        $curl = parent::create_curl($ignoresecurity);
+        // While a question waits, the progress of the request sends its signals of life ({@see heartbeat}).
+        $curl->setopt(heartbeat::curl_options());
+        return $curl;
     }
 }

@@ -32,9 +32,6 @@ final class save_feedback_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the web service checks the plugin state through it.');
-        }
     }
 
     /**
@@ -144,10 +141,7 @@ final class save_feedback_test extends \advanced_testcase {
     private function rate_answer_with_level(string $level): array {
         global $DB;
         $this->resetAfterTest();
-        \local_jedomi\local\service\admin_settings_service::save_privacy_settings(
-            $level,
-            array_column(\local_jedomi\local\service\admin_settings_service::get_roles(), 'id')
-        );
+        \local_jedomi\local\service\admin_settings_service::save_privacy_settings($level);
         $named = $this->getDataGenerator()->create_user(['firstname' => 'Ximena', 'lastname' => 'Quintanilla',
             'email' => 'ximena.quintanilla@example.com', 'idnumber' => 'ID-778899']);
         $this->setUser($this->getDataGenerator()->create_user());

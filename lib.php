@@ -29,9 +29,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-use aiprovider_datacurso\local\plugin_settings;
-use aiprovider_datacurso\local\suite_plugins;
-
 /**
  * Legacy before_footer callback — now handled by the hook system.
  *
@@ -91,31 +88,44 @@ function local_jedomi_pluginfile($course, $cm, $context, $filearea, $args, $forc
  * @return array
  */
 function local_jedomi_get_sidebar_config(array $page = []): array {
-    global $USER, $CFG;
+    global $USER, $CFG, $COURSE;
 
     $context = local_jedomi_get_page_context($page);
-    $voiceenabled = \local_jedomi\ai\model_settings::is_voice_enabled();
+    $voiceenabled = !\local_jedomi\local\access::is_visitor() && \local_jedomi\ai\model_settings::is_voice_enabled();
     $assistantname = \local_jedomi\local\personalization::assistant_name();
 
+    // Visitors (not logged in, or the guest user) get the orientation chat only: no personal data, no uploads, no voice.
+    $isvisitor = \local_jedomi\local\access::is_visitor();
+    $greetee = $isvisitor ? local_jedomi_visitor_user_stub() : $USER;
+    // Students get a welcome message of their own; the own data capability is checked in the course of the page.
+    $userrole = local_jedomi_get_user_role();
+    $owncontext = \local_jedomi\local\access::context_for_course((int) ($COURSE->id ?? 0));
+
     $config = [
+        'is_visitor' => $isvisitor,
         'chatproxy_url' => $CFG->wwwroot . '/local/jedomi/chatproxy.php',
         'extract_file_url' => $CFG->wwwroot . '/local/jedomi/extract_file.php',
         'read_file_url' => $CFG->wwwroot . '/local/jedomi/read_file.php',
         // Hidden features are also refused by the server.
-        'files_enabled' => \local_jedomi\ai\model_settings::is_files_enabled(),
+        'files_enabled' => !$isvisitor && \local_jedomi\ai\model_settings::is_files_enabled(),
         // With the custom service, documents need its documents switch and its document service.
-        'documents_enabled' => \local_jedomi\ai\model_settings::is_documents_enabled(),
-        'audio_enabled' => \local_jedomi\ai\model_settings::is_audio_enabled(),
+        'documents_enabled' => !$isvisitor && \local_jedomi\ai\model_settings::is_documents_enabled(),
+        'audio_enabled' => !$isvisitor && \local_jedomi\ai\model_settings::is_audio_enabled(),
         // Largest attached file: a larger one is refused before it is uploaded (the server refuses it too).
-        'max_upload_bytes' => \local_jedomi\local\service\provider_upload_service::MAX_UPLOAD_BYTES,
+        'max_upload_bytes' => \local_jedomi\local\service\upload_service::MAX_UPLOAD_BYTES,
         'voice_enabled' => $voiceenabled,
         'feedback_url'  => $CFG->wwwroot . '/local/jedomi/ajax/feedback.php',
-        'user_name'     => fullname($USER),
+        'user_name'     => $isvisitor ? '' : fullname($USER),
         // Name, avatar and position of the assistant set in the Personalization tab.
         'assistant'     => local_jedomi_sidebar_assistant(),
         // Plain text: the panel template escapes it.
-        'welcome_message' => \local_jedomi\local\personalization::welcome_message($USER, local_jedomi_page_course_name()),
-        'user_role'     => local_jedomi_get_user_role(),
+        'welcome_message' => \local_jedomi\local\personalization::welcome_message(
+            $greetee,
+            local_jedomi_page_course_name(),
+            $userrole,
+            $owncontext
+        ),
+        'user_role'     => $userrole,
         'wwwroot'       => $CFG->wwwroot,
         'context'       => $context,
         'sesskey'       => sesskey(),
@@ -181,7 +191,7 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'file_error_upload_too_large' => get_string(
                 'file_error_upload_too_large',
                 'local_jedomi',
-                \local_jedomi\local\service\provider_upload_service::max_upload_mb()
+                \local_jedomi\local\service\upload_service::max_upload_mb()
             ),
             'file_remove'            => get_string('file_remove', 'local_jedomi'),
             'file_truncated'         => get_string('file_truncated', 'local_jedomi'),
@@ -207,6 +217,8 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'tool_describe_table'    => get_string('tool_describe_table', 'local_jedomi'),
             'tool_get_site_config'   => get_string('tool_get_site_config', 'local_jedomi'),
             'tool_site_overview'     => get_string('tool_site_overview', 'local_jedomi'),
+            'tool_course_catalogue'  => get_string('tool_course_catalogue', 'local_jedomi'),
+            'tool_faq_search'        => get_string('tool_faq_search', 'local_jedomi'),
             'tool_ws_search'         => get_string('tool_ws_search', 'local_jedomi'),
             'tool_ws_describe'       => get_string('tool_ws_describe', 'local_jedomi'),
             'tool_ws_execute'        => get_string('tool_ws_execute', 'local_jedomi'),
@@ -298,6 +310,17 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'confirm_cancelled'       => get_string('confirm_cancelled', 'local_jedomi'),
             'pending_action_needed'   => get_string('pending_action_needed', 'local_jedomi'),
             'pending_action_truncated' => get_string('pending_action_truncated', 'local_jedomi'),
+            // Batch of actions of one answer, confirmed or cancelled together; the panel fills the {placeholders}.
+            'cancel_all'              => get_string('cancel_all', 'local_jedomi'),
+            'confirm_all'             => get_string('confirm_all', 'local_jedomi'),
+            'pending_batch_cancelled' => get_string('pending_batch_cancelled', 'local_jedomi', '{count}'),
+            'pending_batch_needed'    => get_string('pending_batch_needed', 'local_jedomi', '{count}'),
+            'pending_batch_summary'   => get_string(
+                'pending_batch_summary',
+                'local_jedomi',
+                (object) ['executed' => '{executed}', 'failed' => '{failed}']
+            ),
+            'pending_batch_truncated' => get_string('pending_batch_truncated', 'local_jedomi'),
             // Quick actions: Admin.
             'qa_admin_active_users_label'    => get_string('qa_admin_active_users_label', 'local_jedomi'),
             'qa_admin_active_users_msg'      => get_string('qa_admin_active_users_msg', 'local_jedomi'),
@@ -380,11 +403,27 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'qa_student_this_week_msg'       => get_string('qa_student_this_week_msg', 'local_jedomi'),
         ],
     ];
+    if ($isvisitor || !\local_jedomi\local\access::can_view_own_data((int) $USER->id, $owncontext)) {
+        // Without own data tools there is nothing to ask about grades, assignments or courses: those buttons are not sent
+        // (the panel shows only the quick actions that have a label).
+        foreach (['my_courses', 'my_grade', 'my_grades', 'my_progress', 'my_tasks', 'this_week'] as $action) {
+            unset($config['strings']['qa_student_' . $action . '_label'], $config['strings']['qa_student_' . $action . '_msg']);
+        }
+    }
     if ($voiceenabled) {
         // The endpoint of the spoken answers is only handed out while the voice conversation is on; it refuses otherwise.
         $config['speech_url'] = $CFG->wwwroot . '/local/jedomi/speech.php';
     }
     return $config;
+}
+
+/**
+ * A user without personal data, to greet a visitor with the welcome message of the panel.
+ *
+ * @return stdClass User with empty name fields.
+ */
+function local_jedomi_visitor_user_stub(): stdClass {
+    return (object) array_fill_keys(\core_user\fields::get_name_fields(), '');
 }
 
 /**
@@ -444,7 +483,7 @@ function local_jedomi_myprofile_navigation(\core_user\output\myprofile\tree $tre
         return;
     }
 
-    if (!plugin_settings::is_enabled('local_jedomi')) {
+    if (!\local_jedomi\plugin_state::is_enabled()) {
         return;
     }
 
@@ -506,7 +545,7 @@ function local_jedomi_get_page_context(array $page = []): array {
         'page_type'     => $pagetype,
         'page_title'    => '',
         'user_id'       => $USER->id ?? 0,
-        'user_fullname' => fullname($USER),
+        'user_fullname' => \local_jedomi\local\access::is_visitor() ? '' : fullname($USER),
         'user_role'     => local_jedomi_get_user_role(),
         'course_id'     => 0,
         'course_name'   => '',
@@ -607,20 +646,16 @@ function local_jedomi_page_location(string $path, string $pagetype, bool $incour
 }
 
 /**
- * Error to answer when Jedomi is disabled in the Datacurso AI provider.
+ * Error to answer when Jedomi is disabled.
  *
  * Shared by the endpoints that answer JSON or SSE ({"error": {"code", "message"}}) and by the Telegram
- * bot. The message is the provider's plain-text "not enabled" string (plugindisabled), without the
- * administrator link that plugin_settings::require_enabled() adds for HTML pages.
+ * bot. The message is the plain-text "not enabled" string (plugindisabled) of local_jedomi, without the
+ * administrator link that plugin_state::require_enabled() adds for HTML pages.
  *
  * @return array|null ['code' => 'plugindisabled', 'message' => ...], or null when Jedomi is enabled.
  */
 function local_jedomi_plugin_disabled_error(): ?array {
-    if (plugin_settings::is_enabled('local_jedomi')) {
-        return null;
-    }
-    $name = suite_plugins::get_display_name('local_jedomi');
-    return ['code' => 'plugindisabled', 'message' => get_string('plugindisabled', 'aiprovider_datacurso', $name)];
+    return \local_jedomi\plugin_state::disabled_error();
 }
 
 /**
@@ -635,8 +670,8 @@ function local_jedomi_is_available_in_course(): bool {
 }
 
 /**
- * Returns true when the sidebar should be shown to the current user
- * based on admin-configured per-role visibility, in the context of the current page.
+ * Returns true when the sidebar should be shown to the current user: they have the chat capability in the context of
+ * the current page.
  *
  * @return bool Whether the role can use the chat.
  */
@@ -653,50 +688,24 @@ function local_jedomi_is_role_allowed(): bool {
 }
 
 /**
- * Whether the per-role visibility lets a user use Jedomi in a context.
+ * Whether a user can use Jedomi in a context: the capability local/jedomi:usechat there.
  *
- * Site admins are always allowed. Every role of the user in the context and in its parent
- * contexts (course, category, system) counts. A user without any assigned role is judged by
- * the authenticated user role. A user is blocked only if ALL of those roles are hidden.
+ * Site admins are always allowed. Administrators take the chat away from a role on the site, or in a course, with the
+ * permissions of Moodle (Prohibit wins over any allow of the other roles of the user).
  *
  * @param int $userid User to check.
  * @param \context $context Context of the page or request.
  * @return bool Whether the user can use the chat.
  */
 function local_jedomi_is_role_allowed_for_user(int $userid, \context $context): bool {
-    global $CFG;
-
-    if (is_siteadmin($userid)) {
-        return true;
-    }
-
-    $hiddenids = array_filter(array_map('intval', explode(',', (string) get_config('local_jedomi', 'hidden_roles'))));
-    if (empty($hiddenids)) {
-        return true;
-    }
-
-    $userroleids = [];
-    foreach (get_user_roles($context, $userid, true) as $r) {
-        $userroleids[] = (int) $r->roleid;
-    }
-    if (empty($userroleids) && !empty($CFG->defaultuserroleid)) {
-        // No assigned role: the user only has the authenticated user role.
-        $userroleids[] = (int) $CFG->defaultuserroleid;
-    }
-
-    if (empty($userroleids)) {
-        return true;
-    }
-
-    // If AT LEAST ONE role is not hidden → allow; if EVERY role is hidden → block.
-    return !empty(array_diff(array_unique($userroleids), $hiddenids));
+    return \local_jedomi\local\access::can_use_chat($userid, $context);
 }
 
 /**
  * Error to answer a chat request (configuration, query, history or file) the server must refuse.
  *
- * Applies the same rules as the panel: guests and users not logged in never use the chat, the
- * course must be available and the user must have a visible role in it.
+ * Applies the same rules as the panel: the course must be available and the user must have the chat capability there.
+ * Visitors (not logged in, or the guest user) are judged by the capability of the guest role like everybody else.
  *
  * @param int $courseid Course the request comes from (0 or the site course outside a course).
  * @return array|null ['code' => ..., 'message' => ...], or null when the request is allowed.
@@ -704,9 +713,6 @@ function local_jedomi_is_role_allowed_for_user(int $userid, \context $context): 
 function local_jedomi_chat_access_error(int $courseid): ?array {
     global $USER;
 
-    if (!isloggedin() || isguestuser()) {
-        return ['code' => 'guest_not_allowed', 'message' => get_string('chat_error_guest', 'local_jedomi')];
-    }
     if (!\local_jedomi\course_access::is_enabled($courseid)) {
         return ['code' => 'course_unavailable', 'message' => get_string('chat_error_course_unavailable', 'local_jedomi')];
     }
@@ -794,7 +800,7 @@ function local_jedomi_request_signed_course(): array {
  * signed only for a course the user can enter, that the signed course is checked again on every request and that a
  * course of the page different from the signed one is refused. A client that asks for the permissions of the site
  * home while on the page of an excluded course cannot be told apart from a panel on the site home, so it gets only
- * what the site home grants. The course availability settings and the hidden roles therefore control where the panel
+ * what the site home grants. The course availability settings and the chat capability therefore control where the panel
  * is shown, not what a request may do: the role and the tools always come from the capabilities of the user in the
  * signed course ({@see local_jedomi_effective_chat_role()}).
  *
@@ -832,7 +838,7 @@ function local_jedomi_is_same_course(int $first, int $second): bool {
  * @return string 'admin', 'manager', 'teacher' or 'student'.
  */
 function local_jedomi_effective_chat_role(string $presented, int $userid, int $courseid): string {
-    $rank = ['student' => 1, 'teacher' => 2, 'manager' => 3, 'admin' => 4];
+    $rank = ['visitor' => 0, 'student' => 1, 'teacher' => 2, 'manager' => 3, 'admin' => 4];
     $real = local_jedomi_user_role($userid, $courseid);
 
     if (!isset($rank[$presented]) || $rank[$presented] > $rank[$real]) {
@@ -852,12 +858,23 @@ function local_jedomi_effective_chat_role(string $presented, int $userid, int $c
  * @param  string   $role User role: admin, manager, teacher, student.
  * @param  int|null $userid User the tools are offered to; null for the current user.
  * @param  string   $channel Channel the tools are offered in (web, telegram or agent): the query tool tells its limits.
+ * @param  int      $courseid Course of the request, for the capabilities of the tools; 0 outside a course.
  * @return array        Array of OpenAI-style tool definitions.
  */
-function local_jedomi_get_tool_definitions(string $role, ?int $userid = null, string $channel = 'web'): array {
+function local_jedomi_get_tool_definitions(
+    string $role,
+    ?int $userid = null,
+    string $channel = 'web',
+    int $courseid = 0
+): array {
     global $USER;
     $tools = [];
     $userid = $userid ?? (int) ($USER->id ?? 0);
+
+    // Visitors get a fixed whitelist, never what the role or the capabilities of the guest role would give.
+    if ($role === \local_jedomi\local\access::VISITOR_ROLE) {
+        return \local_jedomi\local\visitor_tools::definitions();
+    }
 
     // Describe_table and search_tables — only the roles that can query the database (the same rule as Telegram):
     // table structures and names are of no use to who cannot query them.
@@ -1171,7 +1188,20 @@ function local_jedomi_get_tool_definitions(string $role, ?int $userid = null, st
 
     // Own data, never of another user (the user is never an argument): students get their courses, visible grades,
     // assignments and deadlines; teachers, managers and administrators get their courses with their role in each one.
-    $tools = array_merge($tools, \local_jedomi\agent\tool\own_data_tool::definitions($role));
+    // Only users with the capability local/jedomi:viewowndata in the course (or on the site) get them.
+    $tools = array_merge($tools, \local_jedomi\agent\tool\own_data_tool::definitions($role, $userid, $courseid));
+
+    // Course catalogue — the web chat, for every role that can view the catalogue (local/jedomi:viewcatalogue);
+    // read-only, never enrols. It reads as the session user, so Telegram and the agents (no session) do not get it.
+    if ($channel === 'web' && \local_jedomi\agent\tool\course_catalogue_tool::is_offered($userid)) {
+        $tools[] = \local_jedomi\agent\tool\course_catalogue_tool::definition();
+    }
+
+    // FAQ search — the web chat, same audience as the catalogue (orientation content); reads a Moodle glossary as the
+    // session user and adds the support channels.
+    if ($channel === 'web' && \local_jedomi\agent\tool\faq_search_tool::is_offered($userid)) {
+        $tools[] = \local_jedomi\agent\tool\faq_search_tool::definition();
+    }
 
     // Document reader — teacher / editingteacher and above, while file and image processing is on.
     if (\local_jedomi\agent\tool\document_read_tool::is_offered($role)) {
@@ -1231,7 +1261,16 @@ function local_jedomi_generate_spt(string $role): array {
                     : $sysctx;
 
     // Real Moodle capabilities, inherited from the role system.
-    $capabilities = [
+    $isvisitor = $role === \local_jedomi\local\access::VISITOR_ROLE;
+    $capabilities = $isvisitor ? [
+        'can_view_all_grades'    => false,
+        'can_manage_users'       => false,
+        'can_send_messages'      => false,
+        'can_manage_courses'     => false,
+        'can_view_reports'       => false,
+        'can_enrol_users'        => false,
+        'can_access_all_groups'  => false,
+    ] : [
         'can_view_all_grades'    => has_capability('moodle/grade:viewall', $coursectx),
         'can_manage_users'       => has_capability('moodle/user:update', $sysctx),
         'can_send_messages'      => has_capability('moodle/site:sendmessage', $sysctx),
@@ -1272,7 +1311,7 @@ function local_jedomi_generate_spt(string $role): array {
 
     $payload = [
         'userid'              => (int) $USER->id,
-        'username'            => $USER->username,
+        'username'            => $isvisitor ? '' : $USER->username,
         'role'                => $role,
         'course_id'           => (int) ($COURSE->id ?? 0),
         'course_ids_owned'    => $courseidsowned, // Teacher/manager: sus cursos.
@@ -1381,15 +1420,16 @@ function local_jedomi_generate_spt_for_user(int $userid, string $role): array {
  * Site admins are 'admin' and users who can update users at system level 'manager'. Inside a course a user who can
  * manage its activities is 'teacher'; outside a course (the site home, the dashboard, a profile, Telegram) a user who
  * can manage the activities of any course in Jedomi they are enrolled in is 'teacher': excluded courses are ignored
- * ({@see \local_jedomi\course_access::is_course_in_jedomi()}). Everyone else is 'student'.
+ * ({@see \local_jedomi\course_access::is_course_in_jedomi()}). Visitors (user 0 and the guest user) are 'visitor';
+ * everyone else is 'student'.
  *
  * @param int $userid User.
  * @param int $courseid Course of the request; 0 or the site course outside a course.
- * @return string 'admin', 'manager', 'teacher' or 'student'.
+ * @return string 'admin', 'manager', 'teacher', 'student' or 'visitor'.
  */
 function local_jedomi_user_role(int $userid, int $courseid): string {
-    if ($userid <= 0) {
-        return 'student';
+    if ($userid <= 0 || isguestuser($userid)) {
+        return \local_jedomi\local\access::VISITOR_ROLE;
     }
     if (is_siteadmin($userid)) {
         return 'admin';

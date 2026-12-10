@@ -16,7 +16,7 @@
 
 namespace local_jedomi\event;
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 use local_jedomi\task\send_grade_notification;
 use local_jedomi\telegram\api_client;
 use local_jedomi\telegram\fake_telegram_api_client;
@@ -54,11 +54,8 @@ final class observers_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state is not available.');
-        }
         $this->resetAfterTest();
-        plugin_settings::set_enabled('local_jedomi', true);
+        plugin_state::set_enabled(true);
         set_config('telegram_enabled', 1, 'local_jedomi');
         $this->telegram = new fake_telegram_api_client();
         api_client::set_instance_for_testing($this->telegram);

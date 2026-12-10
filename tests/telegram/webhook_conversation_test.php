@@ -51,16 +51,9 @@ final class webhook_conversation_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the bot asks it whether Jedomi is enabled.');
-        }
         $this->resetAfterTest();
-        // A forced setting, not set_config(): changing an existing row of config_plugins makes the reset after
-        // the test reload the whole table, which took about ten seconds per test.
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
         // Precondition: the Telegram integration is turned on.
         set_config('telegram_enabled', 1, 'local_jedomi');
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
         $this->ai = new fake_ai_client();
         client::set_instance_for_testing($this->ai);
         $this->telegram = new fake_telegram_api_client();
@@ -534,7 +527,10 @@ final class webhook_conversation_test extends \advanced_testcase {
      * the role.
      */
     public function test_offered_tools_are_really_available(): void {
-        set_config('files_enabled', 1, 'local_jedomi');
+        set_config('custom_vision_model', 'vision-model', 'local_jedomi');
+        set_config('custom_files_enabled', 1, 'local_jedomi');
+        set_config('custom_documents_enabled', 1, 'local_jedomi');
+        set_config('custom_docservice_url', 'https://docs.example.com', 'local_jedomi');
         $course = $this->getDataGenerator()->create_course();
         $student = $this->fresh_user();
         $this->getDataGenerator()->enrol_user($student->id, $course->id, 'student');

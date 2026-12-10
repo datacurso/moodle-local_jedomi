@@ -7,7 +7,7 @@ Feature: Conversation with Jedomi through Telegram
   # The updates are posted to the webhook as Telegram does. The answers of the bot go to the Telegram Bot API, which
   # the browser cannot read, so the answer is checked in the conversation the plugin stores for the chat. Photos,
   # documents, voice and long answers sent as files need the Telegram file API and are covered by the PHPUnit tests of
-  # the webhook media handling. Needs the real AI service (JEDOMI_BEHAT_LICENSE); skipped otherwise.
+  # the webhook media handling. Needs the real AI service (JEDOMI_BEHAT_AI_URL); skipped otherwise.
 
   @SYS-E2E-008
   Scenario: A linked administrator asks by Telegram and gets an answer with real data of the site

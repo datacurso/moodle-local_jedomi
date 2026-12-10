@@ -1,0 +1,134 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace local_jedomi\local\service;
+
+/**
+ * Tests for the usage limits of the anonymous visitors.
+ *
+ * @package    local_jedomi
+ * @category   test
+ * @copyright  2026 Datacurso <developer@datacurso.com>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @covers     \local_jedomi\local\service\visitor_rate_limit_service
+ */
+final class visitor_rate_limit_service_test extends \advanced_testcase {
+    /** @var int A fixed clock, in the middle of a UTC day. */
+    private const NOW = 1790000000;
+
+    #[\Override]
+    protected function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+        foreach (['visitor_session', 'visitor_ip', 'visitor_global'] as $definition) {
+            \cache::make('local_jedomi', $definition)->purge();
+        }
+    }
+
+    /**
+     * Without settings the limits are the agreed defaults.
+     */
+    public function test_defaults(): void {
+        $this->assertSame(20, visitor_rate_limit_service::session_limit());
+        $this->assertSame(40, visitor_rate_limit_service::ip_limit());
+        $this->assertSame(500, visitor_rate_limit_service::global_limit());
+        $this->assertSame(1000, visitor_rate_limit_service::max_chars());
+    }
+
+    /**
+     * Saved settings are read, and an invalid one falls back to the default.
+     */
+    public function test_settings_are_read_with_a_fallback(): void {
+        set_config('visitor_limit_session', '5', 'local_jedomi');
+        set_config('visitor_limit_ip', 'abc', 'local_jedomi');
+        set_config('visitor_limit_global', '0', 'local_jedomi');
+        set_config('visitor_max_chars', '300', 'local_jedomi');
+        $this->assertSame(5, visitor_rate_limit_service::session_limit());
+        $this->assertSame(40, visitor_rate_limit_service::ip_limit());
+        $this->assertSame(0, visitor_rate_limit_service::global_limit());
+        $this->assertSame(300, visitor_rate_limit_service::max_chars());
+    }
+
+    /**
+     * A session gets its messages per hour and then a friendly refusal that says when to come back.
+     */
+    public function test_session_limit(): void {
+        set_config('visitor_limit_session', '3', 'local_jedomi');
+        for ($i = 0; $i < 3; $i++) {
+            $this->assertNull(visitor_rate_limit_service::refusal('10.0.0.' . $i, self::NOW + $i));
+        }
+        $refusal = visitor_rate_limit_service::refusal('10.0.0.9', self::NOW + 10);
+        $this->assertSame('visitor_rate_limited', $refusal['code']);
+        $this->assertGreaterThan(0, $refusal['seconds']);
+        $this->assertNotSame('', $refusal['message']);
+        // After the hour the oldest message left the window.
+        $this->assertNull(visitor_rate_limit_service::refusal('10.0.0.9', self::NOW + 3601));
+    }
+
+    /**
+     * The address has its own, larger limit, shared by every session behind it.
+     */
+    public function test_ip_limit(): void {
+        set_config('visitor_limit_session', '0', 'local_jedomi');
+        set_config('visitor_limit_ip', '2', 'local_jedomi');
+        $this->assertNull(visitor_rate_limit_service::refusal('10.1.1.1', self::NOW));
+        $this->assertNull(visitor_rate_limit_service::refusal('10.1.1.1', self::NOW + 1));
+        $this->assertSame('visitor_rate_limited', visitor_rate_limit_service::refusal('10.1.1.1', self::NOW + 2)['code']);
+        // Another address is not affected.
+        $this->assertNull(visitor_rate_limit_service::refusal('10.1.1.2', self::NOW + 2));
+    }
+
+    /**
+     * Every anonymous message counts toward the daily budget of the site, and it starts again the next UTC day.
+     */
+    public function test_global_daily_limit(): void {
+        set_config('visitor_limit_session', '0', 'local_jedomi');
+        set_config('visitor_limit_ip', '0', 'local_jedomi');
+        set_config('visitor_limit_global', '2', 'local_jedomi');
+        $this->assertNull(visitor_rate_limit_service::refusal('10.2.0.1', self::NOW));
+        $this->assertNull(visitor_rate_limit_service::refusal('10.2.0.2', self::NOW));
+        $refusal = visitor_rate_limit_service::refusal('10.2.0.3', self::NOW);
+        $this->assertSame('visitor_rate_limited', $refusal['code']);
+        $this->assertLessThanOrEqual(86400, $refusal['seconds']);
+        $this->assertNull(visitor_rate_limit_service::refusal('10.2.0.3', self::NOW + 86400));
+    }
+
+    /**
+     * A limit of 0 turns that limit off.
+     */
+    public function test_zero_turns_a_limit_off(): void {
+        set_config('visitor_limit_session', '0', 'local_jedomi');
+        set_config('visitor_limit_ip', '0', 'local_jedomi');
+        set_config('visitor_limit_global', '0', 'local_jedomi');
+        for ($i = 0; $i < 60; $i++) {
+            $this->assertNull(visitor_rate_limit_service::refusal('10.3.0.1', self::NOW + $i));
+        }
+    }
+
+    /**
+     * A question longer than the maximum is refused; the history is checked too.
+     */
+    public function test_message_length(): void {
+        set_config('visitor_max_chars', '10', 'local_jedomi');
+        $ok = [['role' => 'user', 'content' => '0123456789'], ['role' => 'assistant', 'content' => str_repeat('a', 500)]];
+        $this->assertNull(visitor_rate_limit_service::too_long_refusal($ok));
+        $long = [['role' => 'user', 'content' => '0123456789x']];
+        $this->assertSame('visitor_message_too_long', visitor_rate_limit_service::too_long_refusal($long)['code']);
+        $parts = [['role' => 'user', 'content' => [['type' => 'text', 'text' => '0123456789x']]]];
+        $this->assertSame('visitor_message_too_long', visitor_rate_limit_service::too_long_refusal($parts)['code']);
+        $this->assertNull(visitor_rate_limit_service::too_long_refusal([['role' => 'user', 'content' => 'éééééééééé']]));
+    }
+}

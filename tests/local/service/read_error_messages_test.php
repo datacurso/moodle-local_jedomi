@@ -26,7 +26,7 @@ namespace local_jedomi\local\service;
  * @covers     \local_jedomi\local\service\file_extraction_service
  * @covers     \local_jedomi\local\service\vision_service
  * @covers     \local_jedomi\local\service\audio_service
- * @covers     \local_jedomi\local\service\provider_upload_service
+ * @covers     \local_jedomi\local\service\upload_service
  */
 final class read_error_messages_test extends \advanced_testcase {
     /**
@@ -124,7 +124,7 @@ final class read_error_messages_test extends \advanced_testcase {
 
         $this->assert_message_in_both_languages(
             $service,
-            new \moodle_exception('httperror', 'aiprovider_datacurso', '', $status),
+            new \moodle_exception('custom_error_http', 'local_jedomi', '', $status),
             $code,
             $key
         );
@@ -137,7 +137,7 @@ final class read_error_messages_test extends \advanced_testcase {
      */
     public function test_unsupported_and_unreadable_messages_differ_by_content_type(): void {
         foreach ([415, 422] as $status) {
-            $e = new \moodle_exception('httperror', 'aiprovider_datacurso', '', $status);
+            $e = new \moodle_exception('custom_error_http', 'local_jedomi', '', $status);
             $messages = [
                 file_extraction_service::error_for($e)['message'],
                 vision_service::error_for($e)['message'],
@@ -190,9 +190,10 @@ final class read_error_messages_test extends \advanced_testcase {
      */
     public static function general_failure_provider(): array {
         return [
-            'no credit' => ['notenoughtokens', null, 'no_credit', 'ai_error_nocredit'],
-            'usage limit' => ['error_ratelimit_exceeded', '', 'rate_limited', 'ai_error_ratelimit_noretry'],
-            'other service error' => ['httperror', 400, 'generic', 'ai_error_generic'],
+            'usage limit' => ['custom_error_http', 429, 'rate_limited', 'ai_error_ratelimit_noretry'],
+            'other service error' => ['custom_error_http', 400, 'generic', 'ai_error_generic'],
+            'service down' => ['custom_error_http', 503, 'unavailable', 'ai_error_unavailable'],
+            'telegram file unavailable' => ['telegram_file_unavailable', null, 'unavailable', 'ai_error_unavailable'],
             'unknown error' => ['forbidden', null, 'generic', 'ai_error_generic'],
         ];
     }
@@ -202,8 +203,8 @@ final class read_error_messages_test extends \advanced_testcase {
      * in English and Spanish and without internal details.
      *
      * @dataProvider general_failure_provider
-     * @param string $errorcode Provider error.
-     * @param mixed $a Provider error parameter.
+     * @param string $errorcode Error code of the plugin.
+     * @param mixed $a Error parameter.
      * @param string $code Expected code.
      * @param string $key Expected language string.
      * @return void
@@ -211,7 +212,7 @@ final class read_error_messages_test extends \advanced_testcase {
     public function test_general_failures_use_the_common_message($errorcode, $a, string $code, string $key): void {
         $this->resetAfterTest();
         $this->install_spanish_language();
-        $e = new \moodle_exception($errorcode, 'aiprovider_datacurso', '', $a, 'secret internal detail');
+        $e = new \moodle_exception($errorcode, 'local_jedomi', '', $a, 'secret internal detail');
 
         foreach (['file_extraction_service', 'vision_service', 'audio_service'] as $service) {
             $this->assert_message_in_both_languages($service, $e, $code, $key);

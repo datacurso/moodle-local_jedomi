@@ -29,7 +29,8 @@ use local_jedomi\local\service\pending_action_service;
 use local_jedomi\local\service\telegram_link_service;
 
 /**
- * Privacy provider for local_jedomi: ratings, pending actions, Telegram data, agents and the data sent outside Moodle.
+ * Privacy provider for local_jedomi: ratings, pending actions, Telegram data, agents and the data sent to the AI
+ * service of the site.
  *
  * Every record is personal data of the user it belongs to and lives in that user's context. Telegram records are
  * keyed by chat and belong to the user linked to that chat.
@@ -127,38 +128,8 @@ class provider implements
             'privacy:metadata:preference:local_jedomi_grade_notifications'
         );
 
-        $collection->add_external_location_link('jedomi_ai_service', [
-            'userid' => 'privacy:metadata:jedomi_ai_service:userid',
-            'messages' => 'privacy:metadata:jedomi_ai_service:messages',
-            'lang' => 'privacy:metadata:jedomi_ai_service:lang',
-            'site_id' => 'privacy:metadata:jedomi_ai_service:site_id',
-            'site_url' => 'privacy:metadata:jedomi_ai_service:site_url',
-        ], 'privacy:metadata:jedomi_ai_service');
-
-        $collection->add_external_location_link('jedomi_speech_service', [
-            'userid' => 'privacy:metadata:jedomi_speech_service:userid',
-            'text' => 'privacy:metadata:jedomi_speech_service:text',
-            'lang' => 'privacy:metadata:jedomi_speech_service:lang',
-            'site_id' => 'privacy:metadata:jedomi_speech_service:site_id',
-            'site_url' => 'privacy:metadata:jedomi_speech_service:site_url',
-        ], 'privacy:metadata:jedomi_speech_service');
-
-        // With the Datacurso service, files, images and audio are uploaded through the provider (provider_upload_service)
-        // to /jedomi/v1/files/extract, /jedomi/v1/files/read and /jedomi/v1/audio/transcriptions, as they are: unlike the
-        // chat, neither the file nor the question is anonymised. The provider adds the pseudonymised user and the site.
-        $collection->add_external_location_link('jedomi_file_service', [
-            'file' => 'privacy:metadata:jedomi_file_service:file',
-            'filename' => 'privacy:metadata:jedomi_file_service:filename',
-            'mimetype' => 'privacy:metadata:jedomi_file_service:mimetype',
-            'question' => 'privacy:metadata:jedomi_file_service:question',
-            'language' => 'privacy:metadata:jedomi_file_service:language',
-            'userid' => 'privacy:metadata:jedomi_file_service:userid',
-            'lang' => 'privacy:metadata:jedomi_file_service:lang',
-            'site_id' => 'privacy:metadata:jedomi_file_service:site_id',
-            'site_url' => 'privacy:metadata:jedomi_file_service:site_url',
-        ], 'privacy:metadata:jedomi_file_service');
-
-        // Only when the administrator chooses the custom AI service: no user id, site id or site address is sent.
+        // The AI service set by the administrator (OpenAI-compatible) receives the conversations, the text read aloud and
+        // the images, audio and files to read. No user id, site id or site address is sent.
         $collection->add_external_location_link('jedomi_custom_ai_service', [
             'messages' => 'privacy:metadata:jedomi_custom_ai_service:messages',
             'text' => 'privacy:metadata:jedomi_custom_ai_service:text',
@@ -169,7 +140,27 @@ class provider implements
             'language' => 'privacy:metadata:jedomi_custom_ai_service:language',
         ], 'privacy:metadata:jedomi_custom_ai_service');
 
-        // Only with the custom AI service and its documents on: the PDF files go to its document service.
+        // The Datacurso service, when the administrator chooses it: the conversations, the speech text and the files go to
+        // its AI services with a pseudonym of the user, and the shop is asked for the balance with the license key.
+        $collection->add_external_location_link('jedomi_datacurso_ai_service', [
+            'messages' => 'privacy:metadata:jedomi_datacurso_ai_service:messages',
+            'text' => 'privacy:metadata:jedomi_datacurso_ai_service:text',
+            'files' => 'privacy:metadata:jedomi_datacurso_ai_service:files',
+            'filename' => 'privacy:metadata:jedomi_datacurso_ai_service:filename',
+            'mimetype' => 'privacy:metadata:jedomi_datacurso_ai_service:mimetype',
+            'question' => 'privacy:metadata:jedomi_datacurso_ai_service:question',
+            'language' => 'privacy:metadata:jedomi_datacurso_ai_service:language',
+            'userid' => 'privacy:metadata:jedomi_datacurso_ai_service:userid',
+            'siteid' => 'privacy:metadata:jedomi_datacurso_ai_service:siteid',
+            'siteurl' => 'privacy:metadata:jedomi_datacurso_ai_service:siteurl',
+            'timezone' => 'privacy:metadata:jedomi_datacurso_ai_service:timezone',
+        ], 'privacy:metadata:jedomi_datacurso_ai_service');
+
+        $collection->add_external_location_link('jedomi_datacurso_shop', [
+            'licensekey' => 'privacy:metadata:jedomi_datacurso_shop:licensekey',
+        ], 'privacy:metadata:jedomi_datacurso_shop');
+
+        // Only with the documents switch on: the PDF files go to the document service set by the administrator.
         $collection->add_external_location_link('jedomi_custom_document_service', [
             'files' => 'privacy:metadata:jedomi_custom_document_service:files',
             'filename' => 'privacy:metadata:jedomi_custom_document_service:filename',

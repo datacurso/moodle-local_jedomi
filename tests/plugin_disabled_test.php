@@ -16,8 +16,6 @@
 
 namespace local_jedomi;
 
-use aiprovider_datacurso\local\plugin_settings;
-use aiprovider_datacurso\local\suite_plugins;
 use local_jedomi\ai\client;
 use local_jedomi\ai\fake_ai_client;
 use local_jedomi\event\observers;
@@ -38,7 +36,7 @@ require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_ai_client.php');
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_telegram_api_client.php');
 
 /**
- * Tests for Jedomi when it is disabled in the Datacurso AI provider: no AI call, no notification, no link.
+ * Tests for Jedomi when it is disabled in local_jedomi: no AI call, no notification, no link.
  *
  * @package    local_jedomi
  * @category   test
@@ -65,9 +63,6 @@ final class plugin_disabled_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state is not available.');
-        }
         $this->resetAfterTest();
         $this->ai = new fake_ai_client();
         client::set_instance_for_testing($this->ai);
@@ -125,32 +120,32 @@ final class plugin_disabled_test extends \advanced_testcase {
      * The JSON endpoints get no error while Jedomi is enabled.
      */
     public function test_disabled_error_is_null_when_enabled(): void {
-        plugin_settings::set_enabled('local_jedomi', true);
+        plugin_state::set_enabled(true);
 
         $this->assertNull(local_jedomi_plugin_disabled_error());
     }
 
     /**
-     * MDL-INT-002: services answer the "not enabled" message of the provider.
-     * MDL-UNIT-039: with Jedomi disabled, the provider's message is given in the {"code", "message"} format.
+     * MDL-INT-002: services answer the "not enabled" message.
+     * MDL-UNIT-039: with Jedomi disabled, the plugin disabled message is given in the {"code", "message"} format.
      */
-    public function test_disabled_error_has_the_provider_message(): void {
-        plugin_settings::set_enabled('local_jedomi', false);
-        $name = suite_plugins::get_display_name('local_jedomi');
+    public function test_disabled_error_has_the_plugin_message(): void {
+        plugin_state::set_enabled(false);
+        $name = get_string('pluginname', 'local_jedomi');
 
         $this->assertSame([
             'code' => 'plugindisabled',
-            'message' => get_string('plugindisabled', 'aiprovider_datacurso', $name),
+            'message' => get_string('plugindisabled', 'local_jedomi', $name),
         ], local_jedomi_plugin_disabled_error());
     }
 
     /**
-     * MDL-INT-002: disabled, the web chat answers the provider message without calling the AI.
-     * Disabled, the web chat answers the provider message on the stream and does not call the AI.
+     * MDL-INT-002: disabled, the web chat answers the plugin disabled message without calling the AI.
+     * Disabled, the web chat answers the plugin disabled message on the stream and does not call the AI.
      */
     public function test_chat_proxy_sends_the_disabled_error_without_calling_the_ai(): void {
         $this->setAdminUser();
-        plugin_settings::set_enabled('local_jedomi', false);
+        plugin_state::set_enabled(false);
 
         $output = $this->capture(fn() => handler::run_from_request(
             ['messages' => [['role' => 'user', 'content' => 'Hello']]],
@@ -172,7 +167,7 @@ final class plugin_disabled_test extends \advanced_testcase {
      */
     public function test_chat_proxy_calls_the_ai_when_enabled(): void {
         $this->setAdminUser();
-        plugin_settings::set_enabled('local_jedomi', true);
+        plugin_state::set_enabled(true);
         $this->ai->enqueue_text('Hi');
 
         $this->capture(fn() => handler::run_from_request(
@@ -186,12 +181,12 @@ final class plugin_disabled_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-002: disabled, the bot answers messages with the provider message without calling the AI.
+     * MDL-INT-002: disabled, the bot answers messages with the plugin disabled message without calling the AI.
      * Disabled, a Telegram message gets the "not enabled" answer and the AI is not called.
      */
     public function test_telegram_message_gets_the_disabled_answer(): void {
         $this->link_chat((int) get_admin()->id);
-        plugin_settings::set_enabled('local_jedomi', false);
+        plugin_state::set_enabled(false);
 
         webhook_handler::handle(['message' => ['chat' => ['id' => self::CHATID], 'text' => 'How many users?']]);
 
@@ -203,12 +198,12 @@ final class plugin_disabled_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-002: disabled, the bot answers buttons with the provider message without running them.
+     * MDL-INT-002: disabled, the bot answers buttons with the plugin disabled message without running them.
      * Disabled, an inline button is acknowledged and answered with the "not enabled" message, without running it.
      */
     public function test_telegram_button_gets_the_disabled_answer(): void {
         $this->link_chat((int) get_admin()->id);
-        plugin_settings::set_enabled('local_jedomi', false);
+        plugin_state::set_enabled(false);
 
         webhook_handler::handle(['callback_query' => [
             'id' => 'cb-1',
@@ -233,7 +228,7 @@ final class plugin_disabled_test extends \advanced_testcase {
             'messages' => [['role' => 'user', 'content' => 'How many users?']],
             'userid' => (int) get_admin()->id,
         ]);
-        plugin_settings::set_enabled('local_jedomi', false);
+        plugin_state::set_enabled(false);
 
         webhook_handler::handle_internal_ping(self::CHATID);
 
@@ -255,7 +250,7 @@ final class plugin_disabled_test extends \advanced_testcase {
         ]);
         $DB->set_field('local_jedomi_agents', 'nextrun', time() - 60, ['id' => $agentid]);
         $before = $DB->get_record('local_jedomi_agents', ['id' => $agentid]);
-        plugin_settings::set_enabled('local_jedomi', false);
+        plugin_state::set_enabled(false);
 
         $output = $this->capture(fn() => (new agent_runner())->execute());
 
@@ -269,7 +264,7 @@ final class plugin_disabled_test extends \advanced_testcase {
      * Disabled, the adhoc task does not run the task it was queued for.
      */
     public function test_adhoc_task_skips_when_disabled(): void {
-        plugin_settings::set_enabled('local_jedomi', false);
+        plugin_state::set_enabled(false);
         $task = new run_scheduled_task_adhoc();
         $task->set_custom_data(['classname' => '\local_jedomi\task\no_such_task']);
 
@@ -284,7 +279,7 @@ final class plugin_disabled_test extends \advanced_testcase {
      * Enabled, the adhoc task looks the queued task up.
      */
     public function test_adhoc_task_runs_when_enabled(): void {
-        plugin_settings::set_enabled('local_jedomi', true);
+        plugin_state::set_enabled(true);
         $task = new run_scheduled_task_adhoc();
         $task->set_custom_data(['classname' => '\local_jedomi\task\no_such_task']);
 
@@ -322,7 +317,7 @@ final class plugin_disabled_test extends \advanced_testcase {
      * Disabled, the cron health alert is not sent on admin login.
      */
     public function test_login_alert_is_not_sent_when_disabled(): void {
-        plugin_settings::set_enabled('local_jedomi', false);
+        plugin_state::set_enabled(false);
 
         $this->assertSame([], $this->admin_logs_in_with_a_failing_task());
     }
@@ -333,7 +328,7 @@ final class plugin_disabled_test extends \advanced_testcase {
      * Enabled, the cron health alert is sent on admin login.
      */
     public function test_login_alert_is_sent_when_enabled(): void {
-        plugin_settings::set_enabled('local_jedomi', true);
+        plugin_state::set_enabled(true);
 
         $this->assertCount(1, $this->admin_logs_in_with_a_failing_task());
     }
@@ -368,7 +363,7 @@ final class plugin_disabled_test extends \advanced_testcase {
      * Disabled, a graded student is not notified.
      */
     public function test_grade_notification_is_not_sent_when_disabled(): void {
-        plugin_settings::set_enabled('local_jedomi', false);
+        plugin_state::set_enabled(false);
 
         $this->assertSame([], $this->student_is_graded());
     }
@@ -379,7 +374,7 @@ final class plugin_disabled_test extends \advanced_testcase {
      * Enabled, a graded student is notified.
      */
     public function test_grade_notification_is_sent_when_enabled(): void {
-        plugin_settings::set_enabled('local_jedomi', true);
+        plugin_state::set_enabled(true);
 
         $this->assertCount(1, $this->student_is_graded());
     }
@@ -406,7 +401,7 @@ final class plugin_disabled_test extends \advanced_testcase {
      */
     public function test_profile_link_is_absent_when_disabled(): void {
         $this->setUser($this->getDataGenerator()->create_user());
-        plugin_settings::set_enabled('local_jedomi', false);
+        plugin_state::set_enabled(false);
 
         $this->assertFalse($this->profile_has_telegram_link());
     }
@@ -417,7 +412,7 @@ final class plugin_disabled_test extends \advanced_testcase {
      */
     public function test_profile_link_is_present_when_enabled(): void {
         $this->setUser($this->getDataGenerator()->create_user());
-        plugin_settings::set_enabled('local_jedomi', true);
+        plugin_state::set_enabled(true);
 
         $this->assertTrue($this->profile_has_telegram_link());
     }

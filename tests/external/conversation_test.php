@@ -16,7 +16,7 @@
 
 namespace local_jedomi\external;
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 use core_external\external_api;
 
 defined('MOODLE_INTERNAL') || die();
@@ -39,11 +39,8 @@ final class conversation_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the web services check the plugin state through it.');
-        }
         $this->resetAfterTest();
-        plugin_settings::set_enabled('local_jedomi', true);
+        plugin_state::set_enabled(true);
     }
 
     /**

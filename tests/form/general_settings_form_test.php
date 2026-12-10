@@ -45,6 +45,27 @@ final class general_settings_form_test extends \advanced_testcase {
     }
 
     /**
+     * The FAQ glossary selector lists the glossaries of the site and the support channels text is returned as sent.
+     *
+     * @return void
+     */
+    public function test_faq_settings_are_offered_and_returned(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $glossary = $this->getDataGenerator()->create_module('glossary', ['course' => SITEID, 'name' => 'Preguntas']);
+        $this->assertArrayHasKey((int) $glossary->cmid, \local_jedomi\local\faq::glossary_options());
+        general_settings_form::mock_submit(['spt_secret' => 's', 'profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
+            'sql_row_limit_web' => 100, 'chat_rate_limit' => 10, 'catalogue_upcoming_days' => 90,
+            'faq_glossary_cmid' => $glossary->cmid, 'support_channels' => 'Mail help@example.org']);
+
+        $data = (new general_settings_form())->get_data();
+
+        $this->assertNotNull($data);
+        $this->assertSame((int) $glossary->cmid, (int) $data->faq_glossary_cmid);
+        $this->assertSame('Mail help@example.org', $data->support_channels);
+    }
+
+    /**
      * MDL-UNIT-013: the help of the permission token secret explains its purpose and the effect of changing it, in English
      * and in Spanish, without mentioning retired components.
      *

@@ -66,7 +66,7 @@ final class language_test extends \basic_testcase {
         // (agent_runner), profiler origins (query_log report entity), spoken placeholders (speech_service), Telegram guide steps
         // (integrations_tab), tool progress labels (webhook_handler, by the name of the tool the AI calls) and the
         // corners, sides, distances and length errors of personalization_settings_form, and the verification results of
-        // the custom AI service (custom_verify_<reason>, verify_custom_service and settings_extension).
+        // the custom AI service (custom_verify_<reason>, verify_custom_service and ai_settings_service).
         $dynamic = [
             '/^privacy:metadata/', '/^jedomi:/', '/^cachedef_/', '/^messageprovider:/', '/^pluginname$/',
             '/_help$/',
@@ -94,6 +94,38 @@ final class language_test extends \basic_testcase {
             }
         }
         $this->assertSame([], $unused, 'Every declared string is used');
+    }
+
+    /**
+     * M44-S12: the strings of the retired Datacurso provider plugin that no longer apply (its per-model prices, the
+     * model listing note of the provider and its legacy switches) are gone in both languages, and the help texts do not
+     * describe the provider plugin. The Datacurso service brought back its own strings: the service select, the license,
+     * the credit errors and the models, switches, voice and max tokens of its fields.
+     *
+     * @return void
+     */
+    public function test_provider_strings_are_pruned_and_the_datacurso_field_strings_are_back(): void {
+        $root = dirname(__DIR__);
+        $back = [
+            'model', 'model_help', 'vision_model', 'vision_model_help', 'audio_model', 'audio_model_help',
+            'speech_model', 'speech_model_help', 'speech_voice', 'speech_voice_help', 'files_enabled', 'files_enabled_help',
+            'files_processing', 'audio_enabled', 'audio_enabled_help', 'audio_processing', 'voice_enabled',
+            'voice_enabled_help', 'voice_conversation', 'max_tokens', 'max_tokens_help', 'error_invalid_model',
+            'error_invalid_voice',
+        ];
+        foreach (['en', 'es'] as $lang) {
+            $string = [];
+            include($root . "/lang/{$lang}/local_jedomi.php");
+            $this->assertSame([], array_values(array_diff($back, array_keys($string))), "Datacurso field strings missing in {$lang}");
+            $this->assertArrayNotHasKey('datacurso_license_key_saved', $string, "The 'key is saved' placeholder is gone in {$lang}");
+            foreach ($string as $key => $value) {
+                if (str_starts_with($key, 'privacy:metadata:jedomi_custom')) {
+                    continue;
+                }
+                $this->assertDoesNotMatchRegularExpression('/AI provider|licen[cs]e of the Datacurso|credits? of the Datacurso|'
+                    . 'proveedor de IA|créditos de Datacurso/iu', (string) $value, "{$lang}/{$key} describes the retired provider");
+            }
+        }
     }
 
     /**
@@ -135,18 +167,12 @@ final class language_test extends \basic_testcase {
     }
 
     /**
-     * U7: the help of the service select and of the document fields describe the documents of the custom service of
+     * U7: the help of the document fields describes the documents of the custom service of
      * 1.6.3: PDF and text files need the documents switch and the document service; Word and PowerPoint are refused.
      *
      * @return void
      */
     public function test_custom_documents_help_is_current(): void {
-        $en = get_string('ai_service_help', 'local_jedomi');
-        $this->assertStringNotContainsString('Documents cannot be read', $en);
-        $this->assertStringContainsString('document service', $en);
-        $es = self::plugin_spanish_string('ai_service_help');
-        $this->assertStringNotContainsString('Los documentos no se pueden leer', $es);
-        $this->assertStringContainsString('servicio de documentos', $es);
         foreach (['custom_docservice_url_help', 'custom_documents_enabled_help'] as $key) {
             $this->assertStringContainsString('.txt', get_string($key, 'local_jedomi'), $key);
             $this->assertStringContainsString('.txt', self::plugin_spanish_string($key), $key);

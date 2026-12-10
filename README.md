@@ -2,45 +2,45 @@
 
 **Jedomi AI Sidebar** (`local_jedomi`) adds an AI assistant to Moodle as a side panel available on every page. Administrators, managers, teachers and students ask questions in natural language and Jedomi answers with real data from the site, according to the role and permissions of each user. It can also run actions that change data after the user confirms them, read attached files, images and audio, answer from Telegram, and run scheduled AI agents that send their results to Telegram.
 
-The AI requests go to one of two AI services, chosen by the administrator:
-
-- **Datacurso service** (the default): through the **Datacurso AI Provider**, which supplies the license, the credits and
-  the usage limits.
-- **Custom service**: straight to an OpenAI-compatible endpoint of your choice (OpenAI, DeepInfra, Ollama, LM Studio,
-  vLLM...), with your own API key.
+This build is **standalone** and targets **Moodle 4.4**. It needs no Moodle AI provider plugin. In the "AI service" tab
+you choose where every AI request goes: the **custom AI service** (the default), an OpenAI-compatible endpoint of your
+choice (OpenAI, DeepInfra, Ollama, LM Studio, vLLM...) with your own API key, or the **Datacurso service**, which needs
+only a Datacurso license key and uses the credits of the license (the tab shows the balance). With the custom service,
+PDF files are read through a **document service** that turns their pages into images (see "Documents" below).
 
 ### Cost and licensing
 
-- This plugin and the Datacurso AI Provider are free to install.
-- With the Datacurso service, every AI request consumes credits of a Datacurso license, which is purchased from
-  Datacurso.
-- With the custom service, the AI requests go to your own OpenAI-compatible service with your own API key and use no
-  Datacurso credits; the costs of that service, if any, are agreed with its provider.
-- Without any AI service configured, the plugin installs and its settings page can be used (roles, privacy, courses,
-  web services, personalization, Telegram and agent settings), but Jedomi cannot answer: questions in the panel or in
-  Telegram, file, image and voice reading and the scheduled agents all need an AI service.
+- This plugin is free to install and needs no license.
+- The AI requests go to your own OpenAI-compatible service with your own API key; the costs of that service, if any,
+  are agreed with its provider.
+- Without the custom AI service configured, the plugin installs and its settings page can be used (roles, privacy,
+  courses, web services, personalization, Telegram and agent settings), but Jedomi cannot answer: questions in the
+  panel or in Telegram, file, image and voice reading and the scheduled agents all need the AI service.
 
 This plugin is part of the **Datacurso AI Plugin Suite**.
 
 ## Pre-requisites
 
-1. Moodle 4.5 (`MOODLE_405_STABLE`). This is the version the plugin requires and is tested with; later versions are
-   not supported yet.
-2. The Moodle AI provider **Datacurso AI Provider** (`aiprovider_datacurso`) 2026111900 (release 1.9.0) or later,
-   installed **before** Jedomi, with whichever AI service you use: its settings page holds the Jedomi settings and its
-   "Enabled" switch turns Jedomi on or off. Download it for free from
-   [https://moodle.org/plugins/aiprovider_datacurso/versions](https://moodle.org/plugins/aiprovider_datacurso/versions).
-3. Only with the Datacurso service: a valid license key configured in the Datacurso AI Provider settings, as documented
-   at [https://docs.datacurso.com/docs/plugins/moodle-aiprovider_datacurso/getting-license-keys](https://docs.datacurso.com/docs/plugins/moodle-aiprovider_datacurso/getting-license-keys).
-   With the custom service no Datacurso license is needed.
-4. Only with the custom service: the address and API key of an OpenAI-compatible endpoint, and the models to use.
-5. Moodle cron running, for the scheduled agents and the cleanup tasks.
-6. Optional: a Telegram bot created with @BotFather and a public HTTPS address for the site, only if you want to use
+1. Moodle 4.4 (`MOODLE_404_STABLE`). This is the version this build requires and is tested with; other versions are
+   not supported.
+2. The address and API key of an OpenAI-compatible endpoint, and the models to use. Configure them in the
+   "AI service" tab of the Jedomi settings (`local_jedomi/admin_settings.php?tab=aiservice`).
+3. Optional, to read PDF files: a document service that turns PDF pages into images (see "Documents" below).
+4. Moodle cron running, for the scheduled agents and the cleanup tasks.
+5. Optional: a Telegram bot created with @BotFather and a public HTTPS address for the site, only if you want to use
    Jedomi from Telegram.
 
-### IMPORTANT
-This plugin will not install unless the **Datacurso AI Provider** plugin is installed. With the Datacurso service it
-also needs a valid license of the provider to work.
+### Upgrading from a version that used the Datacurso service
+
+Upgrade step `2026120401` forces the AI service of the site to the custom service. A site that used the Datacurso
+service (or never chose a service) has **no AI until a service is configured**: open the Jedomi settings,
+go to the "AI service" tab (`admin_settings.php?tab=aiservice`), enter the endpoint and the API key, press "Verify
+connection" and save, or choose "Datacurso" and enter the license key of the site. The "Enabled" switch of Jedomi now
+lives in that tab too. The settings kept by the old service
+are left in place and are not read any more.
+
+For the orientation chat for visitors and students (course catalogue and FAQ), see the
+[orientation mode installation guide](docs/INSTALL_ORIENTATION.md).
 
 ## Installing via uploaded ZIP file
 
@@ -67,12 +67,15 @@ to complete the installation from the command line.
 
 ## AI service
 
-Choose the service on the Jedomi page of the Datacurso AI Provider settings, with the "AI service" select (under
-"Enabled"):
+Jedomi offers two AI services, chosen in the "AI service" tab of the Jedomi settings:
 
-- **Datacurso service**: the chat, file and image, audio and voice models offered by Datacurso. Each request uses
-  Datacurso credits and is recorded in the consumption history of the provider.
-- **Custom service**: enter the base URL of the OpenAI-compatible API exactly as the provider documents it (for
+- **Datacurso**: enter the Datacurso license key. The tab shows the remaining credit balance. Requests go to the
+  Datacurso AI services with the license key; the models are fixed by Jedomi.
+- **Custom**: any OpenAI-compatible service, configured as described below.
+
+To set up the custom service:
+
+- Enter the base URL of the OpenAI-compatible API exactly as the provider documents it (for
   example `https://api.openai.com/v1`, `https://api.deepinfra.com/v1/openai`, `https://api.groq.com/openai/v1` or
   `http://localhost:11434` for Ollama) and the API key, then press "Verify connection". A URL without a path gets
   `/v1`; a URL with a path is used as given, and each route (`/models`, `/chat/completions`, `/audio/transcriptions`,
@@ -86,7 +89,7 @@ Choose the service on the Jedomi page of the Datacurso AI Provider settings, wit
   did not answer, or has no known context window; they never make the verification fail. A chat request refused for
   its token parameter is retried once with the other one, which is then kept.
 
-Once verified, the custom service mirrors the Datacurso fields:
+Once verified, the tab shows these fields:
 
 | Field | Default | Notes |
 | --- | --- | --- |
@@ -98,11 +101,10 @@ Once verified, the custom service mirrors the Datacurso fields:
 | Max tokens | 16384, or half the known context window when smaller | Kept free for the answer; must be smaller than the context window. |
 | Context window (tokens) | detected | See below. |
 
-The custom service has its own switches (`custom_files_enabled`, `custom_documents_enabled`, `custom_audio_enabled`,
-`custom_voice_enabled`): the Datacurso switches belong to the Datacurso service, so switching services never turns a
-feature of the other one on or off. A feature is on only while its switch is on and its model is set.
+The service has its own switches (`custom_files_enabled`, `custom_documents_enabled`, `custom_audio_enabled`,
+`custom_voice_enabled`). A feature is on only while its switch is on and its model is set.
 
-**Documents with the custom service.** With "Documents" on, PDF files (attached in the web chat, sent in Telegram, or
+**Documents.** With "Documents" on, PDF files (attached in the web chat, sent in Telegram, or
 read by the `document_read` tool from course activities) are sent to the document service, which turns them into page
 images (`POST {url}/api/v1/pdf/to-images?dpi=150&fmt=JPEG`, multipart field `file`; answer
 `{"total_pages": n, "pages": [{"page": 1, "format": "JPEG", "image": "<base64>"}]}`), and each page (at most 20) is read
@@ -131,7 +133,7 @@ request is also at most half the known window. Empty and nothing detected means 
 warns about it.
 
 **AI request timeout.** "AI request timeout (seconds)", after the fields of either service, sets how long the web chat
-and the CLI wait for each AI answer, for both services: 10 to 600 seconds, 180 by default. Telegram and the scheduled
+and the CLI wait for each AI answer, 10 to 600 seconds, 180 by default. Telegram and the scheduled
 agents keep their own timeouts. A question of the web chat stops after three times this value in total (9 minutes
 by default) and a Telegram question after 10 minutes, with a message for the user. While an AI round waits, the web
 chat sends a signal of life every 15 seconds (the panel shows "Jedomi is still working on your answer…") so a proxy
@@ -144,7 +146,7 @@ the same maximum tokens; a second one gets a clear message (web chat, Telegram) 
 last error. The same tool called with the same arguments and failing with the same error three times stops the question
 (or fails the agent run) with a message that names the tool.
 
-About the custom service:
+About the AI service:
 
 - The address must use HTTPS and respects the blocked hosts and allowed ports of the site cURL security settings. Only
   a loopback or private network host may use HTTP, with "Allow HTTP for local models" on. Redirects are never followed.
@@ -154,8 +156,8 @@ About the custom service:
   changing the address asks for the key again. It is stored encrypted with the encryption key of the site, kept in
   dataroot, so a copy of the database alone does not reveal it.
 - PDF and text files can be read with "Documents" on (see above); Word and PowerPoint files cannot.
-- Its requests use no Datacurso credits and are not recorded in the consumption history of the provider.
-- When a request fails, the user sees the same message as with the Datacurso service, and the technical log keeps the
+- Its requests use no credits of Datacurso: the costs are those of the service you configure.
+- When a request fails, the user sees a clear message, and the technical log keeps the
   HTTP status, cURL error number or refusal reason, never the key or the answer.
 
 ## Personalization
@@ -262,7 +264,7 @@ Changes of the course, privacy and Telegram role settings, and settings written 
 (`local_jedomi_set_site_config`), also appear in the "Config changes" report of Moodle. The companion web service writes only
 an allowlist of presentation and course default settings (site names, default timezone, country, city, language and
 first day of the week, defaults of new courses), each checked against its type of value; any other setting, including
-every setting of an AI provider of Moodle (`aiprovider_*`) and of Jedomi itself, is refused with the list of the settings
+every setting of an AI provider plugin (`aiprovider_*`) and of Jedomi itself, is refused with the list of the settings
 it may change.
 
 ## Database queries and their limits
@@ -390,7 +392,7 @@ An excluded course is outside Jedomi, not only without the panel:
 
 ## Web chat usage limits
 
-These limits are applied in Moodle, so they hold with the Datacurso AI service and with the custom AI service alike:
+These limits are applied in Moodle, so they hold whichever service the site uses:
 
 - **Messages per user per minute (web chat)** (`chat_rate_limit`, General tab, 0 to 120, default 10; 0 turns it off).
   Every request of the chat panel that leads to an AI call counts one: each question (`chatproxy.php`) and each
@@ -406,11 +408,19 @@ These limits are applied in Moodle, so they hold with the Datacurso AI service a
   - If the lock cannot be taken (two requests of the same user at the same moment), the request is refused with
     "Please try again in a moment" (`rate_limit_busy`, logged as `RATE_LIMIT_BUSY`). If the cache store itself fails,
     requests go through without a limit and `RATE_LIMIT_UNAVAILABLE` is logged, so a cache fault never stops the chat.
+- **Visitors** (users not logged in and the guest user; General tab, "Visitor chat usage"): the chat is open to them
+  while the guest role has `local/jedomi:usechat`; prohibit it on the guest role to close it. They only get the
+  tools of `local_jedomi\local\visitor_tools::NAMES`, no uploads, voice or history on the server. Their limits:
+  messages per session and hour (`visitor_limit_session`, default 20), per address and hour (`visitor_limit_ip`, 40),
+  all visitors per day, UTC (`visitor_limit_global`, 500) and characters per message (`visitor_max_chars`, 1000);
+  0 turns a message limit off. They live in the caches `visitor_session` (session), `visitor_ip` (the address is stored
+  hashed) and `visitor_global`; if the cache fails the message is refused (`VISITOR_LIMIT_UNAVAILABLE`), to protect the
+  credits. Refusals are logged as `VISITOR_RATE_LIMITED` without content.
 - **Request size**: `chatproxy.php` refuses a request body above 8 MB before decoding it. The text of attached files
   travels inside the conversation history, so the cap leaves room for two messages with five files at the 200,000
   character cap each.
 - **Attachment size**: files attached in the chat (`extract_file.php`, `read_file.php`) and files read for Telegram are
-  refused above 20 MB before they are read or sent; the panel refuses them before uploading. The custom AI service keeps
+  refused above 20 MB before they are read or sent; the panel refuses them before uploading. The AI service keeps
   its smaller caps for images (10 MB) and text files (2 MB). PHP's `upload_max_filesize` and `post_max_size` must allow
   the size you want to accept.
 

@@ -7,7 +7,7 @@ Feature: Web chat of Jedomi from the question to the answer, the actions and the
   # The AI service is a true external boundary. Scenarios that only need a given answer stub it in the browser for
   # determinism (the request still goes through the panel and the stub records what it would send). Scenarios that
   # need the service itself start with "the Jedomi AI service is available for acceptance tests" and are skipped,
-  # as an environment limitation, when no licence is configured for the Behat site.
+  # as an environment limitation, when no AI service is configured for the Behat site.
 
   Background:
     Given the following "users" exist:
@@ -327,21 +327,21 @@ Feature: Web chat of Jedomi from the question to the answer, the actions and the
     And I send "Summarise the PDF of the activity Jedomi reader of Course 1" to Jedomi
     And I should not see "pineapple" in the "#jedomi-messages" "css_element"
 
-  # Without a licence the server answers the licence error, which is the same in every channel; the other failures
-  # (no credit, usage limit, service down, timeout) need the AI service and are mapped by MDL-UNIT tests of the errors.
+  # Without a configured AI service the server answers the "not available" error, which is the same in every channel; the
+  # other failures (usage limit, service down, timeout) need the AI service and are mapped by MDL-UNIT tests of the errors.
   @SYS-E2E-011
-  Scenario: The web chat shows the specific message when the AI licence is not valid
+  Scenario: The web chat shows the specific message when no AI service is configured
     Given the Jedomi chat requests reach the server
     And I log in as "admin"
     And I am on homepage
     And I click on "#jedomi-trigger" "css_element"
     When I send "How many courses are there?" to Jedomi
-    Then I should see "The AI license of this site is missing or not valid. Contact your site administrator." in the "#jedomi-messages" "css_element"
+    Then I should see "The AI service is not available right now. Please try again in a few minutes." in the "#jedomi-messages" "css_element"
 
   @SYS-E2E-011
-  Scenario: The agent preview shows the specific message when the AI licence is not valid
+  Scenario: The agent preview shows the specific message when no AI service is configured
     Given I log in as "admin"
     And I visit "/local/jedomi/admin_settings.php?tab=agents"
     And I set the field "Prompt" to "How many courses are there?"
     When I click on "[data-action='local_jedomi/admin/agents/preview']" "css_element"
-    Then I should see "The AI license of this site is missing or not valid. Contact your site administrator." in the "[data-region='local_jedomi/admin/agents/preview-body']" "css_element"
+    Then I should see "The AI service is not available right now. Please try again in a few minutes." in the "[data-region='local_jedomi/admin/agents/preview-body']" "css_element"

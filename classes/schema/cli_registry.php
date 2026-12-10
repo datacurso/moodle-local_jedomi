@@ -33,6 +33,9 @@ namespace local_jedomi\schema;
  * and execute, mirroring the ws_indexer pattern for web services.
  */
 class cli_registry {
+    /** @var string[] Module types create_mod makes with Moodle core when local_coursegen is not installed. */
+    public const CORE_MOD_TYPES = ['glossary', 'page', 'url', 'label', 'folder', 'forum'];
+
     /**
      * Return all registered CLI operations.
      *
@@ -77,19 +80,21 @@ class cli_registry {
             ],
             [
                 'name'        => 'create_mod',
-                'description' => 'Create a course module (activity/resource) inside a course'
-                    . ' using natural-language-generated parameters.',
+                'description' => 'Create a course module (activity/resource) inside a course, or on the site home'
+                    . ' (courseid 1). Without the local_coursegen plugin only these types can be created:'
+                    . ' glossary, page, url, label, folder, forum.',
                 'params'      => [
                     'courseid' => [
                         'type'        => 'int',
                         'required'    => true,
-                        'description' => 'Course ID where the module will be created.',
+                        'description' => 'Course ID where the module will be created (1 = the site home).',
                     ],
                     'resource_type' => [
                         'type'        => 'string',
                         'required'    => true,
                         'description' => 'Module plugin name (e.g. page, assign, quiz, forum,'
-                            . ' resource, label, folder, glossary, choice).',
+                            . ' resource, label, folder, glossary, choice; without local_coursegen only'
+                            . ' glossary, page, url, label, folder, forum).',
                     ],
                     'parameters' => [
                         'type'        => 'object',
@@ -102,7 +107,10 @@ class cli_registry {
                             . ' use question and answer structures. Standard fields supported:'
                             . ' name, intro, introformat (0=MOODLE, 1=HTML, 2=PLAIN), visible'
                             . ' (0/1), timemodified, section. Module-specific fields are passed'
-                            . ' through as-is.',
+                            . ' through as-is. Without local_coursegen: name, intro, visible, and'
+                            . ' content (page), externalurl (url, http or https), displayformat'
+                            . ' ("faq" or "dictionary") and defaultapproval (0/1) (glossary); a label'
+                            . ' needs intro.',
                     ],
                     'section' => [
                         'type'        => 'int',
@@ -219,19 +227,60 @@ class cli_registry {
             return ['error' => 'permission_denied'];
         }
         if (self::names_excluded_course($params)) {
-            return [
-                'error' => 'error_course_excluded',
-                'message' => get_string('error_course_excluded', 'local_jedomi'),
-            ];
+            $message = get_string('error_course_excluded', 'local_jedomi');
+            return self::fail('error_course_excluded', $message, ['message' => $message]);
         }
 
         return match ($name) {
             'backup'         => self::execute_backup($params),
             'scheduled_task' => self::execute_scheduled_task($params),
             'purge_caches'   => self::execute_purge_caches($params),
-            'create_mod'     => self::execute_create_mod($params),
-            default          => ['error' => 'unknown operation: ' . $name],
+            'create_mod'     => self::execute_create_mod($params, $userid),
+            default          => self::fail('unknown operation: ' . $name, self::reason('cli_error_operation_unknown')),
         };
+    }
+
+    /**
+     * Error result of an operation: the error the AI model reads, unchanged, and a reason for the user that the
+     * confirmation card shows (see pending_action_service::summarise()); without a reason the card is generic.
+     *
+     * @param string $error Error for the AI model.
+     * @param string|null $usermessage Localised reason for the user, or null for none.
+     * @param array $extra Other keys of the result.
+     * @return array
+     */
+    private static function fail(string $error, ?string $usermessage, array $extra = []): array {
+        $result = ['error' => $error] + $extra;
+        if ($usermessage !== null && trim($usermessage) !== '') {
+            $result['usermessage'] = $usermessage;
+        }
+        return $result;
+    }
+
+    /**
+     * Localised reason of a failed operation.
+     *
+     * @param string $identifier Language string of local_jedomi.
+     * @param mixed $a Value for the string.
+     * @return string
+     */
+    private static function reason(string $identifier, $a = null): string {
+        return get_string($identifier, 'local_jedomi', $a);
+    }
+
+    /**
+     * Error result of an operation that threw an exception: the reason for the user is the language string of a Moodle
+     * exception, never a database error, a path or debug information (see safe_error::user_message()).
+     *
+     * @param string $prefix Start of the error for the AI model.
+     * @param \Throwable $e Exception.
+     * @return array
+     */
+    private static function fail_on(string $prefix, \Throwable $e): array {
+        return self::fail(
+            $prefix . ': ' . \local_jedomi\local\safe_error::for_model($e),
+            \local_jedomi\local\safe_error::user_message($e)
+        );
     }
 
     /**
@@ -292,18 +341,20 @@ class cli_registry {
      * @param \stored_file $file Backup file made by the backup.
      * @param string $dir Destination folder.
      * @param string $filename Name of the copy.
-     * @return array ['stored_at' => path] or ['error' => reason]; on an error the stored backup file is kept.
+     * @return array ['stored_at' => path] or ['error' => reason, 'usermessage' => reason for the user]; on an error the
+     *               stored backup file is kept.
      */
     public static function store_backup_copy(\stored_file $file, string $dir, string $filename): array {
         $target = $dir . DIRECTORY_SEPARATOR . $filename;
+        $reason = self::reason('cli_error_backup_copy');
         if (is_link($target)) {
-            return ['error' => 'destination is a link'];
+            return self::fail('destination is a link', $reason);
         }
         if (!is_writable($dir)) {
-            return ['error' => 'destination not writable'];
+            return self::fail('destination not writable', $reason);
         }
         if (!$file->copy_content_to($target)) {
-            return ['error' => 'copy to the destination failed'];
+            return self::fail('copy to the destination failed', $reason);
         }
         $file->delete();
         return ['stored_at' => $target];
@@ -323,27 +374,30 @@ class cli_registry {
         $destination = trim((string) ($params['destination'] ?? ''));
 
         if ($courseid <= 1) {
-            return ['error' => 'invalid course id'];
+            return self::fail('invalid course id', self::reason('cli_error_course_required'));
         }
         // SEC-JD-029: the backup is copied only into an existing folder inside dataroot, checked before it is made.
         $dir = null;
         if ($destination !== '') {
             $dir = self::backup_folder($destination);
             if ($dir === null) {
-                return ['error' => 'destination_outside_dataroot',
-                    'message' => get_string('cli_backup_destination_outside_dataroot', 'local_jedomi')];
+                $message = self::reason('cli_backup_destination_outside_dataroot');
+                return self::fail('destination_outside_dataroot', $message, ['message' => $message]);
             }
         }
 
         try {
             $course = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST);
         } catch (\Exception $e) {
-            return ['error' => 'course not found: ' . \local_jedomi\local\safe_error::for_model($e)];
+            return self::fail(
+                'course not found: ' . \local_jedomi\local\safe_error::for_model($e),
+                \local_jedomi\local\safe_error::user_message($e) ?? self::reason('cli_error_course_not_found')
+            );
         }
 
         $admin = get_admin();
         if (!$admin) {
-            return ['error' => 'no admin account found'];
+            return self::fail('no admin account found', self::reason('cli_error_admin_missing'));
         }
 
         try {
@@ -379,7 +433,7 @@ class cli_registry {
                 $stored = self::store_backup_copy($file, $dir, $filename);
                 if (isset($stored['error'])) {
                     $bc->destroy();
-                    return ['error' => $stored['error'], 'backup' => $filedetails];
+                    return self::fail($stored['error'], $stored['usermessage'] ?? null, ['backup' => $filedetails]);
                 }
                 $filedetails['stored_at'] = $stored['stored_at'];
             }
@@ -396,7 +450,7 @@ class cli_registry {
             if (isset($bc)) {
                 $bc->destroy();
             }
-            return ['error' => 'backup failed: ' . \local_jedomi\local\safe_error::for_model($e)];
+            return self::fail_on('backup failed', $e);
         }
     }
 
@@ -407,33 +461,36 @@ class cli_registry {
      * @return array         Result with success/error + data.
      */
     private static function execute_scheduled_task(array $params): array {
-        global $CFG;
-        require_once($CFG->libdir . '/cronlib.php');
-
         $taskclass = $params['task_class'] ?? '';
 
         if (empty($taskclass)) {
-            return ['error' => 'task_class is required'];
+            return self::fail('task_class is required', self::reason('cli_error_task_class_required'));
         }
 
         if (!class_exists($taskclass)) {
-            return ['error' => 'task class not found: ' . $taskclass];
+            return self::fail('task class not found: ' . $taskclass, self::reason('cli_error_task_not_found', $taskclass));
         }
 
         try {
             $task = \core\task\manager::get_scheduled_task($taskclass);
             if (!$task) {
-                return ['error' => 'scheduled task not found: ' . $taskclass];
+                return self::fail(
+                    'scheduled task not found: ' . $taskclass,
+                    self::reason('cli_error_task_not_found', $taskclass)
+                );
             }
 
             if (!$task->is_component_enabled()) {
-                return ['error' => 'task component is disabled: ' . $taskclass];
+                return self::fail(
+                    'task component is disabled: ' . $taskclass,
+                    self::reason('cli_error_task_disabled', $taskclass)
+                );
             }
 
             \core\task\manager::run_from_cli($task);
             return ['success' => true, 'task' => $taskclass];
         } catch (\Throwable $e) {
-            return ['error' => 'task execution failed: ' . \local_jedomi\local\safe_error::for_model($e)];
+            return self::fail_on('task execution failed', $e);
         }
     }
 
@@ -448,17 +505,19 @@ class cli_registry {
             purge_all_caches();
             return ['success' => true, 'message' => 'All Moodle caches purged successfully.'];
         } catch (\Throwable $e) {
-            return ['error' => 'cache purge failed: ' . \local_jedomi\local\safe_error::for_model($e)];
+            return self::fail_on('cache purge failed', $e);
         }
     }
 
     /**
-     * Create a course module using local_coursegen's mod_manager.
+     * Create a course module: with local_coursegen's mod_manager when it is installed, otherwise with Moodle core for the
+     * types of CORE_MOD_TYPES. The site home (course SITEID) is a course too.
      *
      * @param  array $params Operation parameters (courseid, resource_type, ...).
+     * @param  int   $userid Moodle user id performing the operation.
      * @return array         Result with success/error + data.
      */
-    private static function execute_create_mod(array $params): array {
+    private static function execute_create_mod(array $params, int $userid): array {
         global $CFG, $DB;
 
         $courseid     = (int) ($params['courseid'] ?? 0);
@@ -467,23 +526,40 @@ class cli_registry {
         $sectionnum   = (int) ($params['section'] ?? 0);
         $beforemod    = isset($params['beforemod']) ? (int) $params['beforemod'] : null;
 
-        if ($courseid <= 1) {
-            return ['error' => 'invalid course id'];
+        if ($courseid < 1) {
+            return self::fail('invalid course id', self::reason('cli_error_course_missing'));
         }
         if (empty($resourcetype)) {
-            return ['error' => 'resource_type is required'];
+            return self::fail('resource_type is required', self::reason('cli_error_resource_type_required'));
+        }
+        // Whatever creates it (local_coursegen or Moodle core), the user needs the addinstance capability of the module
+        // in the course, as in the course editor.
+        $modname = \core_text::strtolower($resourcetype);
+        $context = \context_course::instance($courseid, IGNORE_MISSING);
+        if ($context && \core_component::get_component_directory('mod_' . $modname) !== null
+                && !has_capability("mod/{$modname}:addinstance", $context, $userid)) {
+            return ['error' => 'permission_denied'];
         }
 
         $coursegenpath = $CFG->dirroot . '/local/coursegen/classes/mod_manager.php';
         if (!file_exists($coursegenpath)) {
-            return ['error' => 'local_coursegen plugin is not installed'];
+            return self::create_core_mod(
+                $courseid,
+                $modname,
+                is_array($rawparams) ? $rawparams : (array) $rawparams,
+                $sectionnum,
+                $beforemod
+            );
         }
         require_once($coursegenpath);
 
         try {
             $course = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST);
         } catch (\Exception $e) {
-            return ['error' => 'course not found: ' . \local_jedomi\local\safe_error::for_model($e)];
+            return self::fail(
+                'course not found: ' . \local_jedomi\local\safe_error::for_model($e),
+                \local_jedomi\local\safe_error::user_message($e) ?? self::reason('cli_error_course_not_found')
+            );
         }
 
         try {
@@ -501,18 +577,190 @@ class cli_registry {
                 $beforemod
             );
 
-            return [
-                'success'      => true,
-                'courseid'     => (int) $course->id,
-                'coursename'   => $course->fullname,
-                'cmid'         => (int) $newcm->id,
-                'modname'      => $newcm->modname ?? $resourcetype,
-                'instance'     => (int) ($newcm->instance ?? 0),
-                'sectionnum'   => $sectionnum,
-                'resource_type' => $resourcetype,
-            ];
+            return self::created_mod($course, (int) $newcm->id, $newcm->modname ?? $resourcetype,
+                (int) ($newcm->instance ?? 0), $sectionnum, $resourcetype);
         } catch (\Throwable $e) {
-            return ['error' => 'create_mod failed: ' . \local_jedomi\local\safe_error::for_model($e)];
+            return self::fail_on('create_mod failed', $e);
+        }
+    }
+
+    /**
+     * Success result of create_mod.
+     *
+     * @param \stdClass $course Course.
+     * @param int $cmid Course module id.
+     * @param string $modname Module name.
+     * @param int $instance Instance id.
+     * @param int $sectionnum Section number.
+     * @param string $resourcetype Type asked for.
+     * @return array
+     */
+    private static function created_mod(
+        \stdClass $course,
+        int $cmid,
+        string $modname,
+        int $instance,
+        int $sectionnum,
+        string $resourcetype
+    ): array {
+        return [
+            'success'      => true,
+            'courseid'     => (int) $course->id,
+            'coursename'   => $course->fullname,
+            'cmid'         => $cmid,
+            'modname'      => $modname,
+            'instance'     => $instance,
+            'sectionnum'   => $sectionnum,
+            'resource_type' => $resourcetype,
+        ];
+    }
+
+    /**
+     * Create a module of CORE_MOD_TYPES with Moodle core (create_module()), when local_coursegen is not installed.
+     *
+     * Only the fields this method knows are read from the parameters of the AI, each cleaned; the addinstance
+     * capability of the module was already checked by execute_create_mod().
+     *
+     * @param int $courseid Course id.
+     * @param string $type Module name.
+     * @param array $fields Parameters given by the AI.
+     * @param int $sectionnum Section number.
+     * @param int|null $beforemod Course module id to insert the module before.
+     * @return array
+     */
+    private static function create_core_mod(
+        int $courseid,
+        string $type,
+        array $fields,
+        int $sectionnum,
+        ?int $beforemod
+    ): array {
+        global $CFG, $DB;
+
+        if (!in_array($type, self::CORE_MOD_TYPES, true)) {
+            return self::fail(
+                'local_coursegen plugin is not installed: without it only these resource_type values can be created: '
+                    . implode(', ', self::CORE_MOD_TYPES),
+                self::reason('cli_error_coursegen_types')
+            );
+        }
+        $course = $DB->get_record('course', ['id' => $courseid]);
+        if (!$course) {
+            return self::fail('course not found: ' . $courseid, self::reason('cli_error_course_not_found'));
+        }
+        $name = trim(clean_param((string) ($fields['name'] ?? ''), PARAM_TEXT));
+        if ($name === '' && $type !== 'label') {
+            return self::fail('parameters.name is required', self::reason('cli_error_name_required'));
+        }
+        $intro = clean_text((string) ($fields['intro'] ?? ''), FORMAT_HTML);
+        if ($type === 'label' && trim(strip_tags($intro, '<img><video><audio><iframe>')) === '') {
+            return self::fail('parameters.intro is required for a label', self::reason('cli_error_label_text_required'));
+        }
+
+        require_once($CFG->dirroot . '/course/modlib.php');
+        require_once($CFG->libdir . '/resourcelib.php');
+
+        $moduleinfo = (object) [
+            'modulename'          => $type,
+            'course'              => $courseid,
+            'section'             => $sectionnum,
+            'visible'             => (int) ($fields['visible'] ?? 1) === 0 ? 0 : 1,
+            'visibleoncoursepage' => 1,
+            'cmidnumber'          => '',
+            'groupmode'           => 0,
+            'groupingid'          => 0,
+            'completion'          => 0,
+            'completionview'      => 0,
+            'completionexpected'  => 0,
+            'availability'        => null,
+            'beforemod'           => $beforemod ?: null,
+            'name'                => \core_text::substr($name, 0, 255),
+            'introeditor'         => ['text' => $intro, 'format' => FORMAT_HTML, 'itemid' => file_get_unused_draft_itemid()],
+        ];
+        $extra = self::core_mod_fields($type, $fields);
+        if (isset($extra['error'])) {
+            return $extra;
+        }
+        foreach ($extra as $field => $value) {
+            $moduleinfo->$field = $value;
+        }
+
+        try {
+            $created = create_module($moduleinfo);
+            return self::created_mod($course, (int) $created->coursemodule, $type, (int) $created->instance,
+                $sectionnum, $type);
+        } catch (\Throwable $e) {
+            return self::fail_on('create_mod failed', $e);
+        }
+    }
+
+    /**
+     * Fields of one module type for create_module(), with the defaults its add_instance function needs, or an error.
+     *
+     * @param string $type Module name, one of CORE_MOD_TYPES.
+     * @param array $fields Parameters given by the AI.
+     * @return array
+     */
+    private static function core_mod_fields(string $type, array $fields): array {
+        global $CFG;
+        switch ($type) {
+            case 'page':
+                return [
+                    'content'           => clean_text((string) ($fields['content'] ?? ''), FORMAT_HTML),
+                    'contentformat'     => FORMAT_HTML,
+                    'display'           => RESOURCELIB_DISPLAY_AUTO,
+                    'printintro'        => 0,
+                    'printlastmodified' => 1,
+                ];
+            case 'url':
+                $address = trim((string) ($fields['externalurl'] ?? ($fields['url'] ?? '')));
+                if (
+                    preg_match('~^https?://~i', $address) !== 1
+                        || clean_param($address, PARAM_URL) !== $address
+                ) {
+                    return self::fail('parameters.externalurl must be an http or https address',
+                        self::reason('cli_error_url_invalid'));
+                }
+                return ['externalurl' => $address, 'display' => RESOURCELIB_DISPLAY_AUTO];
+            case 'glossary':
+                $format = \core_text::strtolower(trim((string) ($fields['displayformat'] ?? '')));
+                return [
+                    'displayformat'          => str_contains($format, 'faq') ? 'faq' : 'dictionary',
+                    'defaultapproval'        => (int) ($fields['defaultapproval'] ?? 1) === 0 ? 0 : 1,
+                    'mainglossary'           => 0,
+                    'globalglossary'         => 0,
+                    'allowduplicatedentries' => (int) ($CFG->glossary_dupentries ?? 0),
+                    'allowcomments'          => (int) ($CFG->glossary_allowcomments ?? 0),
+                    'usedynalink'            => (int) ($CFG->glossary_linkbydefault ?? 0),
+                    'approvaldisplayformat'  => 'default',
+                    'entbypage'              => !empty($CFG->glossary_entbypage) ? (int) $CFG->glossary_entbypage : 10,
+                    'showalphabet'           => 1,
+                    'showall'                => 1,
+                    'showspecial'            => 1,
+                    'allowprintview'         => 1,
+                    'rsstype'                => 0,
+                    'rssarticles'            => 0,
+                    'grade'                  => 100,
+                    'assessed'               => 0,
+                ];
+            case 'forum':
+                require_once($CFG->dirroot . '/mod/forum/lib.php');
+                return [
+                    'type'           => 'general',
+                    'assessed'       => 0,
+                    'scale'          => 0,
+                    'forcesubscribe' => FORUM_CHOOSESUBSCRIBE,
+                    'grade_forum'    => 0,
+                ];
+            case 'folder':
+                return [
+                    'display'      => 0,
+                    'showexpanded' => (int) get_config('folder', 'showexpanded'),
+                    'files'        => file_get_unused_draft_itemid(),
+                ];
+            default:
+                // A label: its name comes from its text.
+                return ['showdescription' => 1];
         }
     }
 }

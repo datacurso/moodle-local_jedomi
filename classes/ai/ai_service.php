@@ -17,26 +17,26 @@
 namespace local_jedomi\ai;
 
 /**
- * AI service Jedomi uses (Datacurso or a custom OpenAI-compatible service) and the custom service settings.
+ * AI service Jedomi uses: a custom OpenAI-compatible service or the Datacurso service, and the custom service settings.
  *
- * The service is chosen with the "AI service" select of the Jedomi page in the Datacurso AI provider, and stored in
- * the single ai_service setting. A site that never chose, or any other saved value, uses the Datacurso service, as
- * before the setting existed. The custom service has its own settings (custom_*), so
- * switching services never overwrites the Datacurso ones. The custom API key is a secret: it is only read on the
- * server to call the service, and never sent back to a browser, written to a log or put in an event.
+ * The service is chosen in the "AI service" tab and stored in the ai_service setting. A site that never chose, or any
+ * value other than "datacurso", uses the custom service. The Datacurso service has its own settings (the license key,
+ * see {@see \local_jedomi\datacurso\license}), so switching services never overwrites the other one. The custom API key
+ * is a secret: it is only read on the server to call the service, and never sent back to a browser, written to a log or
+ * put in an event.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class ai_service {
-    /** @var string Service: Datacurso, through the Datacurso AI provider. */
-    public const DATACURSO = 'datacurso';
-
     /** @var string Service: a custom OpenAI-compatible service. */
     public const CUSTOM = 'custom';
 
-    /** @var string Config name of the service in use. */
+    /** @var string Service: Datacurso, with a license key. */
+    public const DATACURSO = 'datacurso';
+
+    /** @var string Config name of the service choice. */
     public const CONFIG = 'ai_service';
 
     /** @var array Config name of the custom model of each capability. */
@@ -53,10 +53,10 @@ class ai_service {
     /**
      * Service in use.
      *
-     * @return string CUSTOM or DATACURSO; DATACURSO when nothing (or any other value) is saved.
+     * @return string DATACURSO when it is saved, otherwise CUSTOM (also when nothing, or any other value, is saved).
      */
     public static function get_active(): string {
-        return get_config(self::COMPONENT, self::CONFIG) === self::CUSTOM ? self::CUSTOM : self::DATACURSO;
+        return get_config(self::COMPONENT, self::CONFIG) === self::DATACURSO ? self::DATACURSO : self::CUSTOM;
     }
 
     /**

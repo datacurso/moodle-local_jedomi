@@ -184,11 +184,28 @@ final class personalization_test extends \advanced_testcase {
         $this->resetAfterTest();
         $user = $this->getDataGenerator()->create_user(['firstname' => 'Ada', 'lastname' => 'Lovelace']);
         set_config('assistant_name', 'Robo', 'local_jedomi');
+        $this->setUser($user);
         set_config('welcome_message', 'Hi {firstname} ({username}), {assistantname} here for {coursename}.', 'local_jedomi');
 
         $message = personalization::welcome_message($user, 'Maths <101>');
 
         $this->assertSame('Hi Ada (Ada Lovelace), Robo here for Maths <101>.', $message);
+    }
+
+    /**
+     * A visitor has no name: the placeholders become a neutral word, never an empty string.
+     *
+     * @return void
+     */
+    public function test_welcome_message_for_a_visitor_has_no_empty_greeting(): void {
+        $this->resetAfterTest();
+        set_config('assistant_name', 'Robo', 'local_jedomi');
+        set_config('welcome_message_visitor', 'Hi {firstname}/{username}!', 'local_jedomi');
+        $visitor = (object) array_fill_keys(\core_user\fields::get_name_fields(), '');
+
+        $this->assertSame('Hi visitor/visitor!', personalization::welcome_message($visitor, ''));
+        set_config('welcome_message_visitor', '{assistantname}: Hola, {username}!', 'local_jedomi');
+        $this->assertStringNotContainsString(', !', personalization::welcome_message($visitor, ''));
     }
 
     /**
@@ -199,13 +216,227 @@ final class personalization_test extends \advanced_testcase {
     public function test_default_welcome_message_presents_the_assistant(): void {
         $this->resetAfterTest();
         $user = $this->getDataGenerator()->create_user(['firstname' => 'Ada', 'lastname' => 'Lovelace']);
+        $this->setUser($user);
         set_config('assistant_name', 'Robo', 'local_jedomi');
+        set_config('welcome_message_visitor', 'Only for visitors', 'local_jedomi');
 
         $message = personalization::welcome_message($user, '');
 
         $this->assertStringContainsString('Ada Lovelace', $message);
         $this->assertStringContainsString('Robo', $message);
         $this->assertStringNotContainsString('{', $message);
+        $this->assertSame(
+            str_replace(['{username}', '{assistantname}'], ['Ada Lovelace', 'Robo'], personalization::default_welcome()),
+            $message
+        );
+    }
+
+    /**
+     * Without settings the visitor welcome message is the default visitor message of the user's language.
+     *
+     * @return void
+     */
+    public function test_welcome_visitor_template_defaults_to_the_visitor_message(): void {
+        $this->resetAfterTest();
+
+        $this->assertSame(
+            get_string('welcome_message_visitor_default', 'local_jedomi'),
+            personalization::default_welcome_visitor()
+        );
+        $this->assertSame(personalization::default_welcome_visitor(), personalization::welcome_visitor_template());
+
+        set_config('welcome_message_visitor', '  ', 'local_jedomi');
+        $this->assertSame(personalization::default_welcome_visitor(), personalization::welcome_visitor_template());
+
+        set_config('welcome_message_visitor', ' Hello visitor ', 'local_jedomi');
+        $this->assertSame('Hello visitor', personalization::welcome_visitor_template());
+    }
+
+    /**
+     * Visitors (not logged in, or the guest user) get the default visitor message, which offers no access to private
+     * data, even when a welcome message is set for logged-in users.
+     *
+     * @dataProvider visitor_provider
+     * @param string $kind How the visitor reaches the page: 'anonymous' or 'guest'.
+     * @return void
+     */
+    public function test_visitor_gets_the_default_visitor_message(string $kind): void {
+        global $USER;
+        $this->resetAfterTest();
+        $kind === 'guest' ? $this->setGuestUser() : $this->setUser(null);
+        set_config('assistant_name', 'Robo', 'local_jedomi');
+        set_config('welcome_message', 'Ask me about grades, {username}.', 'local_jedomi');
+
+        $message = personalization::welcome_message($USER, '');
+
+        $this->assertSame(str_replace('{assistantname}', 'Robo', personalization::default_welcome_visitor()), $message);
+        $this->assertStringNotContainsString('grades', $message);
+        $this->assertStringNotContainsString('{', $message);
+    }
+
+    /**
+     * Ways a visitor reaches the panel.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function visitor_provider(): array {
+        return [
+            'not logged in' => ['anonymous'],
+            'guest user' => ['guest'],
+        ];
+    }
+
+    /**
+     * A custom visitor welcome message resolves {assistantname} and {coursename}; an empty one falls back to the
+     * default visitor message.
+     *
+     * @return void
+     */
+    public function test_custom_visitor_welcome_message(): void {
+        global $USER;
+        $this->resetAfterTest();
+        $this->setGuestUser();
+        set_config('assistant_name', 'Robo', 'local_jedomi');
+        set_config('welcome_message_visitor', 'Welcome to {coursename}! I am {assistantname}.', 'local_jedomi');
+
+        $this->assertSame('Welcome to Maths! I am Robo.', personalization::welcome_message($USER, 'Maths'));
+
+        set_config('welcome_message_visitor', '', 'local_jedomi');
+        $this->assertSame(
+            str_replace('{assistantname}', 'Robo', personalization::default_welcome_visitor()),
+            personalization::welcome_message($USER, 'Maths')
+        );
+    }
+
+    /**
+     * A student who may see their own data gets the student default, which offers grades and tasks, never the staff one.
+     *
+     * @return void
+     */
+    public function test_student_with_own_data_gets_the_student_default(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ada', 'lastname' => 'Lovelace']);
+        $this->setUser($user);
+        set_config('assistant_name', 'Robo', 'local_jedomi');
+
+        $message = personalization::welcome_message($user, '', 'student', \context_system::instance());
+
+        $this->assertSame(
+            get_string('welcome_message_student_default', 'local_jedomi'),
+            personalization::default_welcome_student()
+        );
+        $this->assertSame(
+            str_replace(['{firstname}', '{assistantname}'], ['Ada', 'Robo'], personalization::default_welcome_student()),
+            $message
+        );
+        $this->assertNotSame(
+            str_replace(['{username}', '{assistantname}'], ['Ada Lovelace', 'Robo'], personalization::default_welcome()),
+            $message
+        );
+    }
+
+    /**
+     * A student who may not see their own data gets the student default without grades and tasks.
+     *
+     * @return void
+     */
+    public function test_student_without_own_data_gets_the_default_without_own_data(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ada']);
+        $this->setUser($user);
+        set_config('assistant_name', 'Robo', 'local_jedomi');
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'user']);
+        assign_capability('local/jedomi:viewowndata', CAP_PROHIBIT, $roleid, \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $message = personalization::welcome_message($user, '', 'student');
+
+        $this->assertSame(
+            get_string('welcome_message_student_noowndata_default', 'local_jedomi'),
+            personalization::default_welcome_student(false)
+        );
+        $this->assertSame(
+            str_replace(['{firstname}', '{assistantname}'], ['Ada', 'Robo'], personalization::default_welcome_student(false)),
+            $message
+        );
+    }
+
+    /**
+     * A custom student welcome message is used for students only, with its placeholders resolved.
+     *
+     * @return void
+     */
+    public function test_custom_student_welcome_message(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ada', 'lastname' => 'Lovelace']);
+        $this->setUser($user);
+        set_config('assistant_name', 'Robo', 'local_jedomi');
+        set_config('welcome_message_student', ' Hi {firstname} ({username}), {assistantname} in {coursename}. ', 'local_jedomi');
+
+        $this->assertSame(
+            'Hi {firstname} ({username}), {assistantname} in {coursename}.',
+            personalization::welcome_student_template()
+        );
+        $this->assertSame(
+            'Hi Ada (Ada Lovelace), Robo in Maths.',
+            personalization::welcome_message($user, 'Maths', 'student')
+        );
+
+        set_config('welcome_message_student', '  ', 'local_jedomi');
+        $this->assertSame(personalization::default_welcome_student(), personalization::welcome_student_template());
+        $this->assertSame(personalization::default_welcome_student(false), personalization::welcome_student_template(false));
+    }
+
+    /**
+     * Staff roles, and callers that give no role, keep the staff welcome message; visitors keep the visitor one.
+     *
+     * @dataProvider staff_role_provider
+     * @param string|null $role Jedomi role given to the welcome message.
+     * @return void
+     */
+    public function test_staff_keep_the_staff_welcome_message(?string $role): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ada', 'lastname' => 'Lovelace']);
+        $this->setUser($user);
+        set_config('assistant_name', 'Robo', 'local_jedomi');
+        set_config('welcome_message_student', 'Only for students', 'local_jedomi');
+
+        $this->assertSame(
+            str_replace(['{username}', '{assistantname}'], ['Ada Lovelace', 'Robo'], personalization::default_welcome()),
+            personalization::welcome_message($user, '', $role)
+        );
+    }
+
+    /**
+     * Roles that get the staff welcome message.
+     *
+     * @return array<string, array{string|null}>
+     */
+    public static function staff_role_provider(): array {
+        return [
+            'admin' => ['admin'],
+            'manager' => ['manager'],
+            'teacher' => ['teacher'],
+            'no role given' => [null],
+        ];
+    }
+
+    /**
+     * A visitor gets the visitor welcome message even when given the visitor or the student role.
+     *
+     * @return void
+     */
+    public function test_visitor_ignores_the_student_welcome_message(): void {
+        global $USER;
+        $this->resetAfterTest();
+        $this->setGuestUser();
+        set_config('assistant_name', 'Robo', 'local_jedomi');
+        set_config('welcome_message_student', 'Only for students', 'local_jedomi');
+        $expected = str_replace('{assistantname}', 'Robo', personalization::default_welcome_visitor());
+
+        $this->assertSame($expected, personalization::welcome_message($USER, '', access::VISITOR_ROLE));
+        $this->assertSame($expected, personalization::welcome_message($USER, '', 'student'));
     }
 
     /**

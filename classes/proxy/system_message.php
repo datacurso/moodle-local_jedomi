@@ -56,6 +56,9 @@ class system_message {
         $sitename  = get_config('core', 'sitename') ?: 'Moodle';
         // Only the major version (SEC-JD-013): the full release and build tell an attacker which fixes are missing.
         $version   = self::moodle_major_version();
+        if ($role === \local_jedomi\local\access::VISITOR_ROLE) {
+            return self::visitor_message($sitename, $version);
+        }
         $courseid  = $spt['course_id'] ?? 0;
         $location   = $context['location'] ?? 'unknown';
         $pageurl    = self::page_path(is_string($context['page_url'] ?? null) ? $context['page_url'] : '');
@@ -121,7 +124,8 @@ class system_message {
 
         $content .= "WS PATH:\n";
         $content .= "- ws_search(query in ENGLISH) → pick best match → ws_describe(exact name) → ws_execute with ALL * fields.\n";
-        $content .= "- Batch operations: call ws_execute MULTIPLE times. No bulk function.\n";
+        $content .= "- Several records of the same kind (courses, users, categories, enrolments...): when the function"
+            . " accepts a list, make ONE ws_execute call with all of them in the list instead of one call per record.\n";
         $content .= "- Once you have a match, stop exploring.\n";
         $content .= "- RETRY STRATEGY: If ws_execute returns \"Missing required key\""
             . " or \"Detectado valor de parámetro no válido\" for a field NOT marked with *,"
@@ -176,6 +180,10 @@ class system_message {
             $content .= "- create_agent, delete_agent, admin_execute, ws_execute with a write function and send_messages"
                 . " wait for the user's confirmation in the chat before they run."
                 . " Call the tool once with the final arguments; do not ask for confirmation in text first.\n";
+            // The chat holds the writes of an answer in one batch the user confirms at once (handler::run_rounds).
+            $content .= "- To write several records of the same kind, prefer one ws_execute call with all of them in the"
+                . " list when the function accepts a list; otherwise you may make several write calls in the same answer"
+                . " (up to 25), and the user confirms them together. Never repeat calls that were already executed.\n";
         }
         $content .= "- send_messages(user_ids, message), when available, sends Moodle internal messages:"
             . " find the recipients' user ids first.\n";
@@ -184,7 +192,8 @@ class system_message {
 
         $content .= "GENERAL RULES:\n";
         $content .= "- Never invent data.\n";
-        $content .= "- ALWAYS exclude course ID 1 (site home) and guest user from any operation.\n";
+        $content .= "- ALWAYS exclude course ID 1 (site home) and guest user from any operation,"
+            . " except admin_execute(create_mod), which may create an activity on the site home (courseid 1).\n";
         $content .= "- If a tool fails, retry once (adjust params if applicable,"
             . " see WS PATH for WS-specific retry). If it fails again, stop and report.\n";
         $content .= "- If you have enough data, stop and respond.\n";
@@ -222,6 +231,12 @@ class system_message {
                 . " and offer to show the details on screen.\n";
             $content .= "- Actions that change data still wait for the confirmation on screen:"
                 . " say briefly what will be done and ask the user to confirm it on screen.\n\n";
+        }
+
+        if (\local_jedomi\local\access::is_orientation_only($role)) {
+            // Who has no staff tools gets the orientation chat only; the rule is stated here and also enforced by
+            // the tools that are offered.
+            $content .= self::orientation_block();
         }
 
         if ($output === 'telegram') {
@@ -270,6 +285,67 @@ class system_message {
                 . (new \local_jedomi\local\untrusted())->wrap('moodle names', implode("\n", $names)) . "\n";
         }
 
+        return ['role' => 'system', 'content' => $content];
+    }
+
+    /**
+     * The rules of the orientation chat, for who has no staff tools.
+     *
+     * @return string
+     */
+    private static function orientation_block(): string {
+        return "ORIENTATION ONLY:\n"
+            . "- You are an orientation assistant for this site: help the user find their way around Moodle,"
+            . " the courses and the support channels.\n"
+            . "- Do not tutor: do not explain, solve or review the content of a course or its activities.\n"
+            . "- Do not grade and do not give feedback on the performance of the user; only report the data a tool"
+            . " returns.\n"
+            . "- Do not enrol, unenrol or change anything for the user, and never claim you did.\n"
+            . "- When a request is out of scope, say so briefly and redirect the user to the support channels of"
+            . " the site or to their teacher.\n"
+            . "- For questions about the course catalogue, recommendations, upcoming courses or how to enrol, call"
+            . " course_catalogue (when it is offered) and answer only from its result. Give the course link and the"
+            . " enrolment link, say whether enrolment is open or managed by an administrator, and never promise or"
+            . " claim that the user is enrolled. Never reveal or ask for an enrolment key.\n"
+            . "- For questions about the platform, procedures, dates or contacts, call faq_search (when it is offered)"
+            . " first and answer from its entries, keeping their substance. When the question is out of scope, nothing"
+            . " matches or a person is needed, give the support channels that faq_search returns.\n"
+            . "- Before refusing any question, call faq_search (when it is offered) with its key words: the site keeps"
+            . " FAQ entries on any topic, definitions of terms included. Answering from a FAQ entry is not tutoring, so"
+            . " when an entry matches, answer from it. Refuse only when no entry matches.\n\n";
+    }
+
+    /**
+     * System message of an anonymous visitor: the orientation rules and the public site only. It names no staff tool and
+     * carries no data of a user, the page or the course.
+     *
+     * @param string $sitename Name of the site.
+     * @param string $version Major version of Moodle.
+     * @return array ['role' => 'system', 'content' => '...']
+     */
+    private static function visitor_message(string $sitename, string $version): array {
+        global $CFG;
+
+        $content = \local_jedomi\local\personalization::prompt_identity($sitename);
+        $content .= "Role: visitor.\n";
+        $content .= "Goal: welcome visitors who have not logged in and help them discover the site.\n\n";
+        $content .= "VISITOR RULES:\n";
+        $content .= "- The user is an anonymous visitor: you know nothing about them and never ask for or store"
+            . " their name, email or any other personal data.\n";
+        $content .= "- Answer only from the tools that are offered and from public knowledge of the site; never invent data.\n";
+        $content .= "- You cannot read files or images, nor access any account, grade, enrolment or private data.\n";
+        $content .= "- Invite the visitor to log in or create an account when they need something personal.\n\n";
+        $content .= self::orientation_block();
+        $content .= "RESPONSE RULES:\n";
+        $content .= "- Be concise and friendly.\n";
+        $content .= "- Answer in the language of the user's latest message.\n";
+        $content .= "- " . self::no_disclosure_rule() . "\n";
+        $content .= "- " . \local_jedomi\local\untrusted::rule() . "\n\n";
+        $content .= \local_jedomi\local\personalization::prompt_site_instructions();
+        $content .= "Current context:\n";
+        $content .= "- Moodle version: {$version}\n";
+        $content .= "- Site: {$sitename} ({$CFG->wwwroot})\n";
+        $content .= "- User role: visitor\n";
         return ['role' => 'system', 'content' => $content];
     }
 

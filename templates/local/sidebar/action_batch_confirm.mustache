@@ -1,0 +1,89 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_jedomi/local/sidebar/action_batch_confirm
+
+    Confirmation card of the actions that change data proposed in one answer. The server holds them in one batch until
+    the user confirms or cancels them all; they then run one after the other and each item shows its own result.
+    When one action is critical the keyword is typed once for the batch. When the data of one action was too long to show
+    whole, the card says so and only offers Cancel all (JEDOMI-SEC-013).
+
+    Classes required for JS:
+    * none
+
+    Data attributes required for JS:
+    * data-action="local_jedomi/sidebar/confirm-yes" and "local_jedomi/sidebar/confirm-no" on the buttons
+    * data-region="local_jedomi/sidebar/confirm-keyword" on the keyword input of a critical batch
+    * data-region="local_jedomi/sidebar/batch-item" with data-id on each action of the list
+    * data-region="local_jedomi/sidebar/batch-item-result" on the result line of each action
+    * data-region="local_jedomi/sidebar/confirm-result" on the status line
+
+    Context variables required for this template:
+    * title string - Number of actions waiting for confirmation, as a sentence
+    * actions array - Actions of the batch, each with: id int, description string, hasdetails bool, details string
+    * critical bool - Whether the keyword must be typed
+    * keyword string - Keyword to type
+    * truncated bool - Whether the data of an action was cut: the notice is shown and the batch can only be cancelled
+    * strings object - Sidebar strings: confirm_all, cancel_all, confirm_type_to_proceed, pending_batch_truncated
+
+    Example context (json):
+    {
+        "title": "2 actions need your confirmation.",
+        "actions": [
+            {"id": 11, "description": "Run the web service function mod_glossary_add_entry", "hasdetails": true,
+                "details": "Concept: Photosynthesis"},
+            {"id": 12, "description": "Run the web service function mod_glossary_add_entry", "hasdetails": true,
+                "details": "Concept: Osmosis"}
+        ],
+        "critical": false, "keyword": "CONFIRM", "truncated": false,
+        "strings": {"confirm_all": "Confirm all", "cancel_all": "Cancel all", "confirm_type_to_proceed": "Type CONFIRM to proceed:",
+            "pending_batch_truncated": "One of these actions has more data than can be shown, so they can only be cancelled."}
+    }
+}}
+<div class="jedomi-action-warning">{{title}}</div>
+<ol class="jedomi-batch-list list-unstyled mb-2" tabindex="0" aria-label="{{title}}">
+    {{#actions}}
+    <li class="jedomi-batch-item" data-region="local_jedomi/sidebar/batch-item" data-id="{{id}}">
+        <div class="jedomi-action-desc">{{description}}</div>
+        {{#hasdetails}}<div class="jedomi-confirm-preview">{{details}}</div>{{/hasdetails}}
+        <div class="jedomi-batch-item-result small" data-region="local_jedomi/sidebar/batch-item-result"></div>
+    </li>
+    {{/actions}}
+</ol>
+{{#truncated}}<div class="jedomi-action-warning" role="alert">{{strings.pending_batch_truncated}}</div>{{/truncated}}
+{{^truncated}}
+{{#critical}}
+<div class="jedomi-type-confirm-wrap">
+    <label>{{strings.confirm_type_to_proceed}}
+        <input type="text" class="jedomi-type-confirm" data-region="local_jedomi/sidebar/confirm-keyword" placeholder="{{keyword}}" autocomplete="off" spellcheck="false">
+    </label>
+</div>
+{{/critical}}
+{{/truncated}}
+<div class="jedomi-confirm-btns">
+    {{^truncated}}
+    <button type="button" class="jedomi-confirm-yes" data-action="local_jedomi/sidebar/confirm-yes">
+        <svg class="jedomi-confirm-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
+        {{strings.confirm_all}}
+    </button>
+    {{/truncated}}
+    <button type="button" class="jedomi-confirm-no" data-action="local_jedomi/sidebar/confirm-no">
+        <svg class="jedomi-confirm-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        {{strings.cancel_all}}
+    </button>
+</div>
+<div class="jedomi-action-result" data-region="local_jedomi/sidebar/confirm-result" aria-live="polite"></div>

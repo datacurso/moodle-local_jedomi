@@ -211,7 +211,7 @@ final class agents_test extends \advanced_testcase {
         $this->report()->require_can_view();
 
         $this->setUser($student);
-        $this->expectException(\core_reportbuilder\exception\report_access_exception::class);
+        $this->expectException(\core_reportbuilder\report_access_exception::class);
         $this->report()->require_can_view();
     }
 

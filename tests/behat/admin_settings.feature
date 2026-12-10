@@ -13,10 +13,11 @@ Feature: Jedomi settings page
       | manager1 | manager | System       |           |
 
   @MDL-INT-020
-  Scenario: The administrator sees the eight tabs and the AI service card of the General tab
+  Scenario: The administrator sees the ten tabs and the AI service tab right after General
     Given I log in as "admin"
     When I visit "/local/jedomi/admin_settings.php"
     Then I should see "General"
+    And I should see "AI service"
     And I should see "Course availability"
     And I should see "Privacy"
     And I should see "Integrations"
@@ -24,7 +25,9 @@ Feature: Jedomi settings page
     And I should see "Agents"
     And I should see "Query profiler"
     And I should see "Personalization"
-    And "//a[contains(@href, '/ai/provider/datacurso/admin/plugin_settings.php') and contains(@href, 'component=local_jedomi')]" "xpath_element" should exist
+    And I should see "Ratings"
+    And "//a[contains(@href, '/ai/provider/datacurso')]" "xpath_element" should not exist
+    And "//a[contains(@href, 'tab=aiservice')]" "xpath_element" should exist
 
   @MDL-INT-020
   Scenario Outline: Every section of the form tabs is a card with a title and a subtitle, without collapsible sections
@@ -37,7 +40,8 @@ Feature: Jedomi settings page
 
     Examples:
       | tab             | title               | subtitle                                                              |
-      | general         | AI service          | When a query counts as slow and how long the query log is kept        |
+      | general         | Security            | When a query counts as slow and how long the query log is kept        |
+      | aiservice       | AI service          | Jedomi sends its AI requests to the OpenAI-compatible service         |
       | courses         | Course availability | Control which courses show the Jedomi sidebar.                        |
       | privacy         | Access control      | How personal data is protected before it reaches the AI service.      |
       | personalization | Avatar              | Where the button that opens the Jedomi sidebar is placed on the page. |

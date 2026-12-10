@@ -131,6 +131,13 @@ export const getAgentStats = () => getJson('agent_stats.php');
 export const getProfilerStats = () => getJson('profiler_stats.php');
 
 /**
+ * Summary of the Ratings tab, for the ratings that match the filters of the ratings report.
+ *
+ * @returns {Promise<Object>}
+ */
+export const getRatingsStats = () => getJson('ratings_stats.php');
+
+/**
  * Run an agent action: create, update, get, details, toggle, run or delete.
  *
  * @param {Object|FormData} data Action fields, including "action".

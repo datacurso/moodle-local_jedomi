@@ -28,20 +28,17 @@
 require_once(__DIR__ . '/../../../config.php');
 require_once(__DIR__ . '/../lib.php');
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 
 header('Content-Type: application/json; charset=utf-8');
 
-// Guests and requests without a session never get chat permissions.
-if (!isloggedin() || isguestuser()) {
-    http_response_code(403);
-    echo json_encode(['error' => true, 'message' => get_string('chat_error_guest', 'local_jedomi')]);
-    die();
-}
-
 try {
-    require_login(null, false);
-    plugin_settings::require_enabled('local_jedomi');
+    // Visitors (not logged in, or the guest user) get the configuration of the orientation chat when the guest role has
+    // the chat capability: that is checked below with the same rules as for everybody else.
+    if (!\local_jedomi\local\access::is_visitor()) {
+        require_login(null, false);
+    }
+    plugin_state::require_enabled();
 
     // Set page URL to prevent a Moodle debugging notice; the page context comes from the parameters below.
     $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
@@ -59,7 +56,7 @@ try {
         $PAGE->set_course(get_course($courseid));
     }
 
-    // Same access rules as the panel: an unavailable course or hidden roles get no chat permissions.
+    // Same access rules as the panel: an unavailable course or a user without the chat capability get no chat permissions.
     $denied = local_jedomi_chat_access_error((int) $COURSE->id);
     if ($denied !== null) {
         http_response_code(403);

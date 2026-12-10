@@ -16,8 +16,11 @@
 
 namespace local_jedomi\form;
 
+use local_jedomi\local\course_catalogue;
+use local_jedomi\local\faq;
 use local_jedomi\local\query_runner;
 use local_jedomi\local\service\chat_rate_limit_service;
+use local_jedomi\local\service\visitor_rate_limit_service;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -103,6 +106,64 @@ class general_settings_form extends \moodleform {
         $mform->addHelpButton('chat_rate_limit', 'chat_rate_limit', 'local_jedomi');
         $this->add_card_end();
 
+        $this->add_card_start(
+            'visitorlimitheader',
+            get_string('visitor_limits_heading', 'local_jedomi'),
+            get_string('visitor_limits_heading_help', 'local_jedomi'),
+            'i/scheduled',
+            'green'
+        );
+        $defaults = [
+            'visitor_limit_session' => visitor_rate_limit_service::DEFAULT_SESSION,
+            'visitor_limit_ip' => visitor_rate_limit_service::DEFAULT_IP,
+            'visitor_limit_global' => visitor_rate_limit_service::DEFAULT_GLOBAL,
+            'visitor_max_chars' => visitor_rate_limit_service::DEFAULT_MAX_CHARS,
+        ];
+        foreach ($defaults as $name => $default) {
+            $mform->addElement('text', $name, get_string($name, 'local_jedomi'), ['size' => 8]);
+            // Raw text, so an empty or non-numeric value is refused by validation() instead of being cleaned to 0.
+            $mform->setType($name, PARAM_RAW_TRIMMED);
+            $mform->setDefault($name, $default);
+            $mform->addHelpButton($name, $name, 'local_jedomi');
+        }
+        $this->add_card_end();
+
+        $this->add_card_start(
+            'catalogueheader',
+            get_string('catalogue_heading', 'local_jedomi'),
+            get_string('catalogue_heading_help', 'local_jedomi'),
+            'i/course',
+            'blue'
+        );
+        $mform->addElement('text', 'catalogue_upcoming_days', get_string('catalogue_upcoming_days', 'local_jedomi'), ['size' => 8]);
+        // Raw text, so an empty or non-numeric value is refused by validation() instead of being cleaned to 0.
+        $mform->setType('catalogue_upcoming_days', PARAM_RAW_TRIMMED);
+        $mform->setDefault('catalogue_upcoming_days', course_catalogue::DEFAULT_UPCOMING_DAYS);
+        $mform->addHelpButton('catalogue_upcoming_days', 'catalogue_upcoming_days', 'local_jedomi');
+        $this->add_card_end();
+
+        $this->add_card_start(
+            'faqheader',
+            get_string('faq_heading', 'local_jedomi'),
+            get_string('faq_heading_help', 'local_jedomi'),
+            'i/info',
+            'green'
+        );
+        $options = [0 => get_string('faq_glossary_none', 'local_jedomi')] + faq::glossary_options();
+        $mform->addElement('select', 'faq_glossary_cmid', get_string('faq_glossary_cmid', 'local_jedomi'), $options);
+        $mform->setType('faq_glossary_cmid', PARAM_INT);
+        $mform->setDefault('faq_glossary_cmid', 0);
+        $mform->addHelpButton('faq_glossary_cmid', 'faq_glossary_cmid', 'local_jedomi');
+        $mform->addElement(
+            'textarea',
+            'support_channels',
+            get_string('support_channels', 'local_jedomi'),
+            ['rows' => 5, 'cols' => 60, 'maxlength' => faq::SUPPORT_CHANNELS_MAX]
+        );
+        $mform->setType('support_channels', PARAM_TEXT);
+        $mform->addHelpButton('support_channels', 'support_channels', 'local_jedomi');
+        $this->add_card_end();
+
         $this->add_action_buttons(false);
     }
 
@@ -130,6 +191,29 @@ class general_settings_form extends \moodleform {
         $messages = trim((string) ($data['chat_rate_limit'] ?? ''));
         if (!preg_match('/^\d{1,3}$/', $messages) || (int) $messages > chat_rate_limit_service::MAX_PER_MINUTE) {
             $errors['chat_rate_limit'] = get_string('chat_rate_limit_invalid', 'local_jedomi');
+        }
+        $ceilings = [
+            'visitor_limit_session' => visitor_rate_limit_service::CEILING,
+            'visitor_limit_ip' => visitor_rate_limit_service::CEILING,
+            'visitor_limit_global' => visitor_rate_limit_service::CEILING,
+        ];
+        foreach ($ceilings as $name => $ceiling) {
+            $value = trim((string) ($data[$name] ?? ''));
+            if (!preg_match('/^\d{1,6}$/', $value) || (int) $value > $ceiling) {
+                $errors[$name] = get_string('visitor_limit_invalid', 'local_jedomi', $ceiling);
+            }
+        }
+        $chars = trim((string) ($data['visitor_max_chars'] ?? ''));
+        $maxchars = visitor_rate_limit_service::MAX_CHARS_CEILING;
+        if (!preg_match('/^\d{1,4}$/', $chars) || (int) $chars < 1 || (int) $chars > $maxchars) {
+            $errors['visitor_max_chars'] = get_string('visitor_limit_invalid', 'local_jedomi', $maxchars);
+        }
+        $upcoming = trim((string) ($data['catalogue_upcoming_days'] ?? ''));
+        if (
+            !preg_match('/^\d{1,3}$/', $upcoming) || (int) $upcoming < 1
+            || (int) $upcoming > course_catalogue::MAX_UPCOMING_DAYS
+        ) {
+            $errors['catalogue_upcoming_days'] = get_string('catalogue_upcoming_days_invalid', 'local_jedomi');
         }
         return $errors;
     }

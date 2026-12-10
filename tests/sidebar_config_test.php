@@ -88,6 +88,9 @@ final class sidebar_config_test extends \advanced_testcase {
     public function test_sidebar_config_has_the_feature_switches(): void {
         global $PAGE;
         $this->resetAfterTest();
+        set_config('custom_vision_model', 'vision-model', 'local_jedomi');
+        set_config('custom_audio_model', 'audio-model', 'local_jedomi');
+        set_config('custom_audio_enabled', 0, 'local_jedomi');
         $this->setUser($this->getDataGenerator()->create_user());
         $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
 
@@ -103,8 +106,8 @@ final class sidebar_config_test extends \advanced_testcase {
             $this->assertSame(get_string($key, 'local_jedomi'), $config['strings'][$key] ?? null, $key);
         }
 
-        set_config('files_enabled', 0, 'local_jedomi');
-        set_config('audio_enabled', 1, 'local_jedomi');
+        set_config('custom_files_enabled', 0, 'local_jedomi');
+        set_config('custom_audio_enabled', 1, 'local_jedomi');
         $config = local_jedomi_get_sidebar_config();
         $this->assertFalse($config['files_enabled']);
         $this->assertTrue($config['audio_enabled']);
@@ -123,14 +126,17 @@ final class sidebar_config_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setUser($this->getDataGenerator()->create_user());
         $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
-        unset_config('voice_enabled', 'local_jedomi');
+        set_config('custom_audio_model', 'audio-model', 'local_jedomi');
+        set_config('custom_speech_model', 'speech-model', 'local_jedomi');
+        set_config('custom_speech_voice', 'alloy', 'local_jedomi');
+        set_config('custom_voice_enabled', 0, 'local_jedomi');
 
         $config = local_jedomi_get_sidebar_config();
         $this->assertFalse($config['voice_enabled']);
         $this->assertArrayNotHasKey('speech_url', $config);
 
-        set_config('audio_enabled', 1, 'local_jedomi');
-        set_config('voice_enabled', 1, 'local_jedomi');
+        set_config('custom_audio_enabled', 1, 'local_jedomi');
+        set_config('custom_voice_enabled', 1, 'local_jedomi');
         $config = local_jedomi_get_sidebar_config();
         $this->assertTrue($config['voice_enabled']);
         $this->assertStringEndsWith('/local/jedomi/speech.php', $config['speech_url']);
@@ -144,7 +150,7 @@ final class sidebar_config_test extends \advanced_testcase {
         $encoded = json_encode($config, JSON_UNESCAPED_SLASHES);
         $this->assertStringNotContainsString('jedomi/Qwen', $encoded, 'The model is chosen on the server');
 
-        set_config('audio_enabled', 0, 'local_jedomi');
+        set_config('custom_audio_enabled', 0, 'local_jedomi');
         $config = local_jedomi_get_sidebar_config();
         $this->assertFalse($config['voice_enabled']);
         $this->assertArrayNotHasKey('speech_url', $config);
@@ -248,8 +254,8 @@ final class sidebar_config_test extends \advanced_testcase {
      * recording of the voice conversation is transcribed or charged with expired permissions.
      *
      * The panel renews them two minutes before they expire, using the time of the server sent with them, and retries a
-     * request once after a refusal for expired permissions. The configuration endpoint refuses guests and requests
-     * without a session, so nothing is renewed after the session ends.
+     * request once after a refusal for expired permissions. The configuration endpoint serves visitors only the
+     * orientation chat, and logged-in users need their session, so nothing is renewed after the session ends.
      *
      * @return void
      */
@@ -279,7 +285,8 @@ final class sidebar_config_test extends \advanced_testcase {
             $this->assertStringContainsString($needle, $source, $needle);
         }
         $endpoint = file_get_contents(__DIR__ . '/../ajax/sidebar_config.php');
-        $this->assertStringContainsString('!isloggedin() || isguestuser()', $endpoint, 'No renewal without a session');
+        $this->assertStringContainsString('access::is_visitor()', $endpoint, 'Visitors are told apart from logged-in users');
+        $this->assertStringContainsString('require_login(null, false)', $endpoint, 'Logged-in users keep their session check');
     }
 
     /**
@@ -300,7 +307,8 @@ final class sidebar_config_test extends \advanced_testcase {
             ['name' => 'Jedomi', 'avatar_url' => null, 'corner' => 'bottom-left', 'side' => 'left', 'x' => 24, 'y' => 24],
             $config['assistant']
         );
-        $this->assertStringContainsString('Ada Lovelace', $config['welcome_message']);
+        // A user without courses is a student: the student welcome message greets them by first name.
+        $this->assertStringContainsString('Ada', $config['welcome_message']);
         $this->assertStringContainsString('Jedomi', $config['welcome_message']);
         $this->assertSame(get_string('open_sidebar', 'local_jedomi', 'Jedomi'), $config['strings']['open_sidebar']);
     }
@@ -322,7 +330,7 @@ final class sidebar_config_test extends \advanced_testcase {
         set_config('assistant_name', 'Robo', 'local_jedomi');
         set_config('avatar', '05', 'local_jedomi');
         set_config('avatar_position', '{"corner":"top-right","x":10,"y":80,"side":"right"}', 'local_jedomi');
-        set_config('welcome_message', 'Hi {firstname}, I am {assistantname} in {coursename}.', 'local_jedomi');
+        set_config('welcome_message_student', 'Hi {firstname}, I am {assistantname} in {coursename}.', 'local_jedomi');
 
         $config = local_jedomi_get_sidebar_config();
 
@@ -338,7 +346,7 @@ final class sidebar_config_test extends \advanced_testcase {
     }
 
     /**
-     * With the custom service, the panel never receives its address or key, and documents are announced as unavailable.
+     * The panel never receives the address or key of the custom service, and documents are announced as unavailable until they are set up.
      *
      * @return void
      */
@@ -362,7 +370,8 @@ final class sidebar_config_test extends \advanced_testcase {
         $this->assertFalse($config['documents_enabled']);
         $this->assertSame(get_string('documents_error_custom', 'local_jedomi'), $config['strings']['documents_error_custom']);
 
-        set_config('ai_service', 'datacurso', 'local_jedomi');
+        set_config('custom_documents_enabled', 1, 'local_jedomi');
+        set_config('custom_docservice_url', 'https://docs.example.com', 'local_jedomi');
         $this->assertTrue(local_jedomi_get_sidebar_config()['documents_enabled']);
     }
 
@@ -377,10 +386,80 @@ final class sidebar_config_test extends \advanced_testcase {
 
         $config = local_jedomi_get_sidebar_config();
 
-        $this->assertSame(\local_jedomi\local\service\provider_upload_service::MAX_UPLOAD_BYTES, $config['max_upload_bytes']);
+        $this->assertSame(\local_jedomi\local\service\upload_service::MAX_UPLOAD_BYTES, $config['max_upload_bytes']);
         $this->assertSame(
             get_string('file_error_upload_too_large', 'local_jedomi', 20),
             $config['strings']['file_error_upload_too_large']
+        );
+    }
+
+    /**
+     * The grade, assignment and course quick actions of a student are sent only with the own data capability.
+     */
+    public function test_student_quick_actions_follow_the_own_data_capability(): void {
+        global $PAGE, $DB;
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
+        $data = ['qa_student_my_courses_label', 'qa_student_my_grade_label', 'qa_student_my_grades_label',
+            'qa_student_my_progress_label', 'qa_student_my_tasks_label', 'qa_student_this_week_label'];
+
+        $strings = local_jedomi_get_sidebar_config()['strings'];
+        foreach ($data as $key) {
+            $this->assertArrayHasKey($key, $strings, $key);
+        }
+
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'user']);
+        assign_capability('local/jedomi:viewowndata', CAP_PROHIBIT, $roleid, \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $strings = local_jedomi_get_sidebar_config()['strings'];
+        foreach ($data as $key) {
+            $this->assertArrayNotHasKey($key, $strings, $key);
+        }
+        $this->assertArrayHasKey('qa_student_help_label', $strings);
+    }
+
+    /**
+     * A student gets the student welcome message, which mentions grades and tasks only with the own data capability;
+     * an administrator keeps the staff one.
+     */
+    public function test_welcome_message_follows_the_role(): void {
+        global $PAGE, $DB;
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ada']);
+        $this->setUser($user);
+        $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
+        $student = str_replace(
+            ['{firstname}', '{assistantname}'],
+            ['Ada', 'Jedomi'],
+            get_string('welcome_message_student_default', 'local_jedomi')
+        );
+
+        $this->assertSame('student', local_jedomi_get_sidebar_config()['user_role']);
+        $this->assertSame($student, local_jedomi_get_sidebar_config()['welcome_message']);
+
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'user']);
+        assign_capability('local/jedomi:viewowndata', CAP_PROHIBIT, $roleid, \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertSame(
+            str_replace(
+                ['{firstname}', '{assistantname}'],
+                ['Ada', 'Jedomi'],
+                get_string('welcome_message_student_noowndata_default', 'local_jedomi')
+            ),
+            local_jedomi_get_sidebar_config()['welcome_message']
+        );
+
+        $this->setAdminUser();
+        $this->assertSame(
+            str_replace(
+                ['{username}', '{assistantname}'],
+                ['Admin User', 'Jedomi'],
+                get_string('welcome_message_default', 'local_jedomi')
+            ),
+            local_jedomi_get_sidebar_config()['welcome_message']
         );
     }
 }

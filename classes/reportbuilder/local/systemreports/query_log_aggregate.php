@@ -20,14 +20,15 @@ use core_reportbuilder\local\report\column;
 use lang_string;
 use local_jedomi\agent\query_profiler;
 use local_jedomi\reportbuilder\local\entities\query_log as query_log_entity;
+use local_jedomi\reportbuilder\local\helpers\filtered_ids;
 
 /**
  * Slowest queries system report of the Query profiler tab.
  *
- * Groups {local_jedomi_query_log} by query text with the native column aggregation of system reports (Moodle 4.5),
- * showing the average and maximum duration and the number of runs of each query, slowest average first. The average
- * is red at or above the slow query threshold, like the duration of the recent queries report. It has the same
- * filters as the recent queries report.
+ * Groups {local_jedomi_query_log} by query text with a derived table, because system reports of Moodle 4.4 do not
+ * group rows, showing the average and maximum duration and the number of runs of each query, slowest average first.
+ * The average is red at or above the slow query threshold, like the duration of the recent queries report. It has the
+ * same filters as the recent queries report.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -43,6 +44,20 @@ class query_log_aggregate extends query_log {
         $mainalias = $this->get_main_table_alias();
 
         $this->add_columns_from_entities(['query_log:query']);
+        $this->add_query_log_filters();
+
+        // Moodle 4.4 system reports do not group rows, so the runs are grouped by a derived table that only counts
+        // the rows that match the filters. It is joined to the first of those runs of each query, which gives one row
+        // for each query.
+        [$idsql, $idparams] = filtered_ids::sql($this);
+        $this->add_join(
+            "JOIN (SELECT MIN(jqlg.id) AS firstid, AVG(jqlg.duration_ms) AS avgduration,
+                          MAX(jqlg.duration_ms) AS maxduration, COUNT(1) AS execcount
+                     FROM {local_jedomi_query_log} jqlg
+                    WHERE jqlg.id IN ({$idsql})
+                 GROUP BY jqlg.query) jqla ON jqla.firstid = {$mainalias}.id",
+            $idparams
+        );
 
         $this->add_column((new column(
             'avgduration',
@@ -50,9 +65,8 @@ class query_log_aggregate extends query_log {
             'query_log'
         ))
             ->set_type(column::TYPE_FLOAT)
-            ->add_field("{$mainalias}.duration_ms")
+            ->add_field('jqla.avgduration')
             ->set_is_sortable(true)
-            ->set_aggregation('avg')
             ->add_callback(static fn($value): string => query_log_entity::format_duration(
                 (float) $value,
                 (float) $value >= query_profiler::slow_threshold_ms()
@@ -64,9 +78,8 @@ class query_log_aggregate extends query_log {
             'query_log'
         ))
             ->set_type(column::TYPE_FLOAT)
-            ->add_field("{$mainalias}.duration_ms")
+            ->add_field('jqla.maxduration')
             ->set_is_sortable(true)
-            ->set_aggregation('max')
             ->add_callback(static fn($value): string => query_log_entity::format_duration((float) $value, false)));
 
         $this->add_column((new column(
@@ -75,11 +88,8 @@ class query_log_aggregate extends query_log {
             'query_log'
         ))
             ->set_type(column::TYPE_INTEGER)
-            ->add_field("{$mainalias}.id")
-            ->set_is_sortable(true)
-            ->set_aggregation('count'));
-
-        $this->add_query_log_filters();
+            ->add_field('jqla.execcount')
+            ->set_is_sortable(true));
 
         $this->set_initial_sort_column('query_log:avgduration', SORT_DESC);
         $this->set_downloadable(true, static::get_name());

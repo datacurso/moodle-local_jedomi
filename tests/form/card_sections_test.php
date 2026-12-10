@@ -64,6 +64,7 @@ final class card_sections_test extends \advanced_testcase {
                 ['profiler_heading', 'profiler_heading_help', 'amber'],
                 ['sql_heading', 'sql_heading_help', 'blue'],
                 ['chat_limit_heading', 'chat_limit_heading_help', 'green'],
+                ['visitor_limits_heading', 'visitor_limits_heading_help', 'green'],
             ]],
             'Course availability' => [course_settings_form::class, [], [
                 ['course_availability_heading', 'course_availability_heading_help', 'green'],
@@ -162,7 +163,7 @@ final class card_sections_test extends \advanced_testcase {
 
     /**
      * The header of the form cards is the same markup as the header of the shared card template, here the AI
-     * service card of the General tab.
+     * service card of the AI service tab.
      *
      * @return void
      */
@@ -178,7 +179,7 @@ final class card_sections_test extends \advanced_testcase {
             'title' => get_string('ai_heading', 'local_jedomi'),
             'subtitle' => get_string('ai_heading_help', 'local_jedomi'),
         ]);
-        $tab = $PAGE->get_renderer('local_jedomi')->render(new \local_jedomi\output\admin\general_tab('https://example.com', ''));
+        $tab = $PAGE->get_renderer('local_jedomi')->render(new \local_jedomi\output\admin\ai_service_tab(''));
 
         $this->assertStringContainsString($normalise($header), $normalise($tab));
     }

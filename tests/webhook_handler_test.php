@@ -24,11 +24,11 @@
 
 namespace local_jedomi;
 
+use local_jedomi\ai\ai_service;
 use local_jedomi\ai\client;
+use local_jedomi\ai\custom_api;
 use local_jedomi\ai\fake_ai_client;
 use local_jedomi\ai\fake_curl;
-use local_jedomi\ai\provider_api;
-use local_jedomi\ai\testable_provider_api;
 use local_jedomi\telegram\api_client;
 use local_jedomi\telegram\fake_telegram_api_client;
 
@@ -36,7 +36,7 @@ defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_ai_client.php');
-require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_telegram_api_client.php');
 
 /**
@@ -74,16 +74,8 @@ final class webhook_handler_test extends \advanced_testcase {
     protected function tearDown(): void {
         client::set_instance_for_testing(null);
         api_client::set_instance_for_testing(null);
+        custom_api::set_curl_factory_for_testing(null);
         parent::tearDown();
-    }
-
-    /**
-     * Skip the test when aiprovider_datacurso is missing: the webhook asks it whether Jedomi is enabled.
-     */
-    private function require_provider(): void {
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state and its client are not available.');
-        }
     }
 
     // ... ========================
@@ -819,7 +811,6 @@ final class webhook_handler_test extends \advanced_testcase {
      * @param string|null $expected Normalised id, or null when invalid
      */
     public function test_handle_validates_chat_id(string $input, ?string $expected): void {
-        $this->require_provider();
         global $DB;
 
         $before = $DB->count_records('local_jedomi_telegram_rate_limit');
@@ -844,7 +835,6 @@ final class webhook_handler_test extends \advanced_testcase {
      * MDL-UNIT-037: handle() rejects a chat id with SQL metacharacters without processing the message.
      */
     public function test_handle_message_rejects_non_numeric_chatid(): void {
-        $this->require_provider();
         global $DB;
 
         $before = [
@@ -952,7 +942,7 @@ final class webhook_handler_test extends \advanced_testcase {
 
         if ($client === null) {
             $client = new fake_ai_client();
-            $client->enqueue_exception(new \moodle_exception('curlerror', 'aiprovider_datacurso', '', 7));
+            $client->enqueue_exception(new \moodle_exception('custom_error_unreachable', 'local_jedomi', '', 7));
         }
         client::set_instance_for_testing($client);
         set_config('telegram_gateway_timeout', 5, 'local_jedomi');
@@ -996,7 +986,6 @@ final class webhook_handler_test extends \advanced_testcase {
      * with a TypeError.
      */
     public function test_handle_internal_ping_with_cached_state(): void {
-        $this->require_provider();
         $chatid = '990000001';
         $statekey = $this->seed_selfping_state($chatid, [
             'spt'   => ['token' => 'fake-spt-token', 'role' => 'student', 'tools' => []],
@@ -1019,7 +1008,6 @@ final class webhook_handler_test extends \advanced_testcase {
      * recalculate them from the DB and the continuation must still work.
      */
     public function test_handle_internal_ping_legacy_state_without_spt(): void {
-        $this->require_provider();
         $chatid = '990000002';
         $statekey = $this->seed_selfping_state($chatid);
 
@@ -1036,17 +1024,18 @@ final class webhook_handler_test extends \advanced_testcase {
      * M7: Telegram calls the AI client for the linked user, without SPT, with the configured timeout.
      */
     public function test_telegram_calls_client_without_spt_and_with_timeout(): void {
-        $this->require_provider();
         $chatid = '990000003';
         $user = $this->getDataGenerator()->create_user();
-        // A forced setting, not set_config(): changing an existing row of config_plugins makes the reset after
-        // the test reload the whole table, which took about ten seconds per test.
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        set_config('model', 'jedomi/zai-org/GLM-5.3-Flash', 'local_jedomi');
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
+        set_config('curlsecurityblockedhosts', '');
+        set_config('curlsecurityallowedport', '');
+        set_config('ai_service', ai_service::CUSTOM, 'local_jedomi');
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('custom_api_key', 'sk-test', 'local_jedomi');
+        set_config('custom_model', 'configured-model', 'local_jedomi');
         $curl = new fake_curl();
-        $curl->enqueue('{"detail":"upstream down"}', 503);
-        $client = new client(static fn(int $timeout): provider_api => new testable_provider_api($timeout, $curl));
+        $curl->enqueue('{"error":"upstream down"}', 503);
+        custom_api::set_curl_factory_for_testing(fn(bool $bypass): \curl => $curl);
+        $client = new client();
         $statekey = $this->seed_selfping_state($chatid, [
             'spt'   => ['token' => 'fake-spt-token', 'role' => 'student', 'tools' => []],
             'tools' => [],
@@ -1056,17 +1045,14 @@ final class webhook_handler_test extends \advanced_testcase {
         $this->resetDebugging();
 
         $this->assertCount(1, $curl->calls);
-        $this->assertStringEndsWith('/jedomi/v1/chat/completions', $curl->calls[0]['url']);
+        $this->assertSame('https://api.example.com/v1/chat/completions', $curl->calls[0]['url']);
         $body = $curl->last_body();
         $this->assertArrayNotHasKey('spt', $body);
-        $this->assertSame('jedomi/zai-org/GLM-5.3-Flash', $body['model']);
+        $this->assertSame('configured-model', $body['model']);
         $this->assertFalse($body['stream']);
         $this->assertSame(0.2, $body['temperature']);
-        $this->assertSame(
-            \aiprovider_datacurso\local\outbound_privacy::pseudonymise_userid_value((int) $user->id),
-            $body['userid']
-        );
-        $this->assertSame(5, $curl->setoptions['CURLOPT_TIMEOUT']);
+        $this->assertArrayNotHasKey('userid', $body, 'The Moodle user never leaves the site');
+        $this->assertSame(5, $curl->calls[0]['options']['CURLOPT_TIMEOUT']);
         $after = \local_jedomi\telegram\session::get_context($statekey);
         $this->assertEmpty($after['is_locked'] ?? null, 'An AI error must release the lock');
     }
@@ -1075,7 +1061,6 @@ final class webhook_handler_test extends \advanced_testcase {
      * M7: the timeout handed to the client never exceeds the configured Telegram timeout.
      */
     public function test_telegram_timeout_bounded_by_setting_and_answer_releases_lock(): void {
-        $this->require_provider();
         $chatid = '990000004';
         $fake = new fake_ai_client();
         $fake->enqueue_text('Hola');
@@ -1104,10 +1089,9 @@ final class webhook_handler_test extends \advanced_testcase {
      * the same request.
      */
     public function test_ai_timeout_is_not_resent_and_releases_lock_with_timeout_message(): void {
-        $this->require_provider();
         $chatid = '990000005';
         $fake = new fake_ai_client();
-        $fake->enqueue_exception(new \moodle_exception('curlerror', 'aiprovider_datacurso', '', CURLE_OPERATION_TIMEDOUT));
+        $fake->enqueue_exception(new \moodle_exception('custom_error_unreachable', 'local_jedomi', '', CURLE_OPERATION_TIMEDOUT));
         $telegram = new fake_telegram_api_client();
         api_client::set_instance_for_testing($telegram);
         $statekey = $this->seed_selfping_state($chatid, [
@@ -1126,30 +1110,29 @@ final class webhook_handler_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-003: with the provider disabled Telegram answers its message and sends nothing.
-     * I6: with the provider disabled Telegram answers with the provider's message and nothing is sent.
+     * M44-S13: with Jedomi disabled Telegram answers the disabled message, releases the lock and sends nothing to the AI.
      */
-    public function test_telegram_with_the_provider_disabled_answers_with_the_provider_message(): void {
-        $this->require_provider();
+    public function test_telegram_with_the_plugin_disabled_answers_the_disabled_message(): void {
         $chatid = '990000006';
-        // A forced setting, not set_config(): changing an existing row of config_plugins makes the reset after
-        // the test reload the whole table, which took about ten seconds per test.
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 0);
+        \local_jedomi\plugin_state::set_enabled(false);
         $user = $this->getDataGenerator()->create_user(['lang' => 'en']);
-        $curl = new fake_curl();
+        $fake = new fake_ai_client();
+        $fake->enqueue_text('This answer must never be asked for.');
         $telegram = new fake_telegram_api_client();
         api_client::set_instance_for_testing($telegram);
         $statekey = $this->seed_selfping_state($chatid, [
             'spt'   => ['token' => 'fake-spt-token', 'role' => 'student', 'tools' => []],
             'tools' => [],
-        ], testable_provider_api::make_client($curl), (int) $user->id);
+        ], $fake, (int) $user->id);
 
         $this->run_internal_ping($chatid);
 
-        $this->assertSame([], $curl->calls);
+        $this->assertSame([], $fake->calls);
         $texts = array_column($telegram->sent, 'text');
-        $this->assertContains(get_string('providerdisabled', 'aiprovider_datacurso'), $texts);
+        $this->assertContains(
+            get_string('plugindisabled', 'local_jedomi', get_string('pluginname', 'local_jedomi')),
+            $texts
+        );
         $after = \local_jedomi\telegram\session::get_context($statekey);
         $this->assertEmpty($after['is_locked'] ?? null, 'The lock must be released');
     }
@@ -1186,7 +1169,6 @@ final class webhook_handler_test extends \advanced_testcase {
      * @return fake_telegram_api_client
      */
     private function answer_in_telegram(string $chatid, string $answer): fake_telegram_api_client {
-        $this->require_provider();
         $telegram = new fake_telegram_api_client();
         api_client::set_instance_for_testing($telegram);
         $fake = new fake_ai_client();
@@ -1257,7 +1239,6 @@ final class webhook_handler_test extends \advanced_testcase {
      * MDL-UNIT-040: when the AI reaches the maximum number of steps, Telegram shows the "too many steps" notice.
      */
     public function test_too_many_steps_show_the_simplify_notice(): void {
-        $this->require_provider();
         $chatid = '700000040';
         $telegram = new fake_telegram_api_client();
         api_client::set_instance_for_testing($telegram);
@@ -1496,7 +1477,6 @@ final class webhook_handler_test extends \advanced_testcase {
      * @return fake_telegram_api_client
      */
     private function use_fake_telegram(): fake_telegram_api_client {
-        $this->require_provider();
         $telegram = new fake_telegram_api_client();
         api_client::set_instance_for_testing($telegram);
         return $telegram;
@@ -1819,11 +1799,11 @@ final class webhook_handler_test extends \advanced_testcase {
         $this->create_telegram_link((int) $admin->id, '700000091');
         $victim = $this->getDataGenerator()->create_user(['username' => 'victim', 'password' => 'Victim-Pass-1']);
         set_config('jedomi_test_secret', 'SiteSecretMarker42');
-        set_config('licensekey', 'LicenseMarker42', 'aiprovider_datacurso');
+        set_config('custom_api_key', 'KeyMarker42', 'local_jedomi');
         $queries = [
             'password hashes' => ["SELECT username, password FROM {user} WHERE id = {$victim->id}",
                 substr((string) $DB->get_field('user', 'password', ['id' => $victim->id]), 0, 30)],
-            'plugin keys' => ["SELECT value FROM {config_plugins} WHERE name = 'licensekey'", 'LicenseMarker42'],
+            'plugin keys' => ["SELECT value FROM {config_plugins} WHERE name = 'custom_api_key'", 'KeyMarker42'],
             'site configuration' => ["SELECT value FROM {config} WHERE name = 'jedomi_test_secret'", 'SiteSecretMarker42'],
         ];
 
@@ -1938,7 +1918,6 @@ final class webhook_handler_test extends \advanced_testcase {
         array $extrastate = [],
         ?fake_telegram_api_client $telegram = null
     ): fake_telegram_api_client {
-        $this->require_provider();
         $telegram = $telegram ?? new fake_telegram_api_client();
         api_client::set_instance_for_testing($telegram);
         $this->seed_selfping_state($chatid, array_merge([

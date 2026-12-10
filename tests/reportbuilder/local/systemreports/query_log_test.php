@@ -22,6 +22,7 @@ use core_reportbuilder\local\filters\number;
 use core_reportbuilder\local\filters\select;
 use core_reportbuilder\local\filters\text;
 use core_reportbuilder\local\helpers\user_filter_manager;
+use core_reportbuilder\manager;
 use core_reportbuilder\system_report_factory;
 use local_jedomi\agent\agent_manager;
 use local_jedomi\agent\query_profiler;
@@ -74,7 +75,9 @@ final class query_log_test extends \advanced_testcase {
     private function report(string $source, array $filters = []): \core_reportbuilder\system_report {
         $report = system_report_factory::create($source, \context_system::instance());
         user_filter_manager::set($report->get_report_persistent()->get('id'), $filters);
-        return $report;
+        // Reports are cached for the request and the slowest queries read the filters when they are built.
+        manager::reset_caches();
+        return system_report_factory::create($source, \context_system::instance());
     }
 
     /**
@@ -217,6 +220,37 @@ final class query_log_test extends \advanced_testcase {
     }
 
     /**
+     * MDL-INT-036: the average, maximum and number of runs of the slowest queries only count the runs that match the
+     * filters, and a query without runs left by the filters is not listed.
+     */
+    public function test_slowest_queries_aggregate_only_the_filtered_runs(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $now = time();
+        $this->record(1, 'SELECT SHARED', 100, $now - 300);
+        $this->record(0, 'SELECT SHARED', 300, $now - 200, 'web');
+        $this->record(0, 'SELECT SHARED', 500, $now - 100, 'web');
+        $this->record(1, 'SELECT AGENT ONLY', 70, $now);
+
+        $all = $this->rows(query_log_aggregate::class);
+        $web = $this->rows(
+            query_log_aggregate::class,
+            ['query_log:channel_operator' => select::EQUAL_TO, 'query_log:channel_value' => 'web']
+        );
+
+        $this->assertSame(['SELECT SHARED', 'SELECT AGENT ONLY'], $this->texts($all, 0));
+        $this->assertSame(get_string('query_profiler_ms', 'local_jedomi', '300.00'), $this->texts($all, 1)[0]);
+        $this->assertSame(get_string('query_profiler_ms', 'local_jedomi', '500.00'), $this->texts($all, 2)[0]);
+        $this->assertSame('3', $this->texts($all, 3)[0]);
+        $this->assertSame('1', $this->texts($all, 3)[1]);
+
+        $this->assertSame(['SELECT SHARED'], $this->texts($web, 0));
+        $this->assertSame(get_string('query_profiler_ms', 'local_jedomi', '400.00'), $this->texts($web, 1)[0]);
+        $this->assertSame(get_string('query_profiler_ms', 'local_jedomi', '500.00'), $this->texts($web, 2)[0]);
+        $this->assertSame('2', $this->texts($web, 3)[0]);
+    }
+
+    /**
      * MDL-INT-036: ajax/profiler_stats.php gives the indicators of the queries that match the filters of the recent
      * queries report, and only to users who configure the site.
      */
@@ -256,8 +290,8 @@ final class query_log_test extends \advanced_testcase {
             try {
                 $this->report($source)->require_can_view();
                 $this->fail("{$source} must be closed to managers");
-            } catch (\core_reportbuilder\exception\report_access_exception $e) {
-                $this->assertInstanceOf(\core_reportbuilder\exception\report_access_exception::class, $e);
+            } catch (\core_reportbuilder\report_access_exception $e) {
+                $this->assertInstanceOf(\core_reportbuilder\report_access_exception::class, $e);
             }
         }
     }

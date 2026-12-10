@@ -35,6 +35,7 @@ require_once(__DIR__ . '/../../lib.php');
 use local_jedomi\local\service\chat_rate_limit_service;
 use local_jedomi\local\service\message_service;
 use local_jedomi\local\service\pending_action_service;
+use local_jedomi\local\service\visitor_rate_limit_service;
 
 /**
  * AI chat proxy handler: runs the tool-calling loop, dispatches tool executions and streams SSE.
@@ -73,13 +74,10 @@ class handler {
     }
 
     /**
-     * Refuse the database and web service tools when Jedomi is disabled in the Datacurso AI provider (when installed:
-     * without it the chat cannot reach the AI at all).
+     * Refuse the database and web service tools when Jedomi is disabled.
      */
     private static function require_enabled(): void {
-        if (class_exists(\aiprovider_datacurso\local\plugin_settings::class)) {
-            \aiprovider_datacurso\local\plugin_settings::require_enabled('local_jedomi');
-        }
+        \local_jedomi\plugin_state::require_enabled();
     }
 
     /**
@@ -99,7 +97,7 @@ class handler {
         $context['channel'] = 'chat';
         $context['output'] = 'web';
 
-        // Disabled in the Datacurso AI provider: answer its message and make no AI call.
+        // Jedomi is disabled: answer with that message and make no AI call.
         $disabled = \local_jedomi_plugin_disabled_error();
         if ($disabled !== null) {
             self::send_error($disabled);
@@ -110,7 +108,7 @@ class handler {
         // (context.course_id); a different one is refused, and a request without it is taken as sent outside a course,
         // so only permissions signed for the site accept it. The signed course is then checked again on every request
         // with the same rules as the panel: the user must still be able to enter it, it must be available and the
-        // user must have a visible role. Nothing is sent to the AI otherwise.
+        // user must have the chat capability. Nothing is sent to the AI otherwise.
         $courseid = (int) ($spt['course_id'] ?? 0);
         $pagecourseid = is_numeric($context['course_id'] ?? null) ? (int) $context['course_id'] : 0;
         $denied = \local_jedomi_signed_course_error($courseid, $pagecourseid);
@@ -130,6 +128,23 @@ class handler {
         $context = self::with_server_course_name($context, $courseid, $userid);
         unset($context['page_title']);
 
+        // Visitors cannot attach anything and their messages have a maximum length: refused before any limit is counted.
+        $isvisitor = $role === \local_jedomi\local\access::VISITOR_ROLE;
+        if ($isvisitor) {
+            foreach ($messages as $message) {
+                if (self::has_image_parts($message)) {
+                    self::send_error(['code' => 'visitor_files_not_allowed',
+                        'message' => get_string('chat_error_visitor_files', 'local_jedomi')]);
+                    return;
+                }
+            }
+            $toolong = visitor_rate_limit_service::too_long_refusal($messages);
+            if ($toolong !== null) {
+                self::send_error($toolong);
+                return;
+            }
+        }
+
         // Images are read by the vision model before they are sent (read_file.php), so the chat model
         // only gets text. A new image part means the browser skipped that step.
         $last = end($messages);
@@ -143,7 +158,10 @@ class handler {
         // checks, so a refused request uses no place, and before any AI call. Over the limit the user is told how long to
         // wait. Only the sidebar endpoints apply it, so Telegram, the agents and the companion web service are not
         // affected.
-        $limited = chat_rate_limit_service::refusal($userid, 'web');
+        // Visitors share no account, so they have their own limits per session, address and day.
+        $limited = $isvisitor
+            ? visitor_rate_limit_service::refusal(getremoteaddr())
+            : chat_rate_limit_service::refusal($userid, 'web');
         if ($limited !== null) {
             self::send_error($limited);
             return;
@@ -424,8 +442,8 @@ class handler {
         int $courseid = 0
     ): bool {
 
-        $tools = spt_validator::get_tool_definitions($role);
-        if (message_service::can_send($userid)) {
+        $tools = spt_validator::get_tool_definitions($role, $userid, $courseid);
+        if ($role !== \local_jedomi\local\access::VISITOR_ROLE && message_service::can_send($userid)) {
             // Offered only in the web chat, where the user confirms each send.
             $tools[] = message_service::tool_definition();
         }
@@ -518,7 +536,11 @@ class handler {
                 'tool_calls' => $toolcalls,
             ];
 
-            foreach (array_values($toolcalls) as $position => $tc) {
+            // The write calls of this answer are held together in one batch, confirmed or cancelled at once.
+            $batchid = random_string(32);
+            $held = [];
+            $notrun = 0;
+            foreach (array_values($toolcalls) as $tc) {
                 $name = $tc['function']['name'];
                 $tcid = $tc['id'];
                 $argsraw = $tc['function']['arguments'];
@@ -535,28 +557,24 @@ class handler {
                 // JEDOMI-SEC-008: a tool that was not offered to the role is neither held nor run.
                 $offered = self::is_offered_tool($name, $tools);
 
-                // A tool that changes data does not run now: it waits for the user's confirmation
-                // and the turn ends, so the model cannot act on a result that does not exist yet.
+                // A tool that changes data does not run now: it waits for the user's confirmation. Once a write is
+                // held, the turn ends after this answer: the next writes join the batch (up to MAX_BATCH) and every
+                // other call is not run, so the model cannot act on a result that does not exist yet.
+                if (count($held) >= pending_action_service::MAX_BATCH) {
+                    $notrun++;
+                    continue;
+                }
                 $pending = $offered && $unrestored === null
-                    ? pending_action_service::hold($userid, $name, $args, 0, $courseid)
+                    ? pending_action_service::hold($userid, $name, $args, 0, $courseid, $batchid)
                     : null;
                 if ($pending !== null) {
                     \local_jedomi_log('TOOL_HELD', ['tool' => $name, 'severity' => $pending['severity']]);
-                    echo "data: " . json_encode(['_jedomi_pending_action' => $pending], JSON_UNESCAPED_UNICODE) . "\n\n";
-                    if (ob_get_level()) {
-                        ob_flush();
-                    }
-                    flush();
-                    // The turn ends here: the next calls of this answer are not run, and the user and the model
-                    // (through the saved answer) are told so, so they can be asked for again.
-                    $notrun = count($toolcalls) - $position - 1;
-                    $text = get_string('pending_action_needed', 'local_jedomi');
-                    if ($notrun > 0) {
-                        $text .= ' ' . get_string('pending_action_others_not_run', 'local_jedomi', $notrun);
-                        \local_jedomi_log('TOOLS_NOT_RUN', ['count' => $notrun]);
-                    }
-                    self::stream_sse_content($text);
-                    return true;
+                    $held[] = $pending;
+                    continue;
+                }
+                if (!empty($held)) {
+                    $notrun++;
+                    continue;
                 }
 
                 $callkey = $name . '|' . \local_jedomi\local\repeated_tool_error::args_signature($args);
@@ -626,11 +644,49 @@ class handler {
                 }
                 \local_jedomi\ai\heartbeat::beat();
             }
+
+            if (!empty($held)) {
+                self::stream_held_actions($held, $batchid, $notrun);
+                return true;
+            }
         }
 
         \local_jedomi_log('RUN_FALLBACK_ITERATIONS_EXCEEDED', ['iteration_count' => 10]);
         self::stream_sse_content(get_string('error_fallback_iterations', 'local_jedomi'));
         return false;
+    }
+
+    /**
+     * Send the cards of the actions held from one answer and end the turn: one action keeps the card of a single action
+     * (_jedomi_pending_action), several share one batch card (_jedomi_pending_batch) confirmed or cancelled at once. The
+     * user and the model (through the saved answer) are told about the calls that were not run, so they can be asked
+     * for again.
+     *
+     * @param array[] $held Cards of the held actions, in the order they were held.
+     * @param string $batchid Batch of the held actions.
+     * @param int $notrun Calls of the answer that were neither held nor run.
+     * @return void
+     */
+    private static function stream_held_actions(array $held, string $batchid, int $notrun): void {
+        if (count($held) === 1) {
+            $event = ['_jedomi_pending_action' => $held[0]];
+            $text = get_string('pending_action_needed', 'local_jedomi');
+        } else {
+            $critical = in_array(pending_action_service::SEVERITY_CRITICAL, array_column($held, 'severity'), true);
+            $event = ['_jedomi_pending_batch' => ['batchid' => $batchid, 'cards' => $held, 'critical' => $critical]];
+            $text = get_string('pending_batch_needed', 'local_jedomi', count($held));
+            \local_jedomi_log('TOOLS_HELD_BATCH', ['count' => count($held)]);
+        }
+        echo "data: " . json_encode($event, JSON_UNESCAPED_UNICODE) . "\n\n";
+        if (ob_get_level()) {
+            ob_flush();
+        }
+        flush();
+        if ($notrun > 0) {
+            $text .= ' ' . get_string('pending_action_others_not_run', 'local_jedomi', $notrun);
+            \local_jedomi_log('TOOLS_NOT_RUN', ['count' => $notrun]);
+        }
+        self::stream_sse_content($text);
     }
 
     /**
@@ -756,6 +812,12 @@ class handler {
             case 'my_assignments':
                 // Always the data of the session user, whatever the arguments say.
                 return \local_jedomi\agent\tool\own_data_tool::run($name, $args);
+            case \local_jedomi\agent\tool\course_catalogue_tool::NAME:
+                // Read for the session user (a visitor included), whatever the arguments say.
+                return \local_jedomi\agent\tool\course_catalogue_tool::run($args);
+            case \local_jedomi\agent\tool\faq_search_tool::NAME:
+                // Read for the session user (a visitor included), whatever the arguments say.
+                return \local_jedomi\agent\tool\faq_search_tool::run($args);
             case 'document_read':
                 return self::document_read_tool($args, $role);
             case 'send_messages':
@@ -1038,12 +1100,18 @@ class handler {
             // JEDOMI-SEC-009: the log gets the class and the error code, the model a message without debug details.
             \local_jedomi_log('WS_EXECUTE_ERROR', ['wsname' => $wsname ?? '']
                 + \local_jedomi\local\safe_error::log_context($e));
-            return json_encode([
+            $error = [
                 'error'    => get_string('error_ws_execute_failed', 'local_jedomi', \local_jedomi\local\safe_error::for_model($e)),
                 'wsname'   => $wsname ?? '',
                 'params'   => $params ?? '{}',
                 'errclass' => get_class($e),
-            ]);
+            ];
+            // The reason the user may read when a confirmed call fails (pending_action_service::summarise()).
+            $usermessage = \local_jedomi\local\safe_error::user_message($e);
+            if ($usermessage !== null) {
+                $error['usermessage'] = $usermessage;
+            }
+            return json_encode($error);
         }
     }
 
@@ -1328,6 +1396,8 @@ class handler {
             'search_tables' => ($decoded['count'] ?? count($decoded['tables'] ?? $decoded) ?? 0)
                 . get_string('summary_matching_tables', 'local_jedomi'),
             'get_site_config', 'site_overview' => get_string('summary_config_data', 'local_jedomi'),
+            'course_catalogue' => count($decoded['courses'] ?? []) . get_string('summary_courses_found', 'local_jedomi'),
+            'faq_search' => count($decoded['entries'] ?? []) . get_string('summary_faq_found', 'local_jedomi'),
             'ws_search'   => count($decoded['results'] ?? []) . get_string('summary_functions_found', 'local_jedomi'),
             'ws_describe' => get_string('summary_function_details', 'local_jedomi'),
             'ws_execute' => get_string('summary_ws_executed', 'local_jedomi'),

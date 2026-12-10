@@ -130,6 +130,42 @@ final class sidebar_templates_test extends \advanced_testcase {
     }
 
     /**
+     * The card of a batch lists every action, asks for the keyword once when one of them is critical, has the buttons to
+     * confirm or cancel them all and escapes the data.
+     *
+     * @return void
+     */
+    public function test_action_batch_confirm(): void {
+        $this->resetAfterTest();
+        $strings = ['confirm_all' => 'Confirm all', 'cancel_all' => 'Cancel all'];
+        $actions = [
+            ['id' => 1, 'description' => 'Add entry', 'hasdetails' => true, 'details' => '<img src=x>'],
+            ['id' => 2, 'description' => 'Add another entry', 'hasdetails' => false, 'details' => ''],
+        ];
+
+        $critical = $this->render('local/sidebar/action_batch_confirm', ['title' => '2 actions need your confirmation.',
+            'actions' => $actions, 'critical' => true, 'keyword' => 'CONFIRM', 'truncated' => false, 'strings' => $strings]);
+        $plain = $this->render('local/sidebar/action_batch_confirm', ['title' => 'T', 'actions' => $actions,
+            'critical' => false, 'keyword' => 'CONFIRM', 'truncated' => false, 'strings' => $strings]);
+        $cut = $this->render('local/sidebar/action_batch_confirm', ['title' => 'T', 'actions' => $actions,
+            'critical' => true, 'keyword' => 'CONFIRM', 'truncated' => true, 'strings' => $strings]);
+
+        $this->assertStringContainsString('2 actions need your confirmation.', $critical);
+        $this->assertStringContainsString('Add another entry', $critical);
+        $this->assertStringContainsString('&lt;img src=x&gt;', $critical);
+        $this->assertSame(2, substr_count($critical, 'data-region="local_jedomi/sidebar/batch-item"'));
+        $this->assertStringContainsString('data-id="2"', $critical);
+        $this->assertSame(1, substr_count($critical, 'data-region="local_jedomi/sidebar/confirm-keyword"'));
+        $this->assertStringContainsString('data-action="local_jedomi/sidebar/confirm-yes"', $critical);
+        $this->assertStringContainsString('Confirm all', $critical);
+        $this->assertStringContainsString('data-action="local_jedomi/sidebar/confirm-no"', $critical);
+        $this->assertStringContainsString('Cancel all', $critical);
+        $this->assertStringContainsString('aria-live="polite"', $critical);
+        $this->assertStringNotContainsString('confirm-keyword', $plain);
+        $this->assertStringNotContainsString('confirm-yes', $cut, 'A batch with cut data can only be cancelled');
+    }
+
+    /**
      * JEDOMI-SEC-013, SEC-JD-043: a card whose data was cut shows the notice and only lets the user cancel it, in the
      * card of an action and in the card of a message.
      *
@@ -173,6 +209,32 @@ final class sidebar_templates_test extends \advanced_testcase {
             $this->assertStringContainsString('data-action="local_jedomi/sidebar/' . $action . '"', $assistant);
         }
         $this->assertStringContainsString('data-action="local_jedomi/sidebar/edit"', $user);
+    }
+
+    /**
+     * Visitors (not logged in, or the guest user) cannot rate answers: their answers keep the copy button but have no
+     * rating buttons, and the feedback module tells the template who the user is.
+     *
+     * @return void
+     */
+    public function test_visitors_get_no_rating_buttons(): void {
+        $this->resetAfterTest();
+        $strings = ['action_copy' => 'Copy', 'action_helpful' => 'Helpful', 'action_improve' => 'Improve'];
+
+        $visitor = $this->render('local/sidebar/message_actions', ['strings' => $strings, 'is_visitor' => true]);
+        $user = $this->render('local/sidebar/message_actions', ['strings' => $strings, 'is_visitor' => false]);
+
+        $this->assertStringContainsString('data-action="local_jedomi/sidebar/copy"', $visitor);
+        foreach (['good', 'bad'] as $action) {
+            $this->assertStringNotContainsString('data-action="local_jedomi/sidebar/' . $action . '"', $visitor, $action);
+            $this->assertStringContainsString('data-action="local_jedomi/sidebar/' . $action . '"', $user, $action);
+        }
+        $this->assertStringNotContainsString('Helpful', $visitor);
+        $this->assertStringNotContainsString('Improve', $visitor);
+        $this->assertMatchesRegularExpression(
+            '/message_actions\',\s*\{.*?is_visitor:\s*Boolean\(cfg\.is_visitor\)/s',
+            self::sidebar_source('feedback')
+        );
     }
 
     /**
@@ -598,7 +660,11 @@ final class sidebar_templates_test extends \advanced_testcase {
      */
     public function test_panel_greets_the_user_and_shows_the_ai_notice(): void {
         $this->resetAfterTest();
-        $this->setUser($this->getDataGenerator()->create_user(['firstname' => 'Ada', 'lastname' => 'Lovelace']));
+        // A manager gets the staff greeting; students and visitors have their own (see personalization).
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ada', 'lastname' => 'Lovelace']);
+        $managerroleid = (int) $GLOBALS['DB']->get_field('role', 'id', ['shortname' => 'manager']);
+        $this->getDataGenerator()->role_assign($managerroleid, (int) $user->id, \context_system::instance()->id);
+        $this->setUser($user);
 
         $html = $this->render_panel(true, true);
 

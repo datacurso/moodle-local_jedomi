@@ -1094,6 +1094,21 @@
     font-family: ui-monospace, monospace;
     word-break: break-all;
 }
+/* Batch of actions of one answer: the list scrolls, each item shows its own result. */
+.jedomi-batch-list {
+    max-height: 360px;
+    overflow-y: auto;
+}
+.jedomi-batch-item {
+    margin-bottom: 8px;
+}
+.jedomi-batch-item .jedomi-action-desc,
+.jedomi-batch-item .jedomi-confirm-preview {
+    margin-bottom: 4px;
+}
+.jedomi-batch-item .jedomi-confirm-preview {
+    max-height: 120px;
+}
 .jedomi-type-confirm-wrap {
     margin: 10px 0 12px;
     font-size: 12px;

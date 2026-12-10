@@ -40,13 +40,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 // ... ── Auth ──
-// Guests and requests without a session never use the chat: a controlled refusal, not a redirect to the login page.
-if (!isloggedin() || isguestuser()) {
-    http_response_code(403);
-    header('Content-Type: application/json');
-    die(json_encode(['error' => ['code' => 'guest_not_allowed', 'message' => get_string('chat_error_guest', 'local_jedomi')]]));
+// Visitors (not logged in, or the guest user) use the chat without a login: they are never sent to the login page, and
+// the access checks of the handler (capability of the guest role, limits) decide. Everybody else must be logged in.
+if (!\local_jedomi\local\access::is_visitor()) {
+    require_login(null, false);
 }
-require_login(null, false);
 
 // ... ── Size cap ──
 // The body is read only up to request_body::MAX_BYTES and refused above it, before it is decoded (JEDOMI-SEC-006).

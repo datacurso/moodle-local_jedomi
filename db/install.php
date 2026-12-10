@@ -16,8 +16,7 @@
 
 /**
  * Post-install hook for local_jedomi.
- * Automatically deploys the bundled aiprovider_jedomi to the correct
- * Moodle directory so admins only need to install one plugin.
+ * Generates the plugin secrets that the site needs on first use.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>

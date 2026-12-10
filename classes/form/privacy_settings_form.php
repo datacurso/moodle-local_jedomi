@@ -54,12 +54,11 @@ class privacy_settings_form extends \moodleform {
             'static',
             'rolevisibility',
             get_string('role_visibility_label', 'local_jedomi'),
-            get_string('role_visibility_help', 'local_jedomi')
+            get_string('role_visibility_help', 'local_jedomi') . ' ' . \html_writer::link(
+                new \moodle_url('/admin/roles/manage.php'),
+                get_string('role_visibility_link', 'local_jedomi')
+            )
         );
-        foreach ($this->_customdata['roles'] ?? [] as $role) {
-            $mform->addElement('advcheckbox', 'role_visible_' . $role['id'], $role['name'], $role['shortname']);
-            $mform->setDefault('role_visible_' . $role['id'], 1);
-        }
 
         $this->add_card_end();
 
@@ -106,22 +105,5 @@ class privacy_settings_form extends \moodleform {
             $errors['anonymization_level'] = get_string('required');
         }
         return $errors;
-    }
-
-    /**
-     * Ids of the roles left visible in the submitted data.
-     *
-     * @param \stdClass $data Data returned by get_data().
-     * @param array $roles Roles the form was built with.
-     * @return int[]
-     */
-    public static function visible_role_ids(\stdClass $data, array $roles): array {
-        $visible = [];
-        foreach ($roles as $role) {
-            if (!empty($data->{'role_visible_' . $role['id']})) {
-                $visible[] = (int) $role['id'];
-            }
-        }
-        return $visible;
     }
 }

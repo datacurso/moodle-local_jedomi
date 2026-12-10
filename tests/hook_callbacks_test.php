@@ -28,12 +28,16 @@ use core\hook\output\before_footer_html_generation;
  * @covers     \local_jedomi\hook_callbacks
  */
 final class hook_callbacks_test extends \advanced_testcase {
-    #[\Override]
-    protected function setUp(): void {
-        parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state is not available.');
-        }
+    /**
+     * Take the chat capability away from roles, as the upgrade does for the roles of the retired hidden roles setting.
+     *
+     * @param int[] $roleids Roles whose users lose the chat.
+     */
+    private function hide_roles(array $roleids): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_hide_roles_from_chat($roleids);
+        accesslib_clear_all_caches_for_unit_testing();
     }
 
     /**
@@ -141,25 +145,29 @@ final class hook_callbacks_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-UNIT-086: guests and users not logged in never see the panel, the "Hide from guest users" option without
-     * effect is gone, and the role visibility help says that guests never see it.
+     * MDL-UNIT-086: visitors (the guest user and users not logged in) see the panel while the guest role has the chat
+     * capability, and never when an administrator prevents it; the "Hide from guest users" option without effect is gone.
      *
      * @return void
      */
-    public function test_guests_never_see_the_panel_and_no_option_without_effect(): void {
+    public function test_visitors_see_the_panel_only_while_the_guest_role_can_use_the_chat(): void {
         [$course] = $this->student_in_course_with_quiz();
         $url = new \moodle_url('/course/view.php', ['id' => $course->id]);
 
         $this->setGuestUser();
-        $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'A guest never sees the panel');
+        $this->assertTrue($this->panel_injected($url, 'course-view-topics', 'course', $course), 'A guest sees the panel');
         $this->setUser(null);
-        $this->assertFalse(
-            $this->panel_injected($url, 'course-view-topics', 'course', $course),
-            'A user not logged in never sees the panel'
-        );
+        $this->assertTrue($this->panel_injected($url, 'course-view-topics', 'course', $course), 'A visitor sees the panel');
+
+        // Prohibit on the guest role: visitors and the guest user are judged by it.
+        assign_capability('local/jedomi:usechat', CAP_PROHIBIT, $this->role_id('guest'), \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setGuestUser();
+        $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'A guest without the capability');
+        $this->setUser(null);
+        $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'A visitor without the capability');
 
         $this->assertFalse(get_string_manager()->string_exists('hide_from_guests', 'local_jedomi'));
-        $this->assertStringContainsStringIgnoringCase('guests', get_string('role_visibility_help', 'local_jedomi'));
     }
 
     /**
@@ -175,12 +183,11 @@ final class hook_callbacks_test extends \advanced_testcase {
 
     /**
      * MDL-INT-038: the panel is injected for a logged-in user who is not a guest, with Jedomi enabled, the course available
-     * and a visible role, and the old activation setting of the plugin is ignored.
+     * and a visible role, and the activation setting of the plugin on.
      */
     public function test_panel_is_injected_when_every_condition_is_met(): void {
         [$course] = $this->student_in_course_with_quiz();
-        set_config('enabled', '0', 'local_jedomi');
-        set_config('plugin_enabled_local_jedomi', '1', 'aiprovider_datacurso');
+        set_config('enabled', '1', 'local_jedomi');
         $url = new \moodle_url('/course/view.php', ['id' => $course->id]);
 
         $this->assertTrue($this->panel_injected($url, 'course-view-topics', 'course', $course));
@@ -193,9 +200,9 @@ final class hook_callbacks_test extends \advanced_testcase {
         [$course] = $this->student_in_course_with_quiz();
         $url = new \moodle_url('/course/view.php', ['id' => $course->id]);
 
-        set_config('plugin_enabled_local_jedomi', '0', 'aiprovider_datacurso');
+        set_config('enabled', '0', 'local_jedomi');
         $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'Jedomi disabled');
-        set_config('plugin_enabled_local_jedomi', '1', 'aiprovider_datacurso');
+        set_config('enabled', '1', 'local_jedomi');
 
         set_config('course_mode', 'exclude', 'local_jedomi');
         set_config('course_list', (string) $course->id, 'local_jedomi');
@@ -204,15 +211,10 @@ final class hook_callbacks_test extends \advanced_testcase {
 
         $hiddenuser = $this->getDataGenerator()->create_user();
         role_assign($this->role_id('coursecreator'), $hiddenuser->id, \context_system::instance());
-        set_config('hidden_roles', (string) $this->role_id('coursecreator'), 'local_jedomi');
+        $this->hide_roles([$this->role_id('coursecreator')]);
         $this->setUser($hiddenuser);
         $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'Every role hidden');
-        set_config('hidden_roles', '', 'local_jedomi');
 
-        $this->setGuestUser();
-        $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'Guest');
-        $this->setUser(null);
-        $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'Not logged in');
     }
 
     /**
@@ -220,7 +222,7 @@ final class hook_callbacks_test extends \advanced_testcase {
      */
     public function test_student_with_the_role_hidden_sees_no_panel_in_course_or_activity(): void {
         [$course, $quiz] = $this->student_in_course_with_quiz();
-        set_config('hidden_roles', (string) $this->role_id('student'), 'local_jedomi');
+        $this->hide_roles([$this->role_id('student')]);
 
         $courseurl = new \moodle_url('/course/view.php', ['id' => $course->id]);
         $this->assertFalse(
@@ -245,14 +247,14 @@ final class hook_callbacks_test extends \advanced_testcase {
 
         $categorymanager = $this->getDataGenerator()->create_user();
         role_assign($this->role_id('manager'), $categorymanager->id, \context_coursecat::instance($category->id));
-        set_config('hidden_roles', implode(',', [$this->role_id('manager'), $this->role_id('user')]), 'local_jedomi');
+        $this->hide_roles([$this->role_id('manager'), $this->role_id('user')]);
         $this->setUser($categorymanager);
         $this->assertFalse(
             $this->panel_injected($url, 'course-view-topics', 'course', $course),
             'A user whose only roles (category manager and authenticated user) are hidden must not see the panel'
         );
 
-        set_config('hidden_roles', (string) $this->role_id('user'), 'local_jedomi');
+        $this->hide_roles([$this->role_id('user')]);
         $this->setUser($this->getDataGenerator()->create_user());
         $this->assertFalse(
             $this->panel_injected($url, 'course-view-topics', 'course', $course),

@@ -34,7 +34,7 @@
 
 namespace local_jedomi\external;
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 defined('MOODLE_INTERNAL') || die();
 
 require_once(__DIR__ . '/../../lib.php');
@@ -76,10 +76,8 @@ class set_site_config extends external_api {
     private const SECRET_KEYS = [
         'core' => ['smtppass', 'proxypassword', 'cronremotepassword', 'recaptchaprivatekey'],
         'local_jedomi' => ['custom_api_key', 'telegram_bot_token', 'telegram_webhook_secret', 'spt_secret', 'hmac_secret',
+            'datacurso_licensekey', 'datacurso_pseudonym_secret',
             'log_key'],
-        // The licence key, and the development URLs that would send every AI request (and the licence) to another
-        // server: only a site administrator sets them, on the provider's own pages.
-        'aiprovider_datacurso' => ['licensekey', 'devservicesurl', 'devservicesurleu'],
     ];
 
     /**
@@ -147,7 +145,7 @@ class set_site_config extends external_api {
             ]
         );
 
-        plugin_settings::require_enabled('local_jedomi');
+        plugin_state::require_enabled();
 
         $name           = $validated['name'];
         $value          = $validated['value'];
@@ -234,7 +232,11 @@ class set_site_config extends external_api {
         // config_log_created event), as when an administrator saves the setting (JEDOMI-SEC-011).
         $component = $plugin === 'core' ? null : $plugin;
         $previous = get_config($component ?? 'core', $name);
-        set_config($name, $value, $component, $previous === false || (string) $previous !== $value);
+        set_config($name, $value, $component);
+        if ($previous === false || (string) $previous !== $value) {
+            // Moodle 4.4 set_config() does not write the log: it is written here.
+            add_to_config_log($name, $previous === false ? null : (string) $previous, $value, $component);
+        }
 
         // Purge caches so the change takes effect immediately.
         purge_all_caches();

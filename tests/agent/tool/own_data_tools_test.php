@@ -248,6 +248,7 @@ final class own_data_tools_test extends \advanced_testcase {
      */
     public function test_each_own_data_tool_is_offered_to_its_roles(): void {
         $this->resetAfterTest();
+        $this->setUser($this->getDataGenerator()->create_user());
         $names = static fn(string $role): array => array_map(
             static fn(array $tool): string => $tool['function']['name'],
             own_data_tool::definitions($role)
@@ -507,5 +508,57 @@ final class own_data_tools_test extends \advanced_testcase {
         $this->assertSame(self::user_date($extended, $data['plain']), $withextension['extensionduedate']);
         $this->assertSame(self::user_date($data['due'], $data['plain']), $withextension['duedate'], 'The due date is kept');
         $this->assertNull($other['extensionduedate'], 'Other students keep the original date');
+    }
+
+    /**
+     * Names of the tool definitions offered to a role.
+     *
+     * @param array $definitions Definitions.
+     * @return string[]
+     */
+    private function names(array $definitions): array {
+        return array_column(array_column($definitions, 'function'), 'name');
+    }
+
+    /**
+     * A student gets the own data tools while the capability is allowed and none once it is prohibited.
+     */
+    public function test_own_data_tools_are_offered_only_with_the_capability(): void {
+        global $DB;
+        $data = $this->scenario();
+        $id = (int) $data['student']->id;
+        $this->assertSame(
+            ['my_courses', 'my_grades', 'my_assignments'],
+            $this->names(own_data_tool::definitions('student', $id, (int) $data['course']->id))
+        );
+
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'student']);
+        assign_capability('local/jedomi:viewowndata', CAP_PROHIBIT, $roleid, \context_course::instance($data['course']->id)->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $this->assertSame([], $this->names(own_data_tool::definitions('student', $id, (int) $data['course']->id)));
+        $this->assertSame(
+            ['my_courses', 'my_grades', 'my_assignments'],
+            $this->names(own_data_tool::definitions('student', $id, 0)),
+            'The prohibit is only for the course'
+        );
+    }
+
+    /**
+     * The tool list of the chat follows the capability too, and the teacher keeps the own courses tool.
+     */
+    public function test_tool_definitions_follow_the_capability(): void {
+        global $DB;
+        $data = $this->scenario();
+        $id = (int) $data['student']->id;
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'user']);
+        assign_capability('local/jedomi:viewowndata', CAP_PROHIBIT, $roleid, \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $names = $this->names(\local_jedomi_get_tool_definitions('student', $id, 'web', (int) $data['course']->id));
+
+        foreach (['my_courses', 'my_grades', 'my_assignments'] as $tool) {
+            $this->assertNotContains($tool, $names, $tool);
+        }
     }
 }
