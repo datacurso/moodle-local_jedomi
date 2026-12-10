@@ -125,6 +125,44 @@ final class hook_callbacks_test extends \advanced_testcase {
     }
 
     /**
+     * The Jedomi 3D player is an embedded page that shows the panel, and only with its own page type and layout.
+     *
+     * @return void
+     */
+    public function test_panel_is_shown_in_the_jedomi_3d_player(): void {
+        [$course] = $this->student_in_course_with_quiz();
+        $url = new \moodle_url('/mod/jedomiar/player.php', ['id' => 1]);
+
+        $this->assertTrue($this->panel_injected($url, 'mod-jedomiar-player', 'embedded', $course));
+        $this->assertFalse(
+            $this->panel_injected($url, 'mod-jedomiar-player', 'popup', $course),
+            'The exception covers the embedded layout only'
+        );
+        $this->assertFalse(
+            $this->panel_injected($url, 'mod-jedomiar-parts3d', 'embedded', $course),
+            'Other embedded pages of the module keep the panel hidden'
+        );
+    }
+
+    /**
+     * The panel of an activity page asks for its configuration with the activity of the page, and a course page with none.
+     *
+     * @return void
+     */
+    public function test_panel_sends_the_activity_of_the_page(): void {
+        global $PAGE;
+        [$course, $quiz] = $this->student_in_course_with_quiz();
+
+        $view = new \moodle_url('/mod/quiz/view.php', ['id' => $quiz->cmid]);
+        $this->assertTrue($this->panel_injected($view, 'mod-quiz-view', 'incourse', $course, $quiz));
+        $this->assertStringContainsString('cmid=' . $quiz->cmid . '&', $PAGE->requires->get_end_code());
+
+        $courseurl = new \moodle_url('/course/view.php', ['id' => $course->id]);
+        $this->assertTrue($this->panel_injected($courseurl, 'course-view-topics', 'course', $course));
+        $this->assertStringContainsString('cmid=0&', $PAGE->requires->get_end_code());
+    }
+
+    /**
      * MDL-UNIT-082: the panel is shown on the quiz review and on the other pages of the course.
      *
      * @return void
