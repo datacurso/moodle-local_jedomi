@@ -548,7 +548,8 @@ class handler {
             }
             $remaining = $timelimit - $elapsed;
             $timeout = $remaining < $configuredtimeout ? $remaining : null;
-            $response = self::call_ai($messages, $tools, $userid, $timeout, $temperature);
+            // Only the first round of the question counts for the request limit; the rest follow it.
+            $response = self::call_ai($messages, $tools, $userid, $timeout, $temperature, $i > 0);
             if (\local_jedomi\ai\heartbeat::aborted()) {
                 // The browser closed the request while the AI answered: the call was aborted, nothing more is sent.
                 \local_jedomi_log('CLIENT_ABORTED', ['iteration' => $i, 'during' => 'ai_call']);
@@ -817,6 +818,7 @@ class handler {
      * @param  int   $userid   Moodle user the call is made for.
      * @param  int|null $timeout Total timeout of the call in seconds; null for the AI request timeout of the settings.
      * @param  float|null $temperature Sampling temperature; null for the model default.
+     * @param  bool $followup True for every round after the first of the question (not counted by the request limit).
      * @return array           ['type'=>'text', 'content'=>'...']
      *                         ['type'=>'empty', 'finish_reason'=>'...'] for a final answer without text
      *                         ['type'=>'tool_calls', 'tool_calls'=>[...]]
@@ -827,12 +829,13 @@ class handler {
         array $tools,
         int $userid,
         ?int $timeout = null,
-        ?float $temperature = null
+        ?float $temperature = null,
+        bool $followup = false
     ): array {
         // With the custom service, the oldest history is dropped so the request fits in the context window of its model.
         $messages = \local_jedomi\ai\context_window::fit_for_custom_service($messages, $tools);
         try {
-            $answer = \local_jedomi\ai\client::instance()->complete($messages, $userid, $tools, $timeout, $temperature);
+            $answer = \local_jedomi\ai\client::instance()->complete($messages, $userid, $tools, $timeout, $temperature, $followup);
         } catch (\Throwable $e) {
             return ['type' => 'error', 'error' => \local_jedomi\ai\error_message::from_exception($e)];
         }

@@ -494,7 +494,7 @@ class agent_runner extends \core\task\scheduled_task {
                             $replayerror = \local_jedomi\ai\error_message::from_exception($e);
                             mtrace("[AGENT] {$agentlabel} — replay answer AI error ({$replayerror['code']})");
                             \local_jedomi_log("[AGENT] {$agentlabel} — replay answer AI error ({$replayerror['code']})");
-                            throw new \local_jedomi\agent\run_failure($replayerror['message']);
+                            throw \local_jedomi\agent\run_rate_limited::for_ai_error($e, $replayerror['message']);
                         }
                         $totalduration = microtime(true) - $replaystart;
                         $totalrounds = 1;
@@ -551,7 +551,10 @@ class agent_runner extends \core\task\scheduled_task {
                                 $messages,
                                 (int) $agent->userid,
                                 $tools,
-                                self::AI_TIMEOUT
+                                self::AI_TIMEOUT,
+                                null,
+                                // Only the first round of a run counts for the request limit.
+                                $round > 1
                             );
                         } catch (\Throwable $e) {
                             $roundduration = microtime(true) - $aistart;
@@ -561,7 +564,7 @@ class agent_runner extends \core\task\scheduled_task {
                             mtrace("[AGENT] {$agentlabel} — round {$round} FAILED ({$error['code']}, {$durationfmt}s)");
                             \local_jedomi_log("[AGENT] {$agentlabel} — round {$round} FAILED ({$error['code']}, {$durationfmt}s)");
                             if ($round === 1) {
-                                throw new \local_jedomi\agent\run_failure($error['message']);
+                                throw \local_jedomi\agent\run_rate_limited::for_ai_error($e, $error['message']);
                             }
                             break;
                         }
@@ -839,6 +842,12 @@ class agent_runner extends \core\task\scheduled_task {
                     $guard->notify_creator();
                 }
                 try {
+                    if ($e instanceof \local_jedomi\agent\run_rate_limited) {
+                        // The request limit refused the run: it waits for the window to reopen, it is not a failure.
+                        \local_jedomi\agent\agent_manager::postpone_run((int) $aid, $e->resetat, $lasterror['message']);
+                        $fail++;
+                        continue;
+                    }
                     $disabled = \local_jedomi\agent\agent_manager::mark_run((int) $aid, false, $lasterror['message']);
                     if ($disabled) {
                         $this->send_disabled_notice(

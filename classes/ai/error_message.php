@@ -55,6 +55,24 @@ class error_message {
     public const CODE_GENERIC = 'generic';
 
     /**
+     * Moment a refused question may be asked again, when the failure is a refusal of the request limit.
+     *
+     * @param \Throwable $e Failure raised by the AI client.
+     * @return int Unix time; 0 when the failure is not a refusal of the request limit or carries no time.
+     */
+    public static function retry_time(\Throwable $e): int {
+        if (
+            $e instanceof \moodle_exception
+            && $e->module === 'aiprovider_datacurso'
+            && $e->errorcode === 'error_ratelimit_exceeded'
+            && isset($e->resetat)
+        ) {
+            return max(0, (int) $e->resetat);
+        }
+        return 0;
+    }
+
+    /**
      * Code and message for a failure.
      *
      * @param \Throwable $e Failure raised by the AI client.

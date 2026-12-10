@@ -1088,6 +1088,7 @@ final class webhook_handler_test extends \advanced_testcase {
         $this->run_internal_ping($chatid);
 
         $this->assertCount(1, $fake->calls);
+        $this->assertTrue($fake->calls[0]['followup'], 'A continued round of the question is a follow-up');
         $this->assertSame($state['userid'], $fake->calls[0]['userid']);
         $this->assertGreaterThanOrEqual(5, $fake->calls[0]['timeout']);
         $this->assertLessThanOrEqual(5, $fake->calls[0]['timeout']);
@@ -1123,6 +1124,34 @@ final class webhook_handler_test extends \advanced_testcase {
         $this->assertEmpty($after['is_locked'] ?? null, 'The lock must be released');
         $texts = array_column($telegram->sent, 'text');
         $this->assertContains(get_string('ai_error_timeout', 'local_jedomi'), $texts);
+    }
+
+    /**
+     * Request limit: a refused question is answered in the chat with the time to try again, and the chat is freed.
+     * The first round of a question is not a follow-up, so the limit counts it; later rounds are.
+     */
+    public function test_telegram_question_refused_by_the_request_limit_tells_when_to_retry(): void {
+        $this->require_provider();
+        $chatid = '990000007';
+        $fake = new fake_ai_client();
+        $resetat = time() + 3600;
+        $fake->enqueue_exception(new \aiprovider_datacurso\local\request_limit_exceeded($resetat));
+        $telegram = new fake_telegram_api_client();
+        api_client::set_instance_for_testing($telegram);
+        $statekey = $this->seed_selfping_state($chatid, [
+            'iteration' => 0,
+            'spt'   => ['token' => 'fake-spt-token', 'role' => 'student', 'tools' => []],
+            'tools' => [],
+        ], $fake);
+
+        $this->run_internal_ping($chatid);
+
+        $this->assertCount(1, $fake->calls);
+        $this->assertFalse($fake->calls[0]['followup'], 'The first round of a question is counted by the limit');
+        $this->assertEmpty(\local_jedomi\telegram\session::get_context($statekey));
+        $when = userdate($resetat, get_string('strftimedatetime', 'langconfig'));
+        $expected = get_string('ai_error_ratelimit', 'local_jedomi', $when);
+        $this->assertContains($expected, array_column($telegram->sent, 'text'), 'The refusal is never dropped silently');
     }
 
     /**

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Changed: the request limit of the Datacurso AI provider counts one question, not each round: the first call of a question is
+  counted and the following rounds (after a tool result) are marked as follow-ups in the web chat, Telegram, the agent
+  preview and the scheduled agents. The provider enables the limit by default (100 questions per user per day for
+  Jedomi, documented in the README)
+- Changed: a question refused by the limit shows the time to try again in the web chat and Telegram. A scheduled agent refused by
+  it waits for that time instead of counting a failure, so the limit never disables an agent
 - Changed: the visible name of the plugin is only "Jedomi AI" in English and Spanish ("Jedomi AI Sidebar" and "Panel lateral de IA Jedomi" before)
 - Fixed: the legend of the "Agents by role" chart showed "undefined: undefined" instead of each role with its number of agents
 - Changed: the README explains where Jedomi works (whole site, only some courses, inside a course and its activities) and shows annotated screenshots of the chat panel, the options menu, the settings menu, the course availability section and the agent panel

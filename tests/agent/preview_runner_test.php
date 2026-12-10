@@ -113,6 +113,7 @@ final class preview_runner_test extends \advanced_testcase {
         $this->assertSame('tool', $second[3]['role']);
         $this->assertSame('call_1', $second[3]['tool_call_id']);
         $this->assertSame((int) get_admin()->id, $fake->calls[0]['userid']);
+        $this->assertSame([false, true], array_column($fake->calls, 'followup'), 'Only the first round is counted');
     }
 
     /**

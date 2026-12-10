@@ -142,6 +142,35 @@ final class agent_runner_test extends \advanced_testcase {
         $this->assertSame('tool', $second[3]['role']);
         $this->assertSame('call_7', $second[3]['tool_call_id']);
         $this->assertSame((int) $creator->id, $fake->calls[1]['userid']);
+        $this->assertSame([false, true], array_column($fake->calls, 'followup'), 'Only the first round is counted');
+    }
+
+    /**
+     * Request limit: a run refused by the limit is not a failure. The agent keeps its failure count, is not disabled,
+     * waits for the time the limit reopens and keeps the message with that time as its last error.
+     */
+    public function test_agent_refused_by_the_request_limit_waits_and_is_not_a_failure(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $creator = $this->getDataGenerator()->create_user();
+        $agent = $this->create_due_agent((int) $creator->id);
+        $nearlimit = \local_jedomi\agent\agent_manager::MAX_FAILURES - 1;
+        $DB->set_field('local_jedomi_agents', 'failcount', $nearlimit, ['id' => $agent->id]);
+        $resetat = time() + 6 * HOURSECS;
+        $fake = new fake_ai_client();
+        $fake->enqueue_exception(new \aiprovider_datacurso\local\request_limit_exceeded($resetat));
+        client::set_instance_for_testing($fake);
+
+        $this->run_task();
+
+        $after = $DB->get_record('local_jedomi_agents', ['id' => $agent->id]);
+        $this->assertSame($nearlimit, (int) $after->failcount);
+        $this->assertSame(1, (int) $after->enabled, 'The limit never disables an agent');
+        $this->assertGreaterThanOrEqual($resetat, (int) $after->nextrun);
+        $this->assertStringContainsString(
+            userdate($resetat, get_string('strftimedatetime', 'langconfig')),
+            $after->lasterror
+        );
     }
 
     /**
