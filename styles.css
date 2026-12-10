@@ -2326,3 +2326,118 @@
         transition: none;
     }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Small screens (laptops of 1366px and tablets) on the tabs of the settings page: the tables come first, so they are
+   visible when the page opens. Summaries and charts go below the table, and the controls take less room.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+@media (max-width: 1399.98px) {
+    /* One line of tabs that scrolls sideways instead of wrapping into two lines. */
+    #page-admin-local-jedomi-admin_settings #region-main .nav-tabs {
+        flex-wrap: nowrap;
+        margin-bottom: 0.5rem !important;
+        overflow-x: auto;
+        white-space: nowrap;
+    }
+
+    #page-admin-local-jedomi-admin_settings #page-header .page-context-header {
+        margin-bottom: 0;
+    }
+
+    #page-admin-local-jedomi-admin_settings #page-header h1 {
+        font-size: 1.5rem;
+    }
+
+    .local_jedomi-admin {
+        padding-bottom: 0.5rem;
+    }
+
+    .local_jedomi-admin .local_jedomi-admin-card {
+        margin-bottom: 0.75rem !important;
+    }
+
+    .local_jedomi-admin .local_jedomi-admin-card-header {
+        padding: 0.5rem 0.875rem;
+    }
+
+    .local_jedomi-admin .local_jedomi-admin-card-header small {
+        font-size: 0.75rem;
+        line-height: 1.25;
+    }
+
+    .local_jedomi-admin .local_jedomi-admin-card > .card-body {
+        padding: 0.75rem 0.875rem;
+    }
+
+    /* The report toolbar (Filters button) shares the line of the bulk forms instead of taking a row of its own. */
+    .local_jedomi-admin [data-region="local_jedomi/admin/selection-wrapper"] {
+        position: relative;
+    }
+
+    .local_jedomi-admin [data-region="local_jedomi/admin/selection-wrapper"] .reportbuilder-wrapper > .dropdown {
+        position: absolute;
+        top: 0;
+        right: 0;
+    }
+
+    .local_jedomi-admin [data-region="local_jedomi/admin/selection-wrapper"] .reportbuilder-wrapper > .mt-2 {
+        margin-top: 0 !important;
+    }
+
+    .local_jedomi-admin [data-region="local_jedomi/admin/selection-wrapper"] > .d-flex {
+        min-height: 2.3125rem;
+        margin-bottom: 0.5rem !important;
+        padding-right: 7.5rem;
+    }
+
+    /* Tabs with a summary above the table: the table goes first and the summary follows it. */
+    .local_jedomi-admin-agents_tab,
+    .local_jedomi-admin-feedback_tab,
+    .local_jedomi-admin-profiler_tab {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .local_jedomi-admin-agents_tab > div:nth-of-type(1) {
+        order: 2;
+    }
+
+    .local_jedomi-admin-agents_tab > div:nth-of-type(2) {
+        order: 1;
+    }
+
+    .local_jedomi-admin-agents_tab > div:nth-of-type(3) {
+        order: 3;
+    }
+
+    .local_jedomi-admin-feedback_tab > div:nth-of-type(1) {
+        order: 2;
+    }
+
+    .local_jedomi-admin-feedback_tab > div:nth-of-type(2) {
+        order: 1;
+    }
+
+    .local_jedomi-admin-profiler_tab > div:nth-of-type(1) {
+        margin-bottom: 0.5rem !important;
+    }
+
+    .local_jedomi-admin-profiler_tab > div:nth-of-type(2) {
+        order: 3;
+    }
+
+    .local_jedomi-admin-profiler_tab > div:nth-of-type(3) {
+        order: 2;
+    }
+}
+
+@media (max-width: 991.98px) {
+    .local_jedomi-admin [data-region="local_jedomi/admin/selection-wrapper"] .reportbuilder-wrapper > .dropdown {
+        position: static;
+    }
+
+    .local_jedomi-admin [data-region="local_jedomi/admin/selection-wrapper"] > .d-flex {
+        padding-right: 0;
+    }
+}
