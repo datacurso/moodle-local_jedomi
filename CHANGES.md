@@ -10,6 +10,11 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 
 ### Added
 
+- New **Ratings** tab in the Jedomi settings (`/local/jedomi/admin_settings.php?tab=ratings`, site administrators): a
+  Report Builder list, newest first, of the ratings that logged-in users of any role gave to the answers (date, user
+  linked to the profile, rating, answer excerpt and comment), with sorting, download and filters by rating, date, user
+  and comment (has a comment or contains words), and a summary (total, helpful, need improvement, % helpful) that
+  follows the filters of the list. Ratings of the guest user are left out
 - Hidden developer page `/local/jedomi/devsettings.php` (site administrators only, not linked anywhere) to set the
   development URLs of the Datacurso service (standard and EU region); empty means production. Changes are logged and
   plain `http://` still needs `$CFG->local_jedomi_allow_insecure_transport`
@@ -59,6 +64,8 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 
 ### Changed
 
+- Visitors (not logged in, or the guest user) no longer see the Helpful and Improve buttons under the answers, only
+  Copy: they could press them but their rating was never saved. The feedback web service keeps refusing them
 - Jedomi is standalone: it requires Moodle 4.4 only and no longer depends on a Moodle AI provider plugin
 - Every AI request goes to the service chosen in the "AI service" tab: the custom (OpenAI-compatible) service by default,
   or Datacurso; with the custom service PDF files are read through the document service

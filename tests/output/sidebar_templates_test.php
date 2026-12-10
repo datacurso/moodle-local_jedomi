@@ -212,6 +212,32 @@ final class sidebar_templates_test extends \advanced_testcase {
     }
 
     /**
+     * Visitors (not logged in, or the guest user) cannot rate answers: their answers keep the copy button but have no
+     * rating buttons, and the feedback module tells the template who the user is.
+     *
+     * @return void
+     */
+    public function test_visitors_get_no_rating_buttons(): void {
+        $this->resetAfterTest();
+        $strings = ['action_copy' => 'Copy', 'action_helpful' => 'Helpful', 'action_improve' => 'Improve'];
+
+        $visitor = $this->render('local/sidebar/message_actions', ['strings' => $strings, 'is_visitor' => true]);
+        $user = $this->render('local/sidebar/message_actions', ['strings' => $strings, 'is_visitor' => false]);
+
+        $this->assertStringContainsString('data-action="local_jedomi/sidebar/copy"', $visitor);
+        foreach (['good', 'bad'] as $action) {
+            $this->assertStringNotContainsString('data-action="local_jedomi/sidebar/' . $action . '"', $visitor, $action);
+            $this->assertStringContainsString('data-action="local_jedomi/sidebar/' . $action . '"', $user, $action);
+        }
+        $this->assertStringNotContainsString('Helpful', $visitor);
+        $this->assertStringNotContainsString('Improve', $visitor);
+        $this->assertMatchesRegularExpression(
+            '/message_actions\',\s*\{.*?is_visitor:\s*Boolean\(cfg\.is_visitor\)/s',
+            self::sidebar_source('feedback')
+        );
+    }
+
+    /**
      * MDL-INT-006: the panel hides the attach options and the microphone when their processing is off.
      * MDL-UNIT-068: the panel offers only the options of the processing switches that are on.
      * M8, M9: a feature that is off has no attach option, no drop zone and no microphone.

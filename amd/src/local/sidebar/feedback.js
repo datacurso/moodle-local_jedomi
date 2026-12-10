@@ -35,7 +35,11 @@ export const addMessageActions = async(wrap, text, messageId = '') => {
     // Inside the bubble (inner), not outside (wrap).
     const bubbleInner = wrap.querySelector('.jedomi-bubble-inner, .jedomi-bubble');
     (bubbleInner || wrap).appendChild(actions);
-    await renderInto(actions, 'local_jedomi/local/sidebar/message_actions', {strings: cfg.strings || {}});
+    // Visitors cannot rate answers: the template leaves the rating buttons out, so only copy is wired.
+    await renderInto(actions, 'local_jedomi/local/sidebar/message_actions', {
+        strings: cfg.strings || {},
+        is_visitor: Boolean(cfg.is_visitor),
+    });
 
     const copy = actions.querySelector(Selectors.actions.copy);
     copy?.addEventListener('click', () => {
@@ -91,7 +95,7 @@ export const addMessageActions = async(wrap, text, messageId = '') => {
 };
 
 const saveFeedback = async(text, rating, messageId = '', comment = null) => {
-    // The feedback web service requires a login: visitors' ratings are not saved.
+    // Visitors get no rating buttons; the feedback web service refuses them as well.
     if (cfg.is_visitor) {
         return;
     }

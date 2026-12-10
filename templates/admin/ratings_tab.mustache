@@ -1,0 +1,79 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_jedomi/admin/ratings_tab
+
+    Ratings tab of the Jedomi settings: summary of the ratings that match the filters of the ratings report, and the
+    report (filters, sorting, pagination and download), newest first.
+
+    Classes required for JS:
+    * none
+
+    Data attributes required for JS:
+    * data-region="local_jedomi/admin/ratings" on the root
+    * data-indicator (total, good, bad, percentgood) on each summary value
+    * data-region="local_jedomi/admin/ratings/report" around the ratings report
+
+    Context variables required for this template:
+    * total int - Number of ratings that match the filters
+    * good int - Number of helpful ratings
+    * bad int - Number of ratings that need improvement
+    * percentgood string - Share of helpful ratings, formatted
+    * report string - HTML of the ratings report
+
+    Example context (json):
+    {
+        "total": 4, "good": 3, "bad": 1, "percentgood": "75.0%", "report": "<div></div>"
+    }
+}}
+<div class="local_jedomi-admin local_jedomi-admin-ratings_tab" data-region="local_jedomi/admin/ratings">
+    {{< local_jedomi/admin/card }}
+        {{$icon}}{{#pix}} i/star, core {{/pix}}{{/icon}}
+        {{$color}}amber{{/color}}
+        {{$title}}{{#str}} ratings_heading, local_jedomi {{/str}}{{/title}}
+        {{$subtitle}}{{#str}} ratings_desc, local_jedomi {{/str}}{{/subtitle}}
+        {{$body}}
+            <div class="row text-center mb-3" aria-live="polite">
+                <div class="col-md-3">
+                    <span class="badge badge-info bg-info local_jedomi-admin-stat" data-indicator="total">{{total}}</span>
+                    <div class="small text-muted mt-1">{{#str}} ratings_total, local_jedomi {{/str}}</div>
+                </div>
+                <div class="col-md-3">
+                    <span class="badge badge-success bg-success local_jedomi-admin-stat" data-indicator="good">{{good}}</span>
+                    <div class="small text-muted mt-1">{{#str}} ratings_count_good, local_jedomi {{/str}}</div>
+                </div>
+                <div class="col-md-3">
+                    <span class="badge badge-danger bg-danger local_jedomi-admin-stat" data-indicator="bad">{{bad}}</span>
+                    <div class="small text-muted mt-1">{{#str}} ratings_count_bad, local_jedomi {{/str}}</div>
+                </div>
+                <div class="col-md-3">
+                    <span class="badge badge-secondary bg-secondary local_jedomi-admin-stat" data-indicator="percentgood">{{percentgood}}</span>
+                    <div class="small text-muted mt-1">{{#str}} ratings_percentgood, local_jedomi {{/str}}</div>
+                </div>
+            </div>
+
+            <div data-region="local_jedomi/admin/ratings/report">
+                {{{report}}}
+            </div>
+        {{/body}}
+    {{/ local_jedomi/admin/card }}
+</div>
+{{#js}}
+require(['local_jedomi/admin/ratings'], function(Ratings) {
+    Ratings.init();
+});
+{{/js}}

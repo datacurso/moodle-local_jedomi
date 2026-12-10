@@ -17,7 +17,7 @@
 /**
  * Jedomi settings page: one tab per settings area, each rendered from a renderable and a template.
  *
- * Tabs: general, aiservice, courses, privacy, integrations, apis, agents, profiler and personalization.
+ * Tabs: general, aiservice, courses, privacy, integrations, apis, agents, profiler, personalization and ratings.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -46,6 +46,7 @@ use local_jedomi\output\admin\integrations_tab;
 use local_jedomi\output\admin\personalization_tab;
 use local_jedomi\output\admin\privacy_tab;
 use local_jedomi\output\admin\profiler_tab;
+use local_jedomi\output\admin\ratings_tab;
 use local_jedomi\reportbuilder\local\helpers\filtered_ids;
 use local_jedomi\reportbuilder\local\systemreports\agents as agents_report;
 use local_jedomi\reportbuilder\local\systemreports\query_log as query_log_report;
@@ -62,6 +63,7 @@ $tabs = [
     'agents' => 'tab_agents',
     'profiler' => 'tab_profiler',
     'personalization' => 'tab_personalization',
+    'ratings' => 'tab_ratings',
 ];
 $tab = optional_param('tab', 'general', PARAM_ALPHA);
 if (!array_key_exists($tab, $tabs)) {
@@ -251,6 +253,12 @@ switch ($tab) {
         }
         $form->set_data(personalization_settings_form::defaults(admin_settings_service::get_personalization_settings()));
         $content = new personalization_tab($form->render());
+        break;
+
+    case 'ratings':
+        // Read-only report of the ratings of logged-in users; the summary follows its filters, as the ratings module
+        // does when they change.
+        $content = ratings_tab::create($context);
         break;
 
     default:

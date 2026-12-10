@@ -13,7 +13,7 @@ Feature: Jedomi settings page
       | manager1 | manager | System       |           |
 
   @MDL-INT-020
-  Scenario: The administrator sees the nine tabs and the AI service tab right after General
+  Scenario: The administrator sees the ten tabs and the AI service tab right after General
     Given I log in as "admin"
     When I visit "/local/jedomi/admin_settings.php"
     Then I should see "General"
@@ -25,6 +25,7 @@ Feature: Jedomi settings page
     And I should see "Agents"
     And I should see "Query profiler"
     And I should see "Personalization"
+    And I should see "Ratings"
     And "//a[contains(@href, '/ai/provider/datacurso')]" "xpath_element" should not exist
     And "//a[contains(@href, 'tab=aiservice')]" "xpath_element" should exist
 
