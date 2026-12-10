@@ -29,6 +29,9 @@ require_once(__DIR__ . '/../../lib.php');
  * POST {url}/v1/chat/completions directly ({@see custom_api}), without the user id and outside the Datacurso credits,
  * consumption history and rate limit.
  * The messages are anonymised by the callers in the same way for both services.
+ * The request limit of the provider counts one question: the first round is counted and the following rounds of the
+ * same question are marked as follow-ups ({@see self::complete()}). A refusal is a \moodle_exception of the provider
+ * with the time to try again, which {@see error_message} turns into the message of the user.
  * Calls are not streamed: the client reads the whole answer.
  *
  * @package    local_jedomi
@@ -98,6 +101,9 @@ class client {
      * @param int|null $timeout Total request timeout in seconds; null for the AI request timeout of the settings
      *        ({@see self::configured_timeout()}), as the web chat and the CLI do.
      * @param float|null $temperature Sampling temperature; null for the model default.
+     * @param bool $followup True when this call is a further round of a question whose first round was already sent
+     *        (after a tool result, or the retry of an empty answer). It must come from the loop of the caller, never
+     *        from the browser: the request limit of the provider counts one question, not each round.
      * @return array{content: string, tool_calls: array, finish_reason: string, reasoning: string}
      * @throws \moodle_exception Provider errors (component aiprovider_datacurso), custom service errors (custom_error_*,
      *         ai_error_tools_unsupported), or an answer without choices.
@@ -107,7 +113,8 @@ class client {
         int $userid,
         array $tools = [],
         ?int $timeout = null,
-        ?float $temperature = null
+        ?float $temperature = null,
+        bool $followup = false
     ): array {
         $service = ai_service::get_active();
         $model = model_settings::get_model();
@@ -141,6 +148,10 @@ class client {
                 $response = ($this->customfactory)()->chat($payload, $timeout);
             } else {
                 $api = ($this->apifactory)($timeout);
+                if ($followup && method_exists($api, 'mark_follow_up_of_counted_flow')) {
+                    // Provider 1.10.x and later: the server counts the first round of a question and not the others.
+                    $api->mark_follow_up_of_counted_flow();
+                }
                 $response = $api->request('POST', self::PATH, $payload);
             }
         } catch (\moodle_exception $e) {

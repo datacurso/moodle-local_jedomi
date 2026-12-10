@@ -131,6 +131,35 @@ final class handler_test extends \advanced_testcase {
         $this->assertSame('tool', $second[2]['role']);
         $this->assertSame('call_1', $second[2]['tool_call_id']);
         $this->assertSame((int) get_admin()->id, $fake->calls[0]['userid']);
+        // One question counts one for the request limit: only the first round is not a follow-up.
+        $this->assertSame([false, true], array_column($fake->calls, 'followup'));
+    }
+
+    /**
+     * Request limit: a refused question reaches the chat with the time to try again, and nothing else is asked.
+     */
+    public function test_run_shows_the_request_limit_refusal_with_the_retry_time(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $resetat = time() + 7200;
+        $fake = new fake_ai_client();
+        $fake->enqueue_exception(new \aiprovider_datacurso\local\request_limit_exceeded($resetat));
+        client::set_instance_for_testing($fake);
+
+        $output = $this->capture(fn() => handler::run(
+            [['role' => 'user', 'content' => 'hi']],
+            'admin',
+            (int) get_admin()->id
+        ));
+
+        $events = $this->events($output);
+        $this->assertCount(1, $events);
+        $this->assertSame('rate_limited', $events[0]['error']['code']);
+        $this->assertSame(
+            get_string('ai_error_ratelimit', 'local_jedomi', userdate($resetat, get_string('strftimedatetime', 'langconfig'))),
+            $events[0]['error']['message']
+        );
+        $this->assertCount(1, $fake->calls);
     }
 
     /**
