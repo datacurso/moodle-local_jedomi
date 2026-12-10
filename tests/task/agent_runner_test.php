@@ -150,6 +150,9 @@ final class agent_runner_test extends \advanced_testcase {
      * waits for the time the limit reopens and keeps the message with that time as its last error.
      */
     public function test_agent_refused_by_the_request_limit_waits_and_is_not_a_failure(): void {
+        if (!class_exists(\aiprovider_datacurso\local\request_limit_exceeded::class)) {
+            $this->markTestSkipped('Needs an AI Provider that refuses requests over the limit before sending.');
+        }
         global $DB;
         $this->resetAfterTest();
         $creator = $this->getDataGenerator()->create_user();
