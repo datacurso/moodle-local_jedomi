@@ -218,8 +218,8 @@ delivers again (same `update_id`) is acknowledged and not processed twice.
 
 The secrets of Jedomi are stored encrypted with the encryption key of the site, kept in dataroot: the bot token, the
 API key of the custom AI service, the webhook secret, the secret that signs the chat permission tokens and the HMAC
-secret of the companion web service. The permission token secret is never shown in the General
-tab: leave the field empty to keep it, or type a new one to replace it.
+secret of the companion web service. The permission token secret is generated automatically when the plugin is
+installed and is not a field of the settings page; it is never shown.
 
 ## Telegram link security
 

@@ -70,8 +70,6 @@ class admin_settings_service {
     /**
      * Save the settings of the General tab.
      *
-     * @param string $sptsecret New secret used to sign the chat permission tokens, saved encrypted; empty (or only
-     *        blanks) keeps the stored secret.
      * @param int|null $slowms Slow query threshold in milliseconds; null keeps the current value.
      * @param int|null $retentiondays Days the profiler records are kept; null keeps the current value.
      * @param int|null $sqlrowlimitweb Rows a query of the web chat returns at most, kept within the accepted range; null
@@ -89,7 +87,6 @@ class admin_settings_service {
      * @return void
      */
     public static function save_general_settings(
-        string $sptsecret,
         ?int $slowms = null,
         ?int $retentiondays = null,
         ?int $sqlrowlimitweb = null,
@@ -99,9 +96,6 @@ class admin_settings_service {
         ?int $faqglossarycmid = null,
         ?string $supportchannels = null
     ): void {
-        if (trim($sptsecret) !== '') {
-            \local_jedomi\local\secret_store::set('spt_secret', $sptsecret);
-        }
         if ($slowms !== null) {
             set_config('profiler_slow_ms', max(1, $slowms), 'local_jedomi');
         }

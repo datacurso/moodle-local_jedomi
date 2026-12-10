@@ -27,19 +27,19 @@ namespace local_jedomi\form;
  */
 final class general_settings_form_test extends \advanced_testcase {
     /**
-     * MDL-UNIT-012: a submitted form returns the permission token secret as sent.
+     * MDL-UNIT-012: a submitted form returns its values and no permission token secret.
      *
      * @return void
      */
     public function test_submitted_values_are_returned(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        general_settings_form::mock_submit(['spt_secret' => 's3cret', 'profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
+        general_settings_form::mock_submit(['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
             'sql_row_limit_web' => 250, 'chat_rate_limit' => 20]);
 
         $data = (new general_settings_form())->get_data();
 
-        $this->assertSame('s3cret', $data->spt_secret);
+        $this->assertObjectNotHasProperty('spt_secret', $data);
         $this->assertSame(250, $data->sql_row_limit_web);
         $this->assertSame('20', $data->chat_rate_limit);
     }
@@ -54,7 +54,7 @@ final class general_settings_form_test extends \advanced_testcase {
         $this->setAdminUser();
         $glossary = $this->getDataGenerator()->create_module('glossary', ['course' => SITEID, 'name' => 'Preguntas']);
         $this->assertArrayHasKey((int) $glossary->cmid, \local_jedomi\local\faq::glossary_options());
-        general_settings_form::mock_submit(['spt_secret' => 's', 'profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
+        general_settings_form::mock_submit(['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
             'sql_row_limit_web' => 100, 'chat_rate_limit' => 10, 'catalogue_upcoming_days' => 90,
             'faq_glossary_cmid' => $glossary->cmid, 'support_channels' => 'Mail help@example.org']);
 
@@ -66,37 +66,27 @@ final class general_settings_form_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-UNIT-013: the help of the permission token secret explains its purpose and the effect of changing it, in English
-     * and in Spanish, without mentioning retired components.
+     * MDL-UNIT-013: the permission token secret is generated automatically, so the form no longer shows a field nor a
+     * Security card for it, and its strings are gone; the secret itself keeps working.
      *
      * @return void
      */
-    public function test_secret_help_does_not_mention_retired_components(): void {
-        global $CFG;
+    public function test_permission_token_secret_is_not_shown(): void {
         $this->resetAfterTest();
-        // The test dataroot has no language packs: a minimal langconfig lets the string manager read lang/es.
-        check_dir_exists($CFG->dataroot . '/lang/es');
-        file_put_contents(
-            $CFG->dataroot . '/lang/es/langconfig.php',
-            "<?php\n\$string['thislanguage'] = 'Español';\n\$string['parentlanguage'] = '';\n"
-        );
-        get_string_manager()->reset_caches();
+        $this->setAdminUser();
 
-        $expected = [
-            'en' => ['generated automatically', 'stored in moodle', 'does not need to be set', 'invalidates', 'reload',
-                'never shown', 'leave the field empty'],
-            'es' => ['genera automáticamente', 'guarda en moodle', 'no hace falta configurarlo', 'invalida', 'recargar',
-                'nunca se muestra', 'deje el campo vacío'],
-        ];
-        foreach ($expected as $lang => $phrases) {
-            $help = \core_text::strtolower(get_string_manager()->get_string('spt_secret_help', 'local_jedomi', null, $lang));
-            foreach ($phrases as $phrase) {
-                $this->assertStringContainsString($phrase, $help, "$lang help must say: $phrase");
-            }
-            foreach (['gateway', 'pasarela', 'n8n', 'external service', 'servicio externo'] as $retired) {
-                $this->assertStringNotContainsString($retired, $help, "$lang help mentions a retired component");
-            }
+        $form = new general_settings_form();
+        ob_start();
+        $form->display();
+        $html = ob_get_clean();
+
+        $this->assertStringNotContainsString('spt_secret', $html);
+        $this->assertStringNotContainsString('securityheader', $html);
+        $this->assertStringNotContainsString('Permission token secret', $html);
+        foreach (['spt_secret', 'spt_secret_help', 'security_heading', 'security_heading_help'] as $string) {
+            $this->assertFalse(get_string_manager()->string_exists($string, 'local_jedomi'), $string);
         }
+        $this->assertNotSame('', \local_jedomi_get_spt_secret(), 'The secret is still generated');
     }
 
     /**
@@ -109,7 +99,6 @@ final class general_settings_form_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         general_settings_form::mock_submit([
-            'spt_secret' => 's3cret',
             'profiler_slow_ms' => 1000,
             'profiler_retention_days' => 30,
             'collect_training_data' => 1,
@@ -141,7 +130,7 @@ final class general_settings_form_test extends \advanced_testcase {
         $this->setAdminUser();
         $form = new general_settings_form();
 
-        $errors = $form->validation(['spt_secret' => 's', 'profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
+        $errors = $form->validation(['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
             'sql_row_limit_web' => $value], []);
 
         if ($valid) {
@@ -183,7 +172,7 @@ final class general_settings_form_test extends \advanced_testcase {
         $this->setAdminUser();
         $form = new general_settings_form();
 
-        $errors = $form->validation(['spt_secret' => 's', 'profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
+        $errors = $form->validation(['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
             'sql_row_limit_web' => 100, 'chat_rate_limit' => $value], []);
 
         if ($valid) {
@@ -225,11 +214,11 @@ final class general_settings_form_test extends \advanced_testcase {
         $this->setAdminUser();
         $form = new general_settings_form();
 
-        $errors = $form->validation(['spt_secret' => 's', 'profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
+        $errors = $form->validation(['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
             'sql_row_limit_web' => 100, 'chat_rate_limit' => $value], []);
         $this->assertSame(get_string('chat_rate_limit_invalid', 'local_jedomi'), $errors['chat_rate_limit']);
 
-        general_settings_form::mock_submit(['spt_secret' => 's', 'profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
+        general_settings_form::mock_submit(['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30,
             'sql_row_limit_web' => 100, 'chat_rate_limit' => $value]);
         $this->assertNull((new general_settings_form())->get_data());
     }

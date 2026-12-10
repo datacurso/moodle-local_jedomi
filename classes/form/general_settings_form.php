@@ -28,8 +28,8 @@ global $CFG;
 require_once($CFG->libdir . '/formslib.php');
 
 /**
- * Form of the General tab of the Jedomi settings: the session token secret, the query profiler settings, the row limit
- * of the queries of the web chat and the messages per user and minute of the web chat.
+ * Form of the General tab of the Jedomi settings: the query profiler settings, the row limit of the queries of the web
+ * chat, the messages per user and minute of the web chat, the visitor limits, the course catalogue and the FAQ.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -45,19 +45,6 @@ class general_settings_form extends \moodleform {
      */
     protected function definition(): void {
         $mform = $this->_form;
-
-        $this->add_card_start(
-            'securityheader',
-            get_string('security_heading', 'local_jedomi'),
-            get_string('security_heading_help', 'local_jedomi'),
-            'i/lock',
-            'red'
-        );
-        $mform->addElement('passwordunmask', 'spt_secret', get_string('spt_secret', 'local_jedomi'));
-        $mform->setType('spt_secret', PARAM_TEXT);
-        $mform->addElement('static', 'spt_secret_help', '', get_string('spt_secret_help', 'local_jedomi'));
-
-        $this->add_card_end();
 
         $this->add_card_start(
             'profilerheader',

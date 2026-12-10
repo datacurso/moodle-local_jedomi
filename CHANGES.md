@@ -76,6 +76,8 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - Privacy provider: the locations of the retired provider (conversations, speech and files) are no longer declared; the
   custom AI service and its document service remain declared
 - The README describes the standalone build
+- The General tab no longer shows the "Permission token secret" field nor its Security card: the secret is generated
+  automatically and an existing one keeps being used
 
 ### Removed
 

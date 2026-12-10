@@ -77,7 +77,7 @@ final class admin_settings_service_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-UNIT-012: general settings default to an empty secret and no longer carry a training data option.
+     * MDL-UNIT-012: general settings carry no secret and no longer carry a training data option.
      *
      * @return void
      */
@@ -95,19 +95,15 @@ final class admin_settings_service_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-UNIT-012: saving the general settings stores the secret and nothing about training data.
+     * MDL-UNIT-012: saving the general settings stores nothing about training data.
      *
      * @return void
      */
     public function test_save_general_settings(): void {
         $this->resetAfterTest();
 
-        admin_settings_service::save_general_settings('s3cret');
+        admin_settings_service::save_general_settings();
 
-        $stored = (string) get_config('local_jedomi', 'spt_secret');
-        $this->assertTrue(\local_jedomi\local\secret_store::is_encrypted($stored), 'JEDOMI-SEC-010: stored encrypted');
-        $this->assertStringNotContainsString('s3cret', $stored);
-        $this->assertSame('s3cret', \local_jedomi\local\secret_store::get('spt_secret'));
         $this->assertFalse(get_config('local_jedomi', 'collect_training_data'));
         $this->assertSame(
             ['profiler_slow_ms' => 1000, 'profiler_retention_days' => 30, 'sql_row_limit_web' => 100,
@@ -126,13 +122,13 @@ final class admin_settings_service_test extends \advanced_testcase {
     public function test_save_general_settings_saves_the_catalogue_window_within_its_range(): void {
         $this->resetAfterTest();
 
-        admin_settings_service::save_general_settings('', null, null, null, null, [], 30);
+        admin_settings_service::save_general_settings(null, null, null, null, [], 30);
         $this->assertSame(30, admin_settings_service::get_general_settings()['catalogue_upcoming_days']);
-        admin_settings_service::save_general_settings('', null, null, null, null, [], 99999);
+        admin_settings_service::save_general_settings(null, null, null, null, [], 99999);
         $this->assertSame(730, admin_settings_service::get_general_settings()['catalogue_upcoming_days']);
-        admin_settings_service::save_general_settings('', null, null, null, null, [], 0);
+        admin_settings_service::save_general_settings(null, null, null, null, [], 0);
         $this->assertSame(1, admin_settings_service::get_general_settings()['catalogue_upcoming_days']);
-        admin_settings_service::save_general_settings('');
+        admin_settings_service::save_general_settings();
         $this->assertSame(1, admin_settings_service::get_general_settings()['catalogue_upcoming_days']);
     }
 
@@ -146,17 +142,17 @@ final class admin_settings_service_test extends \advanced_testcase {
         $glossary = $this->getDataGenerator()->create_module('glossary', ['course' => SITEID]);
         $page = $this->getDataGenerator()->create_module('page', ['course' => SITEID]);
 
-        admin_settings_service::save_general_settings('', null, null, null, null, [], null, $glossary->cmid, ' <b>Call</b> 123 ');
+        admin_settings_service::save_general_settings(null, null, null, null, [], null, $glossary->cmid, ' <b>Call</b> 123 ');
         $settings = admin_settings_service::get_general_settings();
         $this->assertSame((int) $glossary->cmid, $settings['faq_glossary_cmid']);
         $this->assertSame('Call 123', $settings['support_channels']);
 
-        admin_settings_service::save_general_settings('');
+        admin_settings_service::save_general_settings();
         $settings = admin_settings_service::get_general_settings();
         $this->assertSame((int) $glossary->cmid, $settings['faq_glossary_cmid']);
         $this->assertSame('Call 123', $settings['support_channels']);
 
-        admin_settings_service::save_general_settings('', null, null, null, null, [], null, $page->cmid, str_repeat('x', 3000));
+        admin_settings_service::save_general_settings(null, null, null, null, [], null, $page->cmid, str_repeat('x', 3000));
         $settings = admin_settings_service::get_general_settings();
         $this->assertSame(0, $settings['faq_glossary_cmid'], 'A module that is not a glossary is not accepted');
         $this->assertSame(2000, \core_text::strlen($settings['support_channels']));
@@ -170,7 +166,7 @@ final class admin_settings_service_test extends \advanced_testcase {
     public function test_save_general_settings_saves_the_visitor_limits_within_their_ranges(): void {
         $this->resetAfterTest();
 
-        admin_settings_service::save_general_settings('', null, null, null, null, ['session' => 5, 'ip' => -3, 'global' => 0,
+        admin_settings_service::save_general_settings(null, null, null, null, ['session' => 5, 'ip' => -3, 'global' => 0,
             'chars' => 999999]);
         $saved = admin_settings_service::get_general_settings();
         $this->assertSame(5, $saved['visitor_limit_session']);
@@ -178,21 +174,21 @@ final class admin_settings_service_test extends \advanced_testcase {
         $this->assertSame(0, $saved['visitor_limit_global']);
         $this->assertSame(4000, $saved['visitor_max_chars']);
 
-        admin_settings_service::save_general_settings('', null, null, null, null, ['chars' => 0]);
+        admin_settings_service::save_general_settings(null, null, null, null, ['chars' => 0]);
         $this->assertSame(1, admin_settings_service::get_general_settings()['visitor_max_chars']);
         $this->assertSame(5, admin_settings_service::get_general_settings()['visitor_limit_session']);
     }
 
     /**
-     * JEDOMI-SEC-010: the permission token secret is never sent to the form, an empty field keeps the stored secret and
-     * a new one replaces it.
+     * JEDOMI-SEC-010: the permission token secret is generated automatically: it is never sent to the form and saving the
+     * General tab keeps it.
      *
      * @return void
      */
-    public function test_general_settings_never_show_the_secret_and_empty_keeps_it(): void {
+    public function test_general_settings_never_show_nor_change_the_secret(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        admin_settings_service::save_general_settings('kept-spt-secret');
+        \local_jedomi\local\secret_store::set('spt_secret', 'kept-spt-secret');
 
         $settings = admin_settings_service::get_general_settings();
         $this->assertArrayNotHasKey('spt_secret', $settings);
@@ -202,13 +198,9 @@ final class admin_settings_service_test extends \advanced_testcase {
         $this->assertStringNotContainsString('kept-spt-secret', $html);
         $this->assertStringNotContainsString((string) get_config('local_jedomi', 'spt_secret'), $html);
 
-        admin_settings_service::save_general_settings('');
-        $this->assertSame('kept-spt-secret', \local_jedomi\local\secret_store::get('spt_secret'), 'An empty field keeps it');
-        admin_settings_service::save_general_settings('  ');
-        $this->assertSame('kept-spt-secret', \local_jedomi\local\secret_store::get('spt_secret'), 'Blanks keep it too');
-
-        admin_settings_service::save_general_settings('new-spt-secret');
-        $this->assertSame('new-spt-secret', \local_jedomi\local\secret_store::get('spt_secret'));
+        admin_settings_service::save_general_settings(250, 7, 300, 20, ['session' => 5], 30, 0, 'Mail us');
+        $this->assertSame('kept-spt-secret', \local_jedomi\local\secret_store::get('spt_secret'), 'Saving keeps it');
+        $this->assertSame('kept-spt-secret', \local_jedomi_get_spt_secret());
     }
 
     /**
@@ -219,15 +211,15 @@ final class admin_settings_service_test extends \advanced_testcase {
     public function test_save_general_settings_stores_the_web_row_limit(): void {
         $this->resetAfterTest();
 
-        admin_settings_service::save_general_settings('s3cret', null, null, 300);
+        admin_settings_service::save_general_settings(null, null, 300);
         $this->assertSame(300, admin_settings_service::get_general_settings()['sql_row_limit_web']);
         $this->assertSame(300, \local_jedomi\local\query_runner::row_limit('web'));
 
-        admin_settings_service::save_general_settings('s3cret', null, null, 5000);
+        admin_settings_service::save_general_settings(null, null, 5000);
         $this->assertSame(1000, admin_settings_service::get_general_settings()['sql_row_limit_web']);
 
         // Saving without it keeps the saved value.
-        admin_settings_service::save_general_settings('s3cret', 500, 10);
+        admin_settings_service::save_general_settings(500, 10);
         $this->assertSame(1000, admin_settings_service::get_general_settings()['sql_row_limit_web']);
     }
 
@@ -240,23 +232,23 @@ final class admin_settings_service_test extends \advanced_testcase {
     public function test_save_general_settings_stores_the_chat_rate_limit(): void {
         $this->resetAfterTest();
 
-        admin_settings_service::save_general_settings('s3cret', null, null, null, 30);
+        admin_settings_service::save_general_settings(null, null, null, 30);
         $this->assertSame(30, admin_settings_service::get_general_settings()['chat_rate_limit']);
         $this->assertSame(30, chat_rate_limit_service::per_minute());
 
-        admin_settings_service::save_general_settings('s3cret', null, null, null, 0);
+        admin_settings_service::save_general_settings(null, null, null, 0);
         $this->assertSame(0, admin_settings_service::get_general_settings()['chat_rate_limit']);
 
-        admin_settings_service::save_general_settings('s3cret', null, null, null, 500);
+        admin_settings_service::save_general_settings(null, null, null, 500);
         $this->assertSame(120, admin_settings_service::get_general_settings()['chat_rate_limit']);
 
         // A negative value never turns the limit off: it falls back to the default, as per_minute() reads it.
-        admin_settings_service::save_general_settings('s3cret', null, null, null, -5);
+        admin_settings_service::save_general_settings(null, null, null, -5);
         $this->assertSame(10, admin_settings_service::get_general_settings()['chat_rate_limit']);
 
         // Saving without it keeps the saved value.
-        admin_settings_service::save_general_settings('s3cret', null, null, null, 0);
-        admin_settings_service::save_general_settings('s3cret', null, null, 200);
+        admin_settings_service::save_general_settings(null, null, null, 0);
+        admin_settings_service::save_general_settings(null, null, 200);
         $this->assertSame(0, admin_settings_service::get_general_settings()['chat_rate_limit']);
     }
 
@@ -268,7 +260,7 @@ final class admin_settings_service_test extends \advanced_testcase {
     public function test_save_general_settings_stores_the_profiler_settings(): void {
         $this->resetAfterTest();
 
-        admin_settings_service::save_general_settings('s3cret', 250, 7);
+        admin_settings_service::save_general_settings(250, 7);
 
         $settings = admin_settings_service::get_general_settings();
         $this->assertSame(250, $settings['profiler_slow_ms']);

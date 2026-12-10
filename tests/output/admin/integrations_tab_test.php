@@ -296,7 +296,7 @@ final class integrations_tab_test extends \advanced_testcase {
             $this->assertStringContainsString(get_string($heading, 'local_jedomi'), $html);
             $this->assertStringContainsString('Telegram', $strings->get_string($heading, 'local_jedomi', null, 'en'));
         }
-        $this->assertStringNotContainsString(get_string('security_heading', 'local_jedomi'), $html);
+        $this->assertStringNotContainsString('securityheader', $html);
         $this->assertNotSame(
             $strings->get_string('telegram_cooldown', 'local_jedomi', null, 'en'),
             $strings->get_string('telegram_gateway_timeout', 'local_jedomi', null, 'en')
