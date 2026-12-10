@@ -158,6 +158,16 @@ About the custom service:
 - When a request fails, the user sees the same message as with the Datacurso service, and the technical log keeps the
   HTTP status, cURL error number or refusal reason, never the key or the answer.
 
+## Web chat
+
+- The header shows where the user is ("About: <course>", with the full name in a tooltip), an options menu with "New
+  conversation" (asks for confirmation only when the conversation has messages) and "Download conversation" (a plain
+  text file with the date, the site, the course and the time of every message), the half and full width buttons and a
+  close button that looks the same in every theme.
+- The quick actions row can be hidden and shown; the choice is kept for the user.
+- Each answer can be rated as helpful or as needing improvement, with an optional comment; the ratings are listed in
+  the Feedback tab.
+
 ## Personalization
 
 The Personalization tab of the Jedomi settings (site configuration permission) sets:
@@ -308,14 +318,21 @@ new table is allowed.
 
 The lists of the settings are Moodle system reports (Report Builder), so they share the same filters, sorting, paging and
 row selection: the agents (Agents tab), the profiled queries (Query profiler tab), the web service functions of a role
-(APIs tab) and the database tables (Tables tab). In the APIs tab the role is chosen with the buttons above the report; the
-report shows each function with its description, component, type (read or write) and whether the role may call it, filters
+(APIs tab), the database tables (Tables tab) and the rated answers (Feedback tab). Every filter of these lists is in the
+"Filters" menu of the report, with no filter forms above the table. In the APIs tab the role is chosen with the "Role"
+filter of that menu (a link with `role=<role>` opens the list of that role); the report shows each function with its description, component, type (read or write) and whether the role may call it, filters
 by component, type, name and enabled state, and "Enable selected" and "Disable selected" act on the ticked rows (enabling a
 selection that has functions that change data first shows them and asks for a confirmation), next to "Enable all" and
 "Disable all" for a whole component. The enabled state and the type come from lists, not from table columns, so they are
 turned into SQL `IN` lists of function names; the list of database tables is not a database table either, so the report
 reads one constant row per table through a `UNION ALL`, which MySQL, MariaDB and PostgreSQL accept. The selection acts on the
 rows of the page shown.
+
+On screens narrower than 1400 px the settings keep the table first: the tabs stay on one line and scroll sideways, the
+cards use less space, and in the Agents, Feedback and Query profiler tabs the figures and charts come after the table.
+
+The Feedback tab (site configuration permission) lists every answer users rated as helpful or as needing improvement,
+with the user, the date, the rating, the optional comment and the rated answer, plus the totals of the filtered rows.
 
 The details of an agent are the one exception: they are a sheet of one record (its name, creator, status, schedule, context,
 instruction, last result and approved writes) opened in a modal, not a list of rows, so Report Builder, which lists rows, does not apply to it.
@@ -369,6 +386,20 @@ An excluded course is outside Jedomi, not only without the panel:
 - **Site administrators and users who manage every course**: excluded courses are also left out of their course-level
   tools (web service calls naming a course, `document_read`, agents). Their SQL is site-wide, with no course allowlist,
   and is not limited by the course exclusion.
+
+## Answers inside a course
+
+The level sets how strictly Jedomi answers students inside a course; teachers and managers are not limited:
+
+- **Course only**: answers only with the content of the course; if the question is not in the course, it says so.
+- **Course first** (the default): uses the course first; when it answers from general knowledge, it says so with a
+  notice.
+- **Open**: answers with general knowledge, without notices.
+
+The site default is set in the Course availability tab. Each course can set its own level in the "Jedomi" link of its
+"More" menu, shown to users who can update the course settings (`moodle/course:update`). The level is applied in the
+code, not only in the instructions to the AI: it sets the temperature of the request and replaces or marks the answers
+that do not come from the course.
 
 ## Web chat usage limits
 
