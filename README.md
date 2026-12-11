@@ -385,6 +385,8 @@ An excluded course is outside Jedomi, not only without the panel:
 - **Agents**: an agent cannot be saved, nor previewed, in a context of an excluded course. An existing agent whose
   context is in an excluded course does not run: it stays enabled, its last error says why and it runs again at its
   next hour once the course is back in Jedomi. An agent of a user whose role drops runs with the lower role.
+- **Grade notifications**: a graded assignment in an excluded course is not notified on Telegram. The check runs when
+  the queued task runs, so excluding a course also stops the notifications already queued for it.
 - **Site administrators and users who manage every course**: excluded courses are also left out of their course-level
   tools (web service calls naming a course, `document_read`, agents). Only the SQL of site administrators is site-wide,
   with no course allowlist, and is not limited by the course exclusion; managers and site-level course editors go
