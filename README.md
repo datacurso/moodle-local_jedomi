@@ -258,7 +258,9 @@ site), and the source IP address is kept only for requests rejected for security
 keeps the five previous files (about 30 MB in total), so the oldest entries are removed as new ones are written; an
 administrator can delete the files at any time. The log is declared in the privacy registry of the site. Errors are
 logged with their class and error code, never their message, which can quote a query or personal data; the user sees a
-generic message with a reference that finds the entry.
+generic message with a reference that finds the entry. A PHP error of an AI call (a missing class of the service
+client, a type error) is logged as `AI_ERROR` with the code `php_error`, its class and where it was raised, without its
+message.
 
 Each tool call of a Telegram conversation is logged as `[GATELOOP] tool` with the tool name, how it ended (`ok`,
 `error`, `held`, `refused`), its machine error code and the web service or admin setting it targets, never its

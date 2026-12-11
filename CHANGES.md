@@ -64,6 +64,8 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - Each tool call of a Telegram conversation is logged as `[GATELOOP] tool` with the tool name, how it ended (`ok`,
   `error`, `held`, `refused`), its machine error code and the web service or admin setting it targets, never its
   arguments, its result or the text of its error
+- PHP errors in AI calls (a missing class of the service client, a type error) are logged as `AI_ERROR` with the code
+  `php_error`, their class and their location, without the message content
 - `safe_error::where()` gives the file, relative to the Moodle root, and the line where an exception was raised, for
   the technical log
 

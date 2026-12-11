@@ -147,6 +147,16 @@ class client {
                 'duration_ms' => (int) round((microtime(true) - $start) * 1000),
             ] + error_message::log_detail($e));
             throw $e;
+        } catch (\Throwable $e) {
+            // A PHP error (a missing class of the service client, a type error) is logged with its class and where it
+            // was raised, never with its message, which may hold data.
+            \local_jedomi_log('AI_ERROR', [
+                'code' => 'php_error',
+                'component' => get_class($e),
+                'duration_ms' => (int) round((microtime(true) - $start) * 1000),
+                'where' => \local_jedomi\local\safe_error::where($e),
+            ]);
+            throw $e;
         }
 
         $choice = $response['choices'][0] ?? null;

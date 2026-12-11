@@ -134,6 +134,36 @@ final class log_privacy_test extends \advanced_testcase {
         $this->assertStringNotContainsString(self::ERRORBODY, $log);
     }
     /**
+     * A failure of the AI call that is not a Moodle exception (a PHP error of the service client, such as a missing
+     * class) is logged as AI_ERROR with the code php_error, its class and the file and line where it was raised, so it
+     * can be diagnosed, and is raised again. Its message is never logged, because it may hold data.
+     */
+    public function test_a_php_error_of_the_ai_call_is_logged_without_its_message(): void {
+        $this->resetAfterTest();
+        set_config('ai_service', ai_service::CUSTOM, 'local_jedomi');
+        @unlink($this->log_path());
+        $line = __LINE__ + 2;
+        $client = new client(static function (): custom_api {
+            throw new \Error(self::ERRORBODY);
+        });
+
+        try {
+            $client->complete([['role' => 'user', 'content' => 'hi']], (int) get_admin()->id, [], 10);
+            $this->fail('The error must be raised again');
+        } catch (\Error $e) {
+            $this->assertSame(self::ERRORBODY, $e->getMessage());
+        }
+
+        $log = (string) file_get_contents($this->log_path());
+        $this->assertMatchesRegularExpression(
+            '~AI_ERROR \| \{"code":"php_error","component":"Error"[^\n]*"where":"local/jedomi/tests/ai/log_privacy_test\.php:'
+                . $line . '"~',
+            $log
+        );
+        $this->assertStringNotContainsString(self::ERRORBODY, $log);
+    }
+
+    /**
      * Run one web chat question as the administrator over the given AI double, discarding the stream.
      *
      * @param fake_ai_client $fake AI double.
