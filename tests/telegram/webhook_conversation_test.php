@@ -1241,4 +1241,35 @@ final class webhook_conversation_test extends \advanced_testcase {
         $this->confirm_held('779000091', $callbackid);
         $this->assertSame('Original name', $DB->get_field('course', 'fullname', ['id' => $course->id]));
     }
+
+    /**
+     * With two critical actions waiting, the confirmation word alone runs neither (it would run one the user did not
+     * choose): the user is told to cancel with its button each action not wanted and to send the word again, which
+     * then runs the only one left.
+     */
+    public function test_word_with_two_critical_actions_runs_none(): void {
+        global $DB;
+        [$first, $cancelfirst] = $this->held_agent_deletion('779000103');
+        [$second] = $this->held_agent_deletion('779000103');
+        $this->assertSame(2, $DB->count_records('local_jedomi_telegram_pending_actions'));
+        $calls = count($this->ai->calls);
+
+        $this->say('779000103', $this->keyword());
+
+        $this->assertSame($calls, count($this->ai->calls), 'The word does not reach the AI');
+        $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $first]));
+        $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $second]));
+        $this->assertSame(2, $DB->count_records('local_jedomi_telegram_pending_actions'));
+        $this->assertSame(
+            get_string('confirm_keyword_several', 'local_jedomi', $this->keyword()),
+            end($this->telegram->sent)['text']
+        );
+
+        $this->press('779000103', $cancelfirst);
+        $this->say('779000103', $this->keyword());
+
+        $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $first]), 'The cancelled action never runs');
+        $this->assertFalse($DB->record_exists('local_jedomi_agents', ['id' => $second]), 'The one left runs');
+        $this->assertSame(0, $DB->count_records('local_jedomi_telegram_pending_actions'));
+    }
 }

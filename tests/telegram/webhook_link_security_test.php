@@ -431,6 +431,64 @@ final class webhook_link_security_test extends \advanced_testcase {
     }
 
     /**
+     * Callback data of the buttons sent to the chat that start with a prefix.
+     *
+     * @param string $prefix Prefix of the callback data, such as 'cancel:'.
+     * @return string[]
+     */
+    private function sent_buttons(string $prefix): array {
+        $buttons = array_merge([], ...array_map(
+            static fn(array $m): array => array_column($m['replymarkup']['inline_keyboard'][0] ?? [], 'callback_data'),
+            $this->telegram->sent
+        ));
+        return array_values(array_filter($buttons, static fn(string $d): bool => str_starts_with($d, $prefix)));
+    }
+
+    /**
+     * Decision 7: with two actions waiting for the PIN, a right PIN runs none, so an action the user did not choose
+     * never runs; the user cancels the unwanted one with its button and sends the PIN again. A wrong PIN still counts.
+     */
+    public function test_pin_with_two_actions_waiting_runs_none(): void {
+        global $DB;
+        set_config('telegram_require_pin', 1, 'local_jedomi');
+        $adminid = (int) get_admin()->id;
+        $this->link($adminid, '784000018');
+        telegram_pin_service::set_pin($adminid, self::PIN);
+        $first = $this->ask_to_delete_an_agent('784000018');
+        $cancelfirst = $this->sent_buttons('cancel:');
+        $this->assertCount(1, $cancelfirst, 'The PIN card has the cancel button');
+        $second = $this->ask_to_delete_an_agent('784000018');
+        $this->assertSame(2, $DB->count_records('local_jedomi_telegram_pending_actions'));
+        $calls = count($this->ai->calls);
+
+        $this->say('784000018', '000000');
+        $this->assertSame(1, (int) $DB->get_field('local_jedomi_telegram_links', 'pinfailures', ['userid' => $adminid]));
+        $this->assertSame(
+            get_string('telegram_pin_wrong', 'local_jedomi', telegram_pin_service::MAX_ATTEMPTS - 1),
+            end($this->telegram->sent)['text']
+        );
+
+        $this->say('784000018', self::PIN);
+        $this->assertSame($calls, count($this->ai->calls), 'The PIN does not reach the AI');
+        $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $first]));
+        $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $second]));
+        $this->assertSame(2, $DB->count_records('local_jedomi_telegram_pending_actions'), 'No action is consumed');
+        $this->assertSame(get_string('confirm_pin_several', 'local_jedomi'), end($this->telegram->sent)['text']);
+        $link = $DB->get_record('local_jedomi_telegram_links', ['userid' => $adminid]);
+        $this->assertSame(0, (int) $link->pinfailures, 'A right PIN is not counted as a failure');
+        $this->assertSame(0, (int) $link->pinlockeduntil, 'Nothing is locked');
+
+        webhook_handler::handle(['callback_query' => ['id' => 'cb-018', 'data' => $cancelfirst[0],
+            'message' => ['message_id' => self::MESSAGEID, 'chat' => ['id' => '784000018', 'type' => 'private']]]]);
+        $this->say('784000018', self::PIN);
+
+        $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $first]), 'The cancelled action never runs');
+        $this->assertFalse($DB->record_exists('local_jedomi_agents', ['id' => $second]), 'The one left runs');
+        $this->assertSame(0, $DB->count_records('local_jedomi_telegram_pending_actions'));
+        $this->assertSame(get_string('confirm_done', 'local_jedomi'), end($this->telegram->sent)['text']);
+    }
+
+    /**
      * RISK-001: the message with the PIN is deleted from the chat right after it is read, right or wrong; a failed
      * deletion is logged and the PIN is still checked.
      */

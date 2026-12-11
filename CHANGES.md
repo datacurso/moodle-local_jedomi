@@ -92,6 +92,9 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - The welcome message greets a visitor with a neutral word ("visitor") instead of leaving "Hi, !" when it uses `{username}` or `{firstname}`
 - The permission tests of the Agents and Query profiler reports use the exception class of Moodle 4.4
 - The Telegram handler frees the chat when Jedomi is disabled while a tool loop is running
+- A right Telegram PIN or the confirmation word with two or more actions waiting in the chat runs none of them, so an
+  action the user did not choose never runs; the user is asked to cancel with its button each action not wanted and
+  to send the PIN or the word again (new strings `confirm_pin_several` and `confirm_keyword_several`)
 - Grade notifications are no longer sent on Telegram for assignments of courses excluded from Jedomi; the queued task
   checks the course when it runs and completes without a retry
 

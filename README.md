@@ -232,7 +232,11 @@ installed and is not a field of the settings page; it is never shown.
   writes; after a right PIN it is not asked again for 15 minutes, but every write is still shown with its card and
   runs only after the Confirm button (or the confirmation word for critical writes). Three wrong PINs lock their Telegram
   writes for 15 minutes. Until the PIN is set their writes are refused with a link to set it; queries keep working.
-  Relinking the chat, or a revocation, removes the PIN.
+  Relinking the chat, or a revocation, removes the PIN. A right PIN runs the action only when it is the only one
+  waiting in the chat; with two or more waiting it runs none of them (a wrong PIN still counts toward the lock).
+- **Confirmation word**: the word confirms a critical action only when it is the only one waiting in the chat. With
+  two or more waiting, it runs none of them: the user cancels with its button each action not wanted and sends the
+  word again.
 
 ## Anonymisation
 

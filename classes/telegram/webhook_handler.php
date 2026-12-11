@@ -473,12 +473,23 @@ class webhook_handler {
                 return;
             }
         } else if (pending_action_service::is_confirm_keyword($text)) {
-            // The confirmation word confirms the newest critical action of the chat that waits for it.
-            $critical = self::waiting_critical_action($chatid);
-            if ($critical !== null) {
+            // The confirmation word confirms the only critical action of the chat that waits for it. With more than one,
+            // it runs none, so an action the user did not choose never runs: the user cancels the unwanted ones with
+            // their button and sends the word again.
+            $critical = self::waiting_critical_actions($chatid);
+            if (count($critical) > 1) {
+                \local_jedomi_log('Telegram: confirmation word with several critical actions waiting, none run user='
+                    . self::userref((int) $link->userid));
                 api_client::instance()->send_message(
                     $chatid,
-                    self::resolve_held_action($chatid, $critical, self::RESOLVE_KEYWORD)
+                    get_string('confirm_keyword_several', 'local_jedomi', self::confirm_keyword())
+                );
+                return;
+            }
+            if ($critical !== []) {
+                api_client::instance()->send_message(
+                    $chatid,
+                    self::resolve_held_action($chatid, $critical[0], self::RESOLVE_KEYWORD)
                 );
                 return;
             }
@@ -1098,6 +1109,10 @@ class webhook_handler {
      * Check a PIN typed in the chat and run the held action with it. The message with the PIN is deleted from the chat
      * (RISK-001); the PIN is never logged nor sent to the AI.
      *
+     * The PIN is checked first, so a wrong PIN counts toward the lock as always. A right PIN with more than one action
+     * waiting in the chat runs none, so an action the user did not choose never runs: the user cancels the unwanted
+     * ones with their button and sends the PIN again.
+     *
      * @param string $chatid Telegram chat id.
      * @param int $userid Linked Moodle user.
      * @param string $pin Typed PIN.
@@ -1114,6 +1129,11 @@ class webhook_handler {
         $check = telegram_pin_service::verify($userid, $pin);
         switch ($check['result']) {
             case telegram_pin_service::RESULT_OK:
+                if (self::count_waiting($chatid) > 1) {
+                    \local_jedomi_log('Telegram: right PIN with several actions waiting, none run user=' . self::userref($userid));
+                    $client->send_message($chatid, get_string('confirm_pin_several', 'local_jedomi'));
+                    break;
+                }
                 $client->send_message($chatid, self::resolve_held_action($chatid, $actionid, self::RESOLVE_PIN));
                 break;
             case telegram_pin_service::RESULT_WRONG:
@@ -1151,12 +1171,27 @@ class webhook_handler {
     }
 
     /**
-     * Callback id of the newest critical action of a chat that is still waiting for the confirmation word.
+     * Number of actions of a chat that are still waiting for confirmation.
      *
      * @param string $chatid Telegram chat id.
-     * @return string|null
+     * @return int
      */
-    private static function waiting_critical_action(string $chatid): ?string {
+    private static function count_waiting(string $chatid): int {
+        global $DB;
+        return $DB->count_records_select(
+            'local_jedomi_telegram_pending_actions',
+            'chatid = :chatid AND timecreated >= :cutoff',
+            ['chatid' => $chatid, 'cutoff' => time() - pending_action_service::EXPIRY]
+        );
+    }
+
+    /**
+     * Callback ids of the critical actions of a chat that are still waiting for the confirmation word, newest first.
+     *
+     * @param string $chatid Telegram chat id.
+     * @return string[]
+     */
+    private static function waiting_critical_actions(string $chatid): array {
         global $DB;
         $records = $DB->get_records_select(
             'local_jedomi_telegram_pending_actions',
@@ -1164,6 +1199,7 @@ class webhook_handler {
             ['chatid' => $chatid, 'cutoff' => time() - pending_action_service::EXPIRY],
             'timecreated DESC, id DESC'
         );
+        $ids = [];
         foreach ($records as $record) {
             $action = json_decode((string) $record->actionjson, true);
             if (
@@ -1172,10 +1208,10 @@ class webhook_handler {
                     (array) ($action['params'] ?? [])
                 ) === pending_action_service::SEVERITY_CRITICAL
             ) {
-                return (string) $record->callbackid;
+                $ids[] = (string) $record->callbackid;
             }
         }
-        return null;
+        return $ids;
     }
 
     /**
