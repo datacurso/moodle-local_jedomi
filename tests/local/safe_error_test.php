@@ -135,4 +135,28 @@ final class safe_error_test extends \advanced_testcase {
         $this->assertSame($generic, safe_error::summary("Database error executing query. Unknown column 'x'"));
         $this->assertSame($generic, safe_error::summary(['nested' => 'error']));
     }
+
+    /**
+     * The place of an exception for the technical log is its file relative to the Moodle root and its line, never a
+     * server path; a file outside the Moodle root gives only its name.
+     */
+    public function test_where_gives_the_file_relative_to_the_moodle_root_and_the_line(): void {
+        $line = __LINE__ + 1;
+        $e = new \RuntimeException('Raw marker');
+        $this->assertSame('local/jedomi/tests/local/safe_error_test.php:' . $line, safe_error::where($e));
+
+        $outside = new class ('Raw marker') extends \RuntimeException {
+            /**
+             * Raise it from a file outside the Moodle root.
+             *
+             * @param string $message Message.
+             */
+            public function __construct(string $message) {
+                parent::__construct($message);
+                $this->file = '/opt/other/place/elsewhere.php';
+                $this->line = 12;
+            }
+        };
+        $this->assertSame('elsewhere.php:12', safe_error::where($outside));
+    }
 }

@@ -260,6 +260,12 @@ administrator can delete the files at any time. The log is declared in the priva
 logged with their class and error code, never their message, which can quote a query or personal data; the user sees a
 generic message with a reference that finds the entry.
 
+Each tool call of a Telegram conversation is logged as `[GATELOOP] tool` with the tool name, how it ended (`ok`,
+`error`, `held`, `refused`), its machine error code and the web service or admin setting it targets, never its
+arguments, its result or the text of its error. A tool that fails with any PHP error, not only an exception, is logged
+as `[GATELOOP] tool_exception` with the class of the error and where it was raised (file relative to the Moodle root and
+line); the AI gets the error as the result of the call and the conversation goes on.
+
 The size at which the file rotates can be changed with the plugin setting `logmaxbytes` (in bytes), for example in
 `config.php`: `$CFG->forced_plugin_settings['local_jedomi']['logmaxbytes'] = 10485760;`. The older
 `$CFG->local_jedomi_logmaxbytes` is still read when that setting is not set.

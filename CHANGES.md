@@ -61,6 +61,11 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - The write calls of one web chat answer (up to 25) are held as one batch with one card ("Confirm all" / "Cancel all",
   the keyword once when one is critical) and run one after the other through the new `local_jedomi_resolve_actions`,
   reporting each result; upgrade step `2026120900` adds `batchid` to `local_jedomi_pending_actions` (Telegram unchanged)
+- Each tool call of a Telegram conversation is logged as `[GATELOOP] tool` with the tool name, how it ended (`ok`,
+  `error`, `held`, `refused`), its machine error code and the web service or admin setting it targets, never its
+  arguments, its result or the text of its error
+- `safe_error::where()` gives the file, relative to the Moodle root, and the line where an exception was raised, for
+  the technical log
 
 ### Changed
 
@@ -95,6 +100,9 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - A right Telegram PIN or the confirmation word with two or more actions waiting in the chat runs none of them, so an
   action the user did not choose never runs; the user is asked to cancel with its button each action not wanted and
   to send the PIN or the word again (new strings `confirm_pin_several` and `confirm_keyword_several`)
+- A tool of the Telegram tool loop that fails with a PHP error (such as a `TypeError`), not only an exception, no
+  longer stops the conversation: the AI gets the error as the result of the call, and the technical log keeps its
+  class, the tool and where it was raised (`[GATELOOP] tool_exception`), never its message
 - Grade notifications are no longer sent on Telegram for assignments of courses excluded from Jedomi; the queued task
   checks the course when it runs and completes without a retry
 
