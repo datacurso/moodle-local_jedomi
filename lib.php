@@ -1191,15 +1191,16 @@ function local_jedomi_get_tool_definitions(
     // Only users with the capability local/jedomi:viewowndata in the course (or on the site) get them.
     $tools = array_merge($tools, \local_jedomi\agent\tool\own_data_tool::definitions($role, $userid, $courseid));
 
-    // Course catalogue — the web chat, for every role that can view the catalogue (local/jedomi:viewcatalogue);
-    // read-only, never enrols. It reads as the session user, so Telegram and the agents (no session) do not get it.
-    if ($channel === 'web' && \local_jedomi\agent\tool\course_catalogue_tool::is_offered($userid)) {
+    // Course catalogue — the web chat and Telegram, for every role that can view the catalogue
+    // (local/jedomi:viewcatalogue); read-only, never enrols. It reads as the session user, which Telegram sets to the
+    // linked user; the agents (no session user of their own) do not get it.
+    if (in_array($channel, ['web', 'telegram'], true) && \local_jedomi\agent\tool\course_catalogue_tool::is_offered($userid)) {
         $tools[] = \local_jedomi\agent\tool\course_catalogue_tool::definition();
     }
 
-    // FAQ search — the web chat, same audience as the catalogue (orientation content); reads a Moodle glossary as the
-    // session user and adds the support channels.
-    if ($channel === 'web' && \local_jedomi\agent\tool\faq_search_tool::is_offered($userid)) {
+    // FAQ search — the web chat and Telegram, same audience as the catalogue (orientation content); reads a Moodle
+    // glossary as the session user and adds the support channels.
+    if (in_array($channel, ['web', 'telegram'], true) && \local_jedomi\agent\tool\faq_search_tool::is_offered($userid)) {
         $tools[] = \local_jedomi\agent\tool\faq_search_tool::definition();
     }
 

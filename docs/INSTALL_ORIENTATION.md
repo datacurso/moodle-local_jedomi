@@ -116,7 +116,6 @@ page is not linked from any menu. Leave both URLs empty in production. A plain `
 
 ## Known limitations
 
-- Telegram has no catalogue or FAQ tools.
 - Search is accent-sensitive: "programacion" does not match "programación".
 - The Datacurso service has no model picker; the model is chosen by the service.
 - The headers `X-RateLimit-*` are not sent; limits are only reported in the chat.

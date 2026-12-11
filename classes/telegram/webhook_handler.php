@@ -67,7 +67,7 @@ class webhook_handler {
     private const SUPPORTED_TOOLS = [
         'describe_table', 'search_tables', 'execute_sql', 'get_site_config', 'site_overview', 'ws_search', 'ws_describe',
         'ws_execute', 'admin_search', 'admin_describe', 'admin_execute', 'create_agent', 'list_agents',
-        'delete_agent', 'my_courses', 'my_grades', 'my_assignments',
+        'delete_agent', 'my_courses', 'my_grades', 'my_assignments', 'course_catalogue', 'faq_search',
     ];
 
     /** Prefix of the callback data of the confirm button of a held action. */
@@ -1898,6 +1898,8 @@ class webhook_handler {
                     'ws_describe'     => 'tool_webservice_lookup',
                     'get_site_config' => 'tool_get_site_config',
                     'site_overview'   => 'tool_site_overview',
+                    'course_catalogue' => 'tool_course_catalogue',
+                    'faq_search'      => 'tool_faq_search',
                     'admin_search'    => 'confirm_executing',
                     'admin_describe'  => 'confirm_executing',
                     'admin_execute'   => 'confirm_executing',
@@ -2697,6 +2699,13 @@ class webhook_handler {
             case 'my_assignments':
                 // Always the data of the linked user, whatever the arguments say; no linked user reads nothing.
                 return \local_jedomi\agent\tool\own_data_tool::run($name, $args, $userid);
+
+            case \local_jedomi\agent\tool\course_catalogue_tool::NAME:
+                // Read as the linked user, the session user of the request; any other user is refused.
+                return \local_jedomi\agent\tool\course_catalogue_tool::run($args, (int) $userid);
+            case \local_jedomi\agent\tool\faq_search_tool::NAME:
+                // Read as the linked user, the session user of the request; any other user is refused.
+                return \local_jedomi\agent\tool\faq_search_tool::run($args, (int) $userid);
 
             default:
                 return "❌ Tool '" . s($name) . "' is not supported via Telegram. Try the web interface.";

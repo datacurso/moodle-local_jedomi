@@ -95,11 +95,16 @@ class hook_callbacks {
     /**
      * Path of the current page relative to the site, without its query string (for example "/user/files.php").
      *
+     * A page that did not call $PAGE->set_url() has no address: it gets '' and no debugging message.
+     *
      * @return string Path, or '' when the page has no address.
      */
     private static function page_path(): string {
         global $PAGE;
 
+        if (!$PAGE->has_set_url()) {
+            return '';
+        }
         try {
             $url = $PAGE->url->out_as_local_url(false);
         } catch (\Throwable $e) {

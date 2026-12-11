@@ -201,14 +201,17 @@ final class companion_access_test extends \advanced_testcase {
 
     /**
      * MDL-INT-077: every declared permission controls a screen or an action: the unused training data permissions are
-     * gone. By decision there is no chat permission: the per-role visibility controls the use of the chat.
+     * gone. The chat has its own permission (local/jedomi:usechat), next to the catalogue and own data permissions.
      */
     public function test_every_permission_is_used_and_the_chat_has_its_own(): void {
         global $CFG;
         $capabilities = [];
         require($CFG->dirroot . '/local/jedomi/db/access.php');
         $this->assertEqualsCanonicalizing(
-            ['local/jedomi:manageagents', 'local/jedomi:companion_api'],
+            [
+                'local/jedomi:usechat', 'local/jedomi:viewcatalogue', 'local/jedomi:viewowndata',
+                'local/jedomi:manageagents', 'local/jedomi:companion_api',
+            ],
             array_keys($capabilities)
         );
         $this->assertNull(get_capability_info('local/jedomi:viewtrainingdata'));

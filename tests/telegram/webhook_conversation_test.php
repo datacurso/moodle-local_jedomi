@@ -610,6 +610,55 @@ final class webhook_conversation_test extends \advanced_testcase {
     }
 
     /**
+     * A linked student is offered the course catalogue and the FAQ in Telegram, as in the web chat, and both run as the
+     * linked user.
+     */
+    public function test_student_is_offered_and_runs_the_catalogue_and_the_faq(): void {
+        $this->getDataGenerator()->create_course(['fullname' => 'Telegram Catalogue Marker']);
+        set_config('support_channels', 'Call the help desk marker', 'local_jedomi');
+        $student = $this->fresh_user();
+        $this->link((int) $student->id, '779000009');
+        $this->ai->enqueue_tool_calls([
+            ['id' => 'call_c', 'type' => 'function',
+                'function' => ['name' => 'course_catalogue', 'arguments' => json_encode(['query' => 'Marker'])]],
+            ['id' => 'call_f', 'type' => 'function',
+                'function' => ['name' => 'faq_search', 'arguments' => json_encode(['query' => 'help'])]],
+        ]);
+        $this->ai->enqueue_text('Done.');
+
+        $this->say('779000009', 'Which courses can I take and how do I get help?');
+
+        $offered = $this->tool_names($this->ai->calls[0]);
+        $this->assertContains('course_catalogue', $offered);
+        $this->assertContains('faq_search', $offered);
+        $this->assertMatchesRegularExpression('/^- course_catalogue\(/m', $this->system_of($this->ai->calls[0]));
+        $this->assertMatchesRegularExpression('/^- faq_search\(/m', $this->system_of($this->ai->calls[0]));
+        $result = implode("\n", $this->tool_results($this->ai->calls[1]));
+        $this->assertStringContainsString('Telegram Catalogue Marker', $result);
+        $this->assertStringContainsString('Call the help desk marker', $result);
+        $this->assertStringNotContainsString('permission_denied', $result);
+    }
+
+    /**
+     * A linked user who cannot view the catalogue is offered neither the catalogue nor the FAQ in Telegram.
+     */
+    public function test_catalogue_and_faq_follow_the_catalogue_permission(): void {
+        global $DB;
+        $student = $this->fresh_user();
+        $this->link((int) $student->id, '779000010');
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'user'], MUST_EXIST);
+        assign_capability('local/jedomi:viewcatalogue', CAP_PROHIBIT, $roleid, \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->ai->enqueue_text('Done.');
+
+        $this->say('779000010', 'Which courses can I take?');
+
+        $offered = $this->tool_names($this->ai->calls[0]);
+        $this->assertNotContains('course_catalogue', $offered);
+        $this->assertNotContains('faq_search', $offered);
+    }
+
+    /**
      * MDL-INT-068: a message sent while another is processed is not lost without notice, a linked chat can move to
      * another account with a valid code and the New conversation button equals the command.
      */

@@ -64,6 +64,8 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 
 ### Changed
 
+- Telegram offers the `course_catalogue` and `faq_search` tools to linked users, as the web chat does and with the same
+  permission (`local/jedomi:viewcatalogue`); both read as the linked user and refuse any other user
 - Visitors (not logged in, or the guest user) no longer see the Helpful and Improve buttons under the answers, only
   Copy: they could press them but their rating was never saved. The feedback web service keeps refusing them
 - Jedomi is standalone: it requires Moodle 4.4 only and no longer depends on a Moodle AI provider plugin

@@ -58,6 +58,10 @@ final class prompt_builder {
         'my_courses' => 'my_courses() — the courses of the user, with the role of the user in each one',
         'my_grades' => 'my_grades(courseid?) — the grades the user can see',
         'my_assignments' => 'my_assignments(courseid?) — the assignments, due dates and upcoming deadlines of the user',
+        'course_catalogue' => 'course_catalogue(query?, upcoming_only?, category?, limit?) — search the public course'
+            . ' catalogue (read-only, never enrols); answer only from its result',
+        'faq_search' => 'faq_search(query, limit?) — search the frequently asked questions of the site and get the support'
+            . ' channels; call it before refusing a question',
     ];
 
     /** @var string[] Tools that change data and only run after the user confirms them. */

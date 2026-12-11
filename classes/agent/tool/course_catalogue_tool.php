@@ -81,12 +81,17 @@ final class course_catalogue_tool {
     /**
      * Run the tool for the session user (a visitor included).
      *
+     * The tool reads as the session user, so a run for another user (for example a Telegram chat whose linked user is
+     * not the session user) is refused.
+     *
      * @param array $args Arguments from the AI: query, upcoming_only, category and limit, all optional.
+     * @param int|null $userid User the tool runs for; null for the session user.
      * @return string JSON result, or a permission_denied error when the user cannot view the catalogue.
      */
-    public static function run(array $args): string {
+    public static function run(array $args, ?int $userid = null): string {
         global $USER;
-        if (!self::is_offered((int) ($USER->id ?? 0))) {
+        $sessionuserid = (int) ($USER->id ?? 0);
+        if (($userid !== null && $userid !== $sessionuserid) || !self::is_offered($sessionuserid)) {
             return json_encode(['error' => 'permission_denied']);
         }
         try {

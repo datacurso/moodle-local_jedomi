@@ -413,20 +413,34 @@ final class course_catalogue_tool_test extends \advanced_testcase {
     }
 
     /**
-     * The tool reads as the session user, so the channels without a session (Telegram, agents) are not offered it.
+     * The tool is offered in the web chat and in Telegram (which runs as the linked user), never to the agents.
      */
-    public function test_tool_is_offered_in_the_web_chat_only(): void {
+    public function test_tool_is_offered_in_the_web_chat_and_telegram_only(): void {
         $this->resetAfterTest();
         $student = $this->getDataGenerator()->create_user();
         $this->setUser($student);
 
-        foreach (['telegram', 'agent'] as $channel) {
+        foreach (['web' => true, 'telegram' => true, 'agent' => false] as $channel => $offered) {
             $names = array_column(
                 array_column(local_jedomi_get_tool_definitions('student', (int) $student->id, $channel), 'function'),
                 'name'
             );
-            $this->assertNotContains('course_catalogue', $names);
+            $this->assertSame($offered, in_array('course_catalogue', $names, true), $channel);
         }
+    }
+
+    /**
+     * The tool reads as the session user: a run for another user is refused, a run for the session user works.
+     */
+    public function test_run_for_another_user_than_the_session_user_is_refused(): void {
+        $this->resetAfterTest();
+        $this->getDataGenerator()->create_course(['fullname' => 'Session User Marker']);
+        $student = $this->getDataGenerator()->create_user();
+        $other = $this->getDataGenerator()->create_user();
+        $this->setUser($student);
+
+        $this->assertSame(['error' => 'permission_denied'], json_decode(course_catalogue_tool::run([], (int) $other->id), true));
+        $this->assertStringContainsString('Session User Marker', course_catalogue_tool::run([], (int) $student->id));
     }
 
     /**
