@@ -64,6 +64,49 @@ final class telegram_settings_form_test extends \advanced_testcase {
     }
 
     /**
+     * The Register the webhook again button is a no-submit button shown only when a bot token is stored.
+     *
+     * @return void
+     */
+    public function test_register_webhook_button_is_shown_only_with_a_token(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $pattern = '/<input[^>]*name="registerwebhook"[^>]*data-no-submit="1"/';
+
+        $withtoken = new telegram_settings_form(null, ['roles' => [], 'tokenset' => true]);
+        $this->assertMatchesRegularExpression($pattern, $withtoken->render());
+        $this->assertStringContainsString(get_string('telegram_register_webhook', 'local_jedomi'), $withtoken->render());
+
+        $withouttoken = new telegram_settings_form(null, ['roles' => [], 'tokenset' => false]);
+        $this->assertStringNotContainsString('name="registerwebhook"', $withouttoken->render());
+    }
+
+    /**
+     * The webhook buttons are rendered with their own help icon right beside them, in the same format (a submit button
+     * alone does not show a help icon in the Boost theme).
+     *
+     * @return void
+     */
+    public function test_webhook_buttons_have_a_help_icon(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $form = new telegram_settings_form(null, ['roles' => [], 'tokenset' => true]);
+        $html = $form->render();
+
+        $buttons = ['regeneratesecret' => 'telegram_webhook_secret', 'registerwebhook' => 'telegram_register_webhook'];
+        foreach ($buttons as $name => $identifier) {
+            $this->assertMatchesRegularExpression(
+                '/name="' . $name . '"(?:(?!<input).)*?data-toggle="popover"(?:(?!<input).)*?'
+                    . preg_quote(s(get_string($identifier, 'local_jedomi')), '/') . '/s',
+                $html,
+                "{$name} shows the help of {$identifier} beside it"
+            );
+        }
+        $mform = (new \ReflectionProperty(\moodleform::class, '_form'))->getValue($form);
+        $this->assertFalse($mform->elementExists('regeneratesecret_help'), 'The static help line is replaced');
+    }
+
+    /**
      * Values outside the allowed ranges.
      *
      * @return array

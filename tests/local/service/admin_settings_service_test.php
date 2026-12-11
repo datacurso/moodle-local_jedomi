@@ -975,4 +975,40 @@ final class admin_settings_service_test extends \advanced_testcase {
 
         $this->assertTrue(admin_settings_service::remove_telegram_token($this->fake_client(null)));
     }
+
+    /**
+     * Register the webhook again: a success clears the last error and reports the registered address.
+     *
+     * @return void
+     */
+    public function test_registering_the_webhook_again_reports_the_address(): void {
+        $this->resetAfterTest();
+        \local_jedomi\telegram\manager::set_bot_token('123:abc');
+        \local_jedomi\telegram\manager::set_last_webhook_error('telegram_webhook_set_failed');
+        $client = $this->fake_client(null);
+
+        [$message, $type] = admin_settings_service::register_telegram_webhook($client);
+
+        $this->assertSame(['setWebhook'], $client->calls);
+        $this->assertSame(\core\output\notification::NOTIFY_SUCCESS, $type);
+        $this->assertStringContainsString(s(\local_jedomi\telegram\manager::get_webhook_url()), $message);
+        $this->assertSame('', \local_jedomi\telegram\manager::get_last_webhook_error());
+    }
+
+    /**
+     * Register the webhook again: a refusal of Telegram is recorded and reported with the stored webhook error.
+     *
+     * @return void
+     */
+    public function test_registering_the_webhook_again_reports_the_failure(): void {
+        $this->resetAfterTest();
+        \local_jedomi\telegram\manager::set_bot_token('123:abc');
+
+        [$message, $type] = admin_settings_service::register_telegram_webhook($this->fake_client(null, false));
+
+        $expected = get_string('telegram_webhook_set_failed', 'local_jedomi');
+        $this->assertSame(\core\output\notification::NOTIFY_ERROR, $type);
+        $this->assertSame($expected, $message);
+        $this->assertSame($expected, \local_jedomi\telegram\manager::get_last_webhook_error());
+    }
 }

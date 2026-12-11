@@ -144,6 +144,12 @@ switch ($tab) {
                 $registered ? notification::NOTIFY_SUCCESS : notification::NOTIFY_WARNING
             );
         }
+        if ($form->no_submit_button_pressed() && optional_param('registerwebhook', '', PARAM_RAW) !== '') {
+            // Registers the current address again, keeping the secret and the pending updates; nothing else is saved.
+            require_sesskey();
+            [$message, $type] = admin_settings_service::register_telegram_webhook();
+            redirect($pageurl, $message, null, $type);
+        }
         if ($data = $form->get_data()) {
             require_sesskey();
             $message = $saved;

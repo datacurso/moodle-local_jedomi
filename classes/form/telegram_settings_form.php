@@ -24,7 +24,8 @@ require_once($CFG->libdir . '/formslib.php');
 /**
  * Telegram form of the Integrations tab of the Jedomi settings: bot token, limits and role access.
  *
- * The Regenerate secret button is a no-submit button: the page handles it on its own, without saving the form.
+ * The Regenerate secret and Register the webhook again buttons are no-submit buttons: the page handles each on its
+ * own, without saving the form. Register the webhook again is shown only when a bot token is stored.
  *
  * Custom data: roles (array of ['id' => int, 'shortname' => string, 'name' => string]) and
  * tokenset (bool, whether a bot token is already stored).
@@ -74,19 +75,25 @@ class telegram_settings_form extends \moodleform {
             );
             $mform->disabledIf('telegram_bot_token', 'telegram_remove_token', 'checked');
         }
-        // Regenerating the secret is an action of its own: it does not save, nor validate, the rest of the form.
-        $mform->registerNoSubmitButton('regeneratesecret');
+        // Each button is an action of its own: it does not save, nor validate, the rest of the form.
         // The class replaces btn-primary instead of being added to it: both together gave orange text on a blue button.
         // Danger, not warning: it breaks the current webhook, and Boost's warning colour fails contrast on white.
-        $mform->addElement(
-            'submit',
+        $this->add_action_button(
             'regeneratesecret',
-            get_string('regenerate', 'local_jedomi'),
-            ['data-action' => 'local_jedomi/admin/integrations/regenerate-secret'],
-            false,
-            ['customclassoverride' => 'btn-outline-danger']
+            'regenerate',
+            'telegram_webhook_secret',
+            'btn-outline-danger',
+            ['data-action' => 'local_jedomi/admin/integrations/regenerate-secret']
         );
-        $mform->addElement('static', 'regeneratesecret_help', '', get_string('telegram_webhook_secret_help', 'local_jedomi'));
+        if ($tokenset) {
+            // Registers the current address of the site again, keeping the secret and the pending updates.
+            $this->add_action_button(
+                'registerwebhook',
+                'telegram_register_webhook',
+                'telegram_register_webhook',
+                'btn-outline-secondary'
+            );
+        }
 
         $this->add_subsection('telegramlimitsheader', get_string('telegram_limits_heading', 'local_jedomi'));
         foreach (array_keys(self::RANGES) as $field) {
@@ -117,6 +124,34 @@ class telegram_settings_form extends \moodleform {
         $mform->setDefault('telegram_require_pin', 0);
 
         $this->add_action_buttons(false);
+    }
+
+    /**
+     * Add a no-submit action button with its help icon right beside it. A submit button alone does not show a help
+     * icon in the Boost theme, so the button and the icon are grouped; the button keeps its own name.
+     *
+     * @param string $name Element name, as sent when the button is pressed.
+     * @param string $label Identifier of the label string of local_jedomi.
+     * @param string $help Identifier of the help string of local_jedomi (with its _help string).
+     * @param string $class Button class, replacing btn-primary.
+     * @param array $attributes Other attributes of the button.
+     * @return void
+     */
+    private function add_action_button(string $name, string $label, string $help, string $class, array $attributes = []): void {
+        global $OUTPUT;
+        $mform = $this->_form;
+        $mform->registerNoSubmitButton($name);
+        $mform->addGroup([
+            $mform->createElement(
+                'submit',
+                $name,
+                get_string($label, 'local_jedomi'),
+                $attributes,
+                false,
+                ['customclassoverride' => $class]
+            ),
+            $mform->createElement('static', $name . '_helpicon', '', $OUTPUT->help_icon($help, 'local_jedomi')),
+        ], $name . '_group', '', ' ', false);
     }
 
     /**

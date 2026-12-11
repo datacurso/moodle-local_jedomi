@@ -333,6 +333,23 @@ class admin_settings_service {
     }
 
     /**
+     * Register the Telegram webhook again at the current address of the site, keeping the secret and the messages
+     * Telegram is still holding (see manager::register_webhook_again()).
+     *
+     * @param api_client|null $client Client of the stored token; built from the stored token when null.
+     * @return array{0: string, 1: string} Message to show, safe as HTML, and one of the notification types.
+     */
+    public static function register_telegram_webhook(?api_client $client = null): array {
+        if (manager::register_webhook_again($client)) {
+            return [
+                get_string('telegram_webhook_registered', 'local_jedomi', s(manager::get_webhook_url())),
+                \core\output\notification::NOTIFY_SUCCESS,
+            ];
+        }
+        return [s(manager::get_last_webhook_error()), \core\output\notification::NOTIFY_ERROR];
+    }
+
+    /**
      * Remove the stored bot token: its webhook is deleted in Telegram, so the bot stops receiving messages, and the
      * bot details, the verified flag and the webhook state are forgotten.
      *
