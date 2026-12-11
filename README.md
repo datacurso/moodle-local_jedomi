@@ -219,8 +219,8 @@ delivers again (same `update_id`) is acknowledged and not processed twice.
 The Telegram section of the Integrations tab has these buttons, each with its own help icon, that act at once without
 saving the rest of the form:
 
-- **Regenerate secret**: creates a new secret and registers the webhook with the current address of the site. Asks for
-  confirmation.
+- **Regenerate secret**: creates a new secret and registers the webhook with the current address of the site. Telegram
+  discards the messages it was still holding, so they are never answered. Asks for confirmation.
 - **Register the webhook again** (shown with a bot token saved): registers the current address of the site again,
   keeping the secret and the messages Telegram is still holding. Use it after the address of the site or of the tunnel
   changes. While the webhook must be registered again (the warning above), a new secret is used instead.

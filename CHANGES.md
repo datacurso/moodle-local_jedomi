@@ -75,6 +75,8 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 
 ### Changed
 
+- Clearer Telegram strings (English and Spanish): the help and the confirmation of "Regenerate secret" say that a new
+  secret is created and that the messages Telegram is still holding are discarded and never answered
 - "Remove the bot token" in the Telegram section of the Integrations tab is a danger button confirmed first, with its
   own help icon, instead of a checkbox saved with the form; nothing else typed in the form is saved when it runs.
   "Regenerate secret" asks for confirmation through the same generic confirmation of the page

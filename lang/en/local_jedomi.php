@@ -1109,7 +1109,7 @@ $string['telegram_quick_step3_desc'] = '{$a} confirms at once. Ask anything abou
 $string['telegram_quick_step3_title'] = 'That\'s it!';
 $string['telegram_rate_limit'] = 'Rate limit';
 $string['telegram_rate_limit_help'] = 'Maximum messages per minute a user can send. 0 = unlimited.';
-$string['telegram_regenerate_confirm'] = 'The webhook URL changes and is registered again in Telegram. Continue?';
+$string['telegram_regenerate_confirm'] = 'A new webhook secret is created and the webhook is registered again in Telegram. The messages Telegram is still holding are discarded and will not be answered. Continue?';
 $string['telegram_register_webhook'] = 'Register the webhook again';
 $string['telegram_register_webhook_help'] = 'Registers the webhook in Telegram again with the current address of the site. It keeps the webhook secret and the messages Telegram is still holding, which are then delivered and answered. Use it after the address of the site or of the tunnel changes. Unlike Regenerate secret, no message is lost.';
 $string['telegram_remove_token'] = 'Remove the bot token';
@@ -1164,7 +1164,7 @@ $string['telegram_webhook_needs_registration'] = 'The update could not register 
 $string['telegram_webhook_registered'] = 'The webhook was registered again in Telegram at {$a}.';
 $string['telegram_webhook_retry_failed'] = 'The Telegram webhook could not be registered; the task will try again.';
 $string['telegram_webhook_secret'] = 'Webhook secret';
-$string['telegram_webhook_secret_help'] = 'Random secret that Telegram sends in a header with every message, never in the webhook URL. Regenerate it if it is compromised.';
+$string['telegram_webhook_secret_help'] = 'Creates a new random secret (the one Telegram sends in a header with every message, never in the webhook URL) and registers the webhook again with the current URL of the site. Telegram discards the messages it was still holding, so they are never answered. Use it if the secret is compromised.';
 $string['telegram_webhook_set_failed'] = 'Telegram did not accept the webhook. Check that the site URL uses HTTPS and is reachable from the internet.';
 $string['telegram_webhook_status'] = 'Webhook status';
 $string['telegram_webhook_url'] = 'Webhook URL';

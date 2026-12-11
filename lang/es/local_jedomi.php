@@ -1109,7 +1109,7 @@ $string['telegram_quick_step3_desc'] = '{$a} confirma al instante. Pregunte lo q
 $string['telegram_quick_step3_title'] = '¡Eso es todo!';
 $string['telegram_rate_limit'] = 'Límite de mensajes';
 $string['telegram_rate_limit_help'] = 'Máximo de mensajes por minuto que un usuario puede enviar. 0 = ilimitado.';
-$string['telegram_regenerate_confirm'] = 'La URL del webhook cambia y se vuelve a registrar en Telegram. ¿Continuar?';
+$string['telegram_regenerate_confirm'] = 'Se crea un nuevo secreto del webhook y el webhook se vuelve a registrar en Telegram. Los mensajes que Telegram aún tiene retenidos se descartan y no se responderán. ¿Continuar?';
 $string['telegram_register_webhook'] = 'Registrar el webhook de nuevo';
 $string['telegram_register_webhook_help'] = 'Vuelve a registrar el webhook en Telegram con la dirección actual del sitio. Conserva el secreto del webhook y los mensajes que Telegram aún tiene retenidos, que entonces se entregan y se responden. Úselo después de que cambie la dirección del sitio o del túnel. A diferencia de Regenerar secreto, no se pierde ningún mensaje.';
 $string['telegram_remove_token'] = 'Eliminar el token del bot';
@@ -1164,7 +1164,7 @@ $string['telegram_webhook_needs_registration'] = 'La actualización no pudo volv
 $string['telegram_webhook_registered'] = 'El webhook se volvió a registrar en Telegram en {$a}.';
 $string['telegram_webhook_retry_failed'] = 'No se pudo registrar el webhook de Telegram; la tarea lo intentará de nuevo.';
 $string['telegram_webhook_secret'] = 'Secreto del webhook';
-$string['telegram_webhook_secret_help'] = 'Secreto aleatorio que Telegram envía en una cabecera con cada mensaje, nunca en la URL del webhook. Regenérelo si se filtra.';
+$string['telegram_webhook_secret_help'] = 'Crea un nuevo secreto aleatorio (el que Telegram envía en una cabecera con cada mensaje, nunca en la URL del webhook) y vuelve a registrar el webhook con la URL actual del sitio. Telegram descarta los mensajes que aún tenía retenidos, por lo que nunca se responden. Úselo si el secreto se filtra.';
 $string['telegram_webhook_set_failed'] = 'Telegram no aceptó el webhook. Compruebe que la URL del sitio use HTTPS y sea accesible desde internet.';
 $string['telegram_webhook_status'] = 'Estado del webhook';
 $string['telegram_webhook_url'] = 'URL del webhook';

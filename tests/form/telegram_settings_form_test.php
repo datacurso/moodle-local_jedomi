@@ -140,6 +140,22 @@ final class telegram_settings_form_test extends \advanced_testcase {
     }
 
     /**
+     * The help and the confirmation of the webhook buttons say which one keeps the messages Telegram is still holding.
+     *
+     * @return void
+     */
+    public function test_webhook_button_help_explains_the_pending_messages(): void {
+        $regenerate = get_string('telegram_webhook_secret_help', 'local_jedomi');
+        $confirm = get_string('telegram_regenerate_confirm', 'local_jedomi');
+        $register = get_string('telegram_register_webhook_help', 'local_jedomi');
+
+        $this->assertStringContainsString('discards', $regenerate);
+        $this->assertStringContainsString('discarded', $confirm);
+        $this->assertStringContainsString('keeps', $register);
+        $this->assertStringContainsString('address', $register);
+    }
+
+    /**
      * Values outside the allowed ranges.
      *
      * @return array
