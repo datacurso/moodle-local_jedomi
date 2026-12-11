@@ -82,18 +82,51 @@ final class telegram_settings_form_test extends \advanced_testcase {
     }
 
     /**
-     * The webhook buttons are rendered with their own help icon right beside them, in the same format (a submit button
+     * The bot token is removed with a no-submit danger button that asks for confirmation, shown only when a token is
+     * stored; the former checkbox is gone. Regenerate secret asks for confirmation the same way.
+     *
+     * @return void
+     */
+    public function test_remove_token_is_a_confirmed_button_shown_only_with_a_token(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $html = (new telegram_settings_form(null, ['roles' => [], 'tokenset' => true]))->render();
+        $this->assertMatchesRegularExpression(
+            '/<input[^>]*name="telegramremovetoken"[^>]*data-no-submit="1"/',
+            $html
+        );
+        $this->assertMatchesRegularExpression('/<input[^>]*class="[^"]*btn-danger[^"]*"[^>]*name="telegramremovetoken"/', $html);
+        $this->assertMatchesRegularExpression(
+            '/<input[^>]*name="telegramremovetoken"[^>]*data-action="local_jedomi\/admin\/integrations\/confirm"/',
+            $html
+        );
+        $this->assertStringContainsString(s(get_string('telegram_remove_token_confirm', 'local_jedomi')), $html);
+        $this->assertStringNotContainsString('name="telegram_remove_token"', $html);
+        $this->assertMatchesRegularExpression(
+            '/<input[^>]*name="regeneratesecret"[^>]*data-action="local_jedomi\/admin\/integrations\/confirm"/',
+            $html
+        );
+        $this->assertStringContainsString(s(get_string('telegram_regenerate_confirm', 'local_jedomi')), $html);
+
+        $html = (new telegram_settings_form(null, ['roles' => [], 'tokenset' => false]))->render();
+        $this->assertStringNotContainsString('name="telegramremovetoken"', $html);
+    }
+
+    /**
+     * Every action button is rendered with its own help icon right beside it, in the same format (a submit button
      * alone does not show a help icon in the Boost theme).
      *
      * @return void
      */
-    public function test_webhook_buttons_have_a_help_icon(): void {
+    public function test_every_action_button_has_a_help_icon(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
         $form = new telegram_settings_form(null, ['roles' => [], 'tokenset' => true]);
         $html = $form->render();
 
-        $buttons = ['regeneratesecret' => 'telegram_webhook_secret', 'registerwebhook' => 'telegram_register_webhook'];
+        $buttons = ['regeneratesecret' => 'telegram_webhook_secret', 'registerwebhook' => 'telegram_register_webhook',
+            'telegramremovetoken' => 'telegram_remove_token'];
         foreach ($buttons as $name => $identifier) {
             $this->assertMatchesRegularExpression(
                 '/name="' . $name . '"(?:(?!<input).)*?data-toggle="popover"(?:(?!<input).)*?'

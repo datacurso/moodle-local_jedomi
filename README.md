@@ -224,6 +224,8 @@ saving the rest of the form:
 - **Register the webhook again** (shown with a bot token saved): registers the current address of the site again,
   keeping the secret and the messages Telegram is still holding. Use it after the address of the site or of the tunnel
   changes. While the webhook must be registered again (the warning above), a new secret is used instead.
+- **Remove the bot token** (shown with a bot token saved): deletes the token and the webhook in Telegram, so the bot
+  stops answering; the links of the users are kept. Asks for confirmation.
 
 The secrets of Jedomi are stored encrypted with the encryption key of the site, kept in dataroot: the bot token, the
 API key of the custom AI service, the webhook secret, the secret that signs the chat permission tokens and the HMAC

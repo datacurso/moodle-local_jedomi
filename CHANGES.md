@@ -75,6 +75,9 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 
 ### Changed
 
+- "Remove the bot token" in the Telegram section of the Integrations tab is a danger button confirmed first, with its
+  own help icon, instead of a checkbox saved with the form; nothing else typed in the form is saved when it runs.
+  "Regenerate secret" asks for confirmation through the same generic confirmation of the page
 - Telegram offers the `course_catalogue` and `faq_search` tools to linked users, as the web chat does and with the same
   permission (`local/jedomi:viewcatalogue`); both read as the linked user and refuse any other user
 - Visitors (not logged in, or the guest user) no longer see the Helpful and Improve buttons under the answers, only

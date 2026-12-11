@@ -150,20 +150,22 @@ switch ($tab) {
             [$message, $type] = admin_settings_service::register_telegram_webhook();
             redirect($pageurl, $message, null, $type);
         }
+        if ($form->no_submit_button_pressed() && optional_param('telegramremovetoken', '', PARAM_RAW) !== '') {
+            // Confirmed in the page before it is sent; nothing else typed in the form is saved.
+            require_sesskey();
+            if (!admin_settings_service::remove_telegram_token()) {
+                // The token could not be decrypted, so its webhook could not be deleted in Telegram.
+                $removed = get_string('telegram_msg_token_removed_webhook_kept', 'local_jedomi');
+                redirect($pageurl, $removed, null, notification::NOTIFY_WARNING);
+            }
+            redirect($pageurl, get_string('telegram_msg_token_removed', 'local_jedomi'), null, notification::NOTIFY_SUCCESS);
+        }
         if ($data = $form->get_data()) {
             require_sesskey();
             $message = $saved;
             $type = notification::NOTIFY_SUCCESS;
             $token = trim((string) ($data->telegram_bot_token ?? ''));
-            if (!empty($data->telegram_remove_token)) {
-                if (!admin_settings_service::remove_telegram_token()) {
-                    // The token could not be decrypted, so its webhook could not be deleted in Telegram.
-                    $message = get_string('telegram_msg_token_removed_webhook_kept', 'local_jedomi');
-                    $type = notification::NOTIFY_WARNING;
-                } else {
-                    $message = get_string('telegram_msg_token_removed', 'local_jedomi');
-                }
-            } else if ($token !== '' && !admin_settings_service::verify_and_save_telegram_token($token)) {
+            if ($token !== '' && !admin_settings_service::verify_and_save_telegram_token($token)) {
                 // The rejected token does not leave the previous one in use; the other changes are still saved.
                 $message = get_string('telegram_msg_token_invalid', 'local_jedomi');
                 $type = notification::NOTIFY_ERROR;
