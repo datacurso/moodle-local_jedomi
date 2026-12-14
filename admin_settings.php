@@ -46,6 +46,7 @@ use local_jedomi\output\admin\integrations_tab;
 use local_jedomi\output\admin\personalization_tab;
 use local_jedomi\output\admin\privacy_tab;
 use local_jedomi\output\admin\profiler_tab;
+use local_jedomi\output\admin\settings_navigation;
 use local_jedomi\output\admin\tables_tab;
 use local_jedomi\reportbuilder\local\systemreports\agents as agents_report;
 use local_jedomi\reportbuilder\local\systemreports\db_tables as db_tables_report;
@@ -277,17 +278,8 @@ switch ($tab) {
         break;
 }
 
-$tabobjects = [];
-foreach ($tabs as $key => $labelkey) {
-    $tabobjects[] = new tabobject(
-        $key,
-        new moodle_url('/local/jedomi/admin_settings.php', ['tab' => $key]),
-        get_string($labelkey, 'local_jedomi')
-    );
-}
-
 $renderer = $PAGE->get_renderer('local_jedomi');
 echo $OUTPUT->header();
-echo $OUTPUT->tabtree($tabobjects, $tab);
+echo $renderer->render(new settings_navigation($tabs, $tab));
 echo $renderer->render($content);
 echo $OUTPUT->footer();

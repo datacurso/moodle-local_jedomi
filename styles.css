@@ -2333,14 +2333,6 @@
    ───────────────────────────────────────────────────────────────────────────── */
 
 @media (max-width: 1399.98px) {
-    /* One line of tabs that scrolls sideways instead of wrapping into two lines. */
-    #page-admin-local-jedomi-admin_settings #region-main .nav-tabs {
-        flex-wrap: nowrap;
-        margin-bottom: 0.5rem !important;
-        overflow-x: auto;
-        white-space: nowrap;
-    }
-
     #page-admin-local-jedomi-admin_settings #page-header .page-context-header {
         margin-bottom: 0;
     }
