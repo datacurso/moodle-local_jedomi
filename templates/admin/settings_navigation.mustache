@@ -17,7 +17,7 @@
 {{!
     @template local_jedomi/admin/settings_navigation
 
-    Menu that moves between the tabs of the settings page: a select menu with the current tab selected.
+    Menu that moves between the tabs of the settings page: the tabs that fit in a line, and a "More" menu for the others.
 
     Classes required for JS:
     * none
@@ -26,35 +26,22 @@
     * none
 
     Context variables required for this template:
-    * hasselector bool - True when the menu has tabs
-    * selector object  - Context of core/tertiary_navigation_selector (core\output\select_menu)
+    * nodearray array  - Tabs, each with: text string (escaped), url string, isactive bool, key string
+    * moremenuid string - Unique id of the menu
+    * navbarstyle string - Style of the menu (nav-tabs)
 
     Example context (json):
     {
-        "hasselector": true,
-        "selector": {
-            "name": "local_jedomi_settings_tabs",
-            "value": "#agents",
-            "baseid": "select-menu-local-jedomi",
-            "label": "Jedomi settings pages",
-            "labelattributes": [{"name": "class", "value": "sr-only"}],
-            "selectedoption": "Agents",
-            "options": [
-                {"name": "General", "value": "#general", "id": "select-menu-option1", "selected": false},
-                {"name": "Agents", "value": "#agents", "id": "select-menu-option2", "selected": true},
-                {"name": "Feedback", "value": "#feedback", "id": "select-menu-option3", "selected": false}
-            ]
-        }
+        "navbarstyle": "nav-tabs",
+        "istablist": false,
+        "moremenuid": "local_jedomi_example",
+        "nodearray": [
+            {"text": "General", "url": "#general", "isactive": false, "key": "general"},
+            {"text": "Agents", "url": "#agents", "isactive": true, "key": "agents"},
+            {"text": "Feedback", "url": "#feedback", "isactive": false, "key": "feedback"}
+        ]
     }
 }}
-{{#hasselector}}
-<div class="container-fluid tertiary-navigation full-width-bottom-border local_jedomi-settings_navigation">
-    <div class="row">
-        {{#selector}}
-        <div class="navitem">
-            {{>core/tertiary_navigation_selector}}
-        </div>
-        {{/selector}}
-    </div>
+<div class="secondary-navigation local_jedomi-settings_navigation mb-3">
+    {{> core/moremenu}}
 </div>
-{{/hasselector}}

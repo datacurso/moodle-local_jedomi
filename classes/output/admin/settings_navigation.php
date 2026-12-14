@@ -17,8 +17,8 @@
 namespace local_jedomi\output\admin;
 
 /**
- * Menu that moves between the tabs of the settings page: the tertiary navigation selector that Moodle uses for sibling
- * pages, as in the gradebook, with the current tab selected.
+ * Menu that moves between the tabs of the settings page: the more menu that Moodle uses for the navigation of a course.
+ * The tabs that fit are shown in a line, the others go into its "More" menu, and the current tab is marked as active.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -57,19 +57,24 @@ class settings_navigation implements \core\output\named_templatable, \renderable
     }
 
     /**
-     * Data for the template: the select menu of core/tertiary_navigation_selector.
+     * Data for the template: the context of core/moremenu, with one item per tab.
      *
      * @param \renderer_base $output
      * @return array
      */
     public function export_for_template(\renderer_base $output): array {
-        $menu = [];
+        $items = [];
         foreach ($this->tabs as $tab => $identifier) {
-            $menu[self::get_url($tab)] = get_string($identifier, 'local_jedomi');
+            // The more menu prints the names unescaped, so they are escaped here.
+            $items[] = [
+                'text' => s(get_string($identifier, 'local_jedomi')),
+                'url' => self::get_url($tab),
+                'isactive' => $tab === $this->current,
+                'key' => $tab,
+            ];
         }
-        $selectmenu = new \core\output\select_menu('local_jedomi_settings_tabs', $menu, self::get_url($this->current));
-        $selectmenu->set_label(get_string('settings_navigation', 'local_jedomi'), ['class' => 'sr-only']);
-        return ['hasselector' => true, 'selector' => (array) $selectmenu->export_for_template($output)];
+        $menu = new \core\navigation\output\more_menu((object) $items, 'nav-tabs', false);
+        return $menu->export_for_template($output);
     }
 
     #[\Override]
