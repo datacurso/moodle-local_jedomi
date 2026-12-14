@@ -880,6 +880,7 @@ $string['service_datacurso'] = 'Servicio Datacurso';
 $string['session_expired_hint'] = 'Su sesión de Moodle expiró. Recargue la página para continuar.';
 $string['session_expired_title'] = 'Sesión expirada.';
 $string['settings'] = 'Configuración de Jedomi';
+$string['settings_navigation'] = 'Páginas de ajustes de Jedomi';
 $string['sidebar_title'] = 'Jedomi AI';
 $string['silence_detected'] = 'Silencio...';
 $string['speech_error_disabled'] = 'La conversación por voz no está habilitada en este sitio.';

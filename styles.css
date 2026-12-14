@@ -2305,9 +2305,20 @@
     transform: translateX(0);
 }
 
-.modal.local_jedomi-side-panel .modal-content {
+.modal.local_jedomi-side-panel .modal-dialog.modal-dialog-scrollable {
+    max-height: none;
+}
+
+/* From the top to the bottom of the screen, with a thin grey border and no blue focus ring around the whole panel. */
+.modal.local_jedomi-side-panel .modal-content,
+.modal.local_jedomi-side-panel .modal-dialog[tabindex="0"]:focus .modal-content,
+.modal.local_jedomi-side-panel .modal-dialog[tabindex="0"].focus .modal-content {
     height: 100%;
+    max-height: none;
+    border: 0;
+    border-left: 1px solid #dee2e6;
     border-radius: 0;
+    box-shadow: none;
 }
 
 .modal.local_jedomi-side-panel .modal-body {
@@ -2383,24 +2394,11 @@
         padding-right: 7.5rem;
     }
 
-    /* Tabs with a summary above the table: the table goes first and the summary follows it. */
-    .local_jedomi-admin-agents_tab,
-    .local_jedomi-admin-feedback_tab,
-    .local_jedomi-admin-profiler_tab {
+    /* Feedback tab: the table goes first and the summary follows it. The agents and the query profile tabs keep their
+       summary above the table. */
+    .local_jedomi-admin-feedback_tab {
         display: flex;
         flex-direction: column;
-    }
-
-    .local_jedomi-admin-agents_tab > div:nth-of-type(1) {
-        order: 2;
-    }
-
-    .local_jedomi-admin-agents_tab > div:nth-of-type(2) {
-        order: 1;
-    }
-
-    .local_jedomi-admin-agents_tab > div:nth-of-type(3) {
-        order: 3;
     }
 
     .local_jedomi-admin-feedback_tab > div:nth-of-type(1) {
@@ -2414,14 +2412,6 @@
     .local_jedomi-admin-profiler_tab > div:nth-of-type(1) {
         margin-bottom: 0.5rem !important;
     }
-
-    .local_jedomi-admin-profiler_tab > div:nth-of-type(2) {
-        order: 3;
-    }
-
-    .local_jedomi-admin-profiler_tab > div:nth-of-type(3) {
-        order: 2;
-    }
 }
 
 @media (max-width: 991.98px) {
@@ -2432,18 +2422,4 @@
     .local_jedomi-admin [data-region="local_jedomi/admin/selection-wrapper"] > .d-flex {
         padding-right: 0;
     }
-}
-
-/* Settings tabs: no tab background, plain text, and the current tab underlined in the brand colour of the theme. */
-.local_jedomi-settings_navigation .more-nav.nav-tabs {
-    background-color: transparent;
-}
-
-.local_jedomi-settings_navigation .more-nav.nav-tabs .nav-link {
-    color: inherit;
-}
-
-.local_jedomi-settings_navigation .more-nav.nav-tabs .nav-link.active {
-    color: var(--brand-primary, var(--primary));
-    border-bottom-color: var(--brand-primary, var(--primary));
 }
