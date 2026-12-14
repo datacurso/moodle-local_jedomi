@@ -40,7 +40,7 @@ Feature: Jedomi settings page
 
     Examples:
       | tab             | title               | subtitle                                                              |
-      | general         | Security            | When a query counts as slow and how long the query log is kept        |
+      | general         | Query profiler      | When a query counts as slow and how long the query log is kept        |
       | aiservice       | AI service          | Jedomi sends its AI requests to the OpenAI-compatible service         |
       | courses         | Course availability | Control which courses show the Jedomi sidebar.                        |
       | privacy         | Access control      | How personal data is protected before it reaches the AI service.      |
