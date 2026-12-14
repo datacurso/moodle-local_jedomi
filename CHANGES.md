@@ -1,10 +1,10 @@
 # Changes
 
-## Unreleased (Moodle 4.4 standalone build)
+## 1.1.0 (2026-12-14)
 
 **Compatibility note:** This version is compatible only with **Moodle 4.4**.
 
-This unreleased build adds orientation mode in five steps: (1) the Datacurso service as an alternative to the custom
+This version adds orientation mode in five steps: (1) the Datacurso service as an alternative to the custom
 service, (2) the capabilities `usechat`, `viewcatalogue` and `viewowndata`, (3) the chat for anonymous visitors with usage
 limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs/INSTALL_ORIENTATION.md` to set it up.
 
