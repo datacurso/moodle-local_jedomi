@@ -58,6 +58,8 @@ final class settings_navigation_test extends \advanced_testcase {
 
         $this->assertStringContainsString('moremenu', $html);
         $this->assertStringContainsString('data-region="morebutton"', $html);
+        // The class that themes such as RemUI use to style the navigation of a course.
+        $this->assertStringContainsString('edw-tabs-navigation', $html);
         $this->assertStringNotContainsString('role="combobox"', $html);
     }
 
