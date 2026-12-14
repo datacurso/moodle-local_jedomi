@@ -27,41 +27,49 @@ namespace local_jedomi\output\admin;
  */
 final class settings_navigation_test extends \advanced_testcase {
     /**
-     * The menu lists every tab in order, links each one to its page and selects the current tab.
+     * The menu lists every tab in order, links each one to its page and marks the current tab as active.
      */
-    public function test_the_menu_lists_the_tabs_and_selects_the_current_one(): void {
+    public function test_the_menu_lists_the_tabs_and_marks_the_current_one(): void {
         global $PAGE;
         $tabs = ['general' => 'tab_general', 'agents' => 'tab_agents', 'feedback' => 'tab_feedback'];
         $navigation = new settings_navigation($tabs, 'agents');
 
         $data = $navigation->export_for_template($PAGE->get_renderer('core'));
 
-        $this->assertTrue($data['hasselector']);
-        $selector = $data['selector'];
-        $this->assertSame(get_string('tab_agents', 'local_jedomi'), $selector['selectedoption']);
-        $names = array_column($selector['options'], 'name');
+        $items = $data['nodearray'];
         $this->assertSame([
             get_string('tab_general', 'local_jedomi'),
             get_string('tab_agents', 'local_jedomi'),
             get_string('tab_feedback', 'local_jedomi'),
-        ], $names);
+        ], array_column($items, 'text'));
+        $this->assertSame([false, true, false], array_column($items, 'isactive'));
         $agentsurl = (new \moodle_url('/local/jedomi/admin_settings.php', ['tab' => 'agents']))->out(false);
-        $this->assertSame($agentsurl, $selector['value']);
-        $this->assertSame(get_string('settings_navigation', 'local_jedomi'), $selector['label']);
+        $this->assertSame($agentsurl, $items[1]['url']);
     }
 
     /**
-     * The menu renders as the tertiary navigation selector of Moodle, not as a strip of tabs.
+     * The menu renders as the more menu of Moodle: tabs in a line, and a "More" menu for the tabs that do not fit.
      */
-    public function test_the_menu_renders_as_a_select_menu(): void {
+    public function test_the_menu_renders_as_the_more_menu(): void {
         global $PAGE;
         $navigation = new settings_navigation(['general' => 'tab_general', 'agents' => 'tab_agents'], 'general');
 
         $html = $PAGE->get_renderer('local_jedomi')->render($navigation);
 
-        $this->assertStringContainsString('tertiary-navigation', $html);
-        $this->assertStringContainsString('role="combobox"', $html);
-        $this->assertStringNotContainsString('nav-tabs', $html);
+        $this->assertStringContainsString('moremenu', $html);
+        $this->assertStringContainsString('data-region="morebutton"', $html);
+        $this->assertStringNotContainsString('role="combobox"', $html);
+    }
+
+    /**
+     * A tab name with HTML is shown as text, because the more menu prints the names unescaped.
+     */
+    public function test_a_tab_name_is_escaped(): void {
+        global $PAGE;
+        $navigation = new settings_navigation(['general' => 'tab_general'], 'general');
+        $data = $navigation->export_for_template($PAGE->get_renderer('core'));
+
+        $this->assertSame(s(get_string('tab_general', 'local_jedomi')), $data['nodearray'][0]['text']);
     }
 
     /**
