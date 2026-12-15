@@ -382,12 +382,16 @@ const previewContext = (data) => {
     }
     const conversation = (data.conversation || []).map((message) => {
         const role = message.role || 'unknown';
-        const content = message.content ? message.content.trim() : '';
+        // A tool result is technical detail: it goes in a collapsed result, never as text of the timeline.
+        const istool = role === 'tool';
+        const text = message.content ? message.content.trim() : '';
+        const content = istool ? '' : text;
         const toolcalls = (message.tool_calls || []).map((call) => ({
             name: (call.function && call.function.name) || call.name || 'tool',
             args: asText((call.function && call.function.arguments) || call.arguments || '{}'),
         }));
-        const toolresults = (message.tool_results || []).map((result, index) => ({
+        const results = istool && text !== '' ? [text] : (message.tool_results || []);
+        const toolresults = results.map((result, index) => ({
             index: index + 1,
             text: asText(result).substring(0, 5000),
         }));
@@ -425,7 +429,7 @@ const previewContext = (data) => {
         profiler,
         hastotaltime: !!data.total_time_ms,
         totaltime: Number(data.total_time_ms || 0).toFixed(1),
-        answer: data.answer || '',
+        answerhtml: data.answer_html || '',
     };
 };
 

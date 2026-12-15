@@ -61,8 +61,9 @@ class preview_runner {
      * @param string $contexttype Context type of the agent (site, course, category or user).
      * @param int|null $contextid Context instance of the agent.
      * @param int $agentid Agent being edited, recorded with the queries of the preview; 0 for a new agent.
-     * @return array Response for the preview page: ok, answer, rounds, profiler, conversation, total_time_ms,
-     *               and cached/cached_at/cache_hash/reformulated for cache hits; or ok=false with error and error_code.
+     * @return array Response for the preview page: ok, answer, answer_html, rounds, profiler, conversation (without the
+     *               system prompt), total_time_ms, and cached/cached_at/cache_hash/reformulated for cache hits; or ok=false
+     *               with error and error_code.
      */
     public static function run(
         string $prompt,
@@ -70,6 +71,44 @@ class preview_runner {
         string $contexttype = 'site',
         ?int $contextid = null,
         int $agentid = 0
+    ): array {
+        return self::for_display(self::run_preview($prompt, $userid, $contexttype, $contextid, $agentid));
+    }
+
+    /**
+     * Response of a preview as the page shows it: the conversation without the system prompt, which is internal, and the
+     * answer also as formatted, cleaned HTML.
+     *
+     * @param array $response Response of {@see run_preview}.
+     * @return array
+     */
+    private static function for_display(array $response): array {
+        if (empty($response['ok'])) {
+            return $response;
+        }
+        $visible = static fn($message): bool => ($message['role'] ?? '') !== 'system';
+        $response['conversation'] = array_values(array_filter((array) ($response['conversation'] ?? []), $visible));
+        $options = ['context' => \context_system::instance()];
+        $response['answer_html'] = format_text((string) ($response['answer'] ?? ''), FORMAT_MARKDOWN, $options);
+        return $response;
+    }
+
+    /**
+     * Run a preview: the response of {@see run} before it is prepared for the page.
+     *
+     * @param string $prompt Agent prompt.
+     * @param int $userid User the preview runs for.
+     * @param string $contexttype Context type of the agent (site, course, category or user).
+     * @param int|null $contextid Context instance of the agent.
+     * @param int $agentid Agent being edited; 0 for a new agent.
+     * @return array
+     */
+    private static function run_preview(
+        string $prompt,
+        int $userid,
+        string $contexttype,
+        ?int $contextid,
+        int $agentid
     ): array {
         global $DB;
 
