@@ -63,6 +63,25 @@ export const clearChat = () => {
     }
 };
 
+// Markers that wrap untrusted content for the model (classes/local/untrusted.php): the open marker with its line break
+// and the close marker with the line break before it.
+const UNTRUSTED_OPEN = /<<<UNTRUSTED_DATA id=[^\n]*?>>>\n?/g;
+const UNTRUSTED_CLOSE = /\n?<<<END_UNTRUSTED_DATA id=[^\n]*?>>>/g;
+
+// Text of a message as the user saw it: what the chat showed (without the text read from the files), or the content
+// for the model, never with the markers of untrusted content.
+export const exportedMessageText = (message) => {
+    let text;
+    if (typeof message.display === 'string') {
+        text = message.display;
+    } else if (typeof message.content === 'string') {
+        text = message.content;
+    } else {
+        text = JSON.stringify(message.content);
+    }
+    return text.replace(UNTRUSTED_OPEN, '').replace(UNTRUSTED_CLOSE, '');
+};
+
 // Download the conversation as a text file.
 export const exportConversation = () => {
     if (!state.conversation.length) {
@@ -71,9 +90,7 @@ export const exportConversation = () => {
     // The title, the speaker names and the file name are language strings, in the language of the user.
     const L = cfg.strings || {};
     const speaker = (role) => (role === 'user' ? L.export_role_user : L.export_role_assistant) || role;
-    const lines = state.conversation.map(m =>
-        `[${speaker(m.role)}]\n${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}\n`
-    ).join('\n---\n\n');
+    const lines = state.conversation.map(m => `[${speaker(m.role)}]\n${exportedMessageText(m)}\n`).join('\n---\n\n');
     const title = L.export_title || 'Jedomi';
     const blob = new Blob([`${title}\n${'='.repeat(40)}\n\n${lines}`], {type: 'text/plain'});
     const a = document.createElement('a');
