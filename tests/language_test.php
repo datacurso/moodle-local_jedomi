@@ -200,4 +200,37 @@ final class language_test extends \basic_testcase {
             $this->assertNotSame('', trim($es["cachedef_{$name}"]), "es/cachedef_{$name} is empty");
         }
     }
+
+    /**
+     * The quick actions read like a request of the user: no message they send names an internal tool of the AI.
+     *
+     * @return void
+     */
+    public function test_quick_action_messages_do_not_name_tools(): void {
+        $tools = '/\b(send_messages|execute_sql|ws_execute|ws_search)\b/';
+        foreach (['en', 'es'] as $lang) {
+            $string = [];
+            include(dirname(__DIR__) . "/lang/{$lang}/local_jedomi.php");
+            $messages = array_filter($string, static fn($key) => preg_match('/^qa_\w+_msg$/', $key), ARRAY_FILTER_USE_KEY);
+            $this->assertNotEmpty($messages);
+            foreach ($messages as $key => $value) {
+                $this->assertDoesNotMatchRegularExpression($tools, $value, "{$lang}/{$key} names a tool");
+            }
+        }
+    }
+
+    /**
+     * The help of the chat permission describes the access of visitors: the guest role has the permission, so guests and
+     * users who are not logged in get the chat, with the orientation answers and the limits of visitors.
+     *
+     * @return void
+     */
+    public function test_role_visibility_help_describes_visitor_access(): void {
+        $en = get_string('role_visibility_help', 'local_jedomi');
+        $es = self::plugin_spanish_string('role_visibility_help');
+        $this->assertStringNotContainsString('do not get it', $en);
+        $this->assertStringNotContainsString('todavía no lo tienen', $es);
+        $this->assertStringContainsString('Guest role', $en);
+        $this->assertStringContainsString('rol Invitado', $es);
+    }
 }

@@ -254,6 +254,31 @@ final class preview_runner_test extends \advanced_testcase {
     }
 
     /**
+     * The preview shows what the agent would send: never the system prompt, fresh or from the cache, and the answer as
+     * formatted, cleaned HTML.
+     *
+     * @return void
+     */
+    public function test_preview_hides_the_system_prompt_and_formats_the_answer(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $fake = new fake_ai_client();
+        $fake->enqueue_text("**Three** courses<script>alert(1)</script>");
+        client::set_instance_for_testing($fake);
+
+        $fresh = preview_runner::run('How many courses are there?', (int) get_admin()->id);
+        $cached = preview_runner::run('How many courses are there?', (int) get_admin()->id);
+
+        $this->assertTrue($cached['cached']);
+        foreach (['fresh' => $fresh, 'cached' => $cached] as $name => $result) {
+            $this->assertNotEmpty($result['conversation'], $name);
+            $this->assertNotContains('system', array_column($result['conversation'], 'role'), "{$name} has no system prompt");
+            $this->assertStringContainsString('<strong>Three</strong>', $result['answer_html'], $name);
+            $this->assertStringNotContainsString('<script', $result['answer_html'], "{$name} answer is cleaned");
+        }
+    }
+
+    /**
      * REL-008 / JEDOMI-SEC-005: a preview answered from its cache replays the saved plan and sends the fresh tool results
      * to the AI between untrusted data markers, with the rule about them; the reformulated answer gets the real values.
      */

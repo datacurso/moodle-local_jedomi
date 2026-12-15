@@ -40,7 +40,7 @@
       hasresultpreview bool, resultpreview string, hasarguments bool, arguments string
     * hastotaltime bool - Whether totaltime is set
     * totaltime string - Total tool time in milliseconds
-    * answer string - Final answer
+    * answerhtml string - Final answer as HTML, formatted and cleaned by format_text on the server
 
     Example context (json):
     {
@@ -51,7 +51,7 @@
         "hasprofiler": true,
         "profiler": [{"tool": "execute_sql", "duration": "12.3", "rows": 1, "haserror": false, "error": "",
             "hasresultpreview": true, "resultpreview": "[{\"count\": 42}]", "hasarguments": true, "arguments": "{\"sql\": \"SELECT 1\"}"}],
-        "hastotaltime": true, "totaltime": "12.3", "answer": "There are 42 users."
+        "hastotaltime": true, "totaltime": "12.3", "answerhtml": "<p>There are 42 users.</p>"
     }
 }}
 {{^ok}}
@@ -136,5 +136,5 @@
 </div>
 {{/hasprofiler}}
 
-<div class="local_jedomi-admin-preview-answer">{{answer}}</div>
+<div class="local_jedomi-admin-preview-answer">{{{answerhtml}}}</div>
 {{/ok}}
