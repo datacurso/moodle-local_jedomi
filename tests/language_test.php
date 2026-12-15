@@ -200,4 +200,22 @@ final class language_test extends \basic_testcase {
             $this->assertNotSame('', trim($es["cachedef_{$name}"]), "es/cachedef_{$name} is empty");
         }
     }
+
+    /**
+     * The quick actions read like a request of the user: no message they send names an internal tool of the AI.
+     *
+     * @return void
+     */
+    public function test_quick_action_messages_do_not_name_tools(): void {
+        $tools = '/\b(send_messages|execute_sql|ws_execute|ws_search)\b/';
+        foreach (['en', 'es'] as $lang) {
+            $string = [];
+            include(dirname(__DIR__) . "/lang/{$lang}/local_jedomi.php");
+            $messages = array_filter($string, static fn($key) => preg_match('/^qa_\w+_msg$/', $key), ARRAY_FILTER_USE_KEY);
+            $this->assertNotEmpty($messages);
+            foreach ($messages as $key => $value) {
+                $this->assertDoesNotMatchRegularExpression($tools, $value, "{$lang}/{$key} names a tool");
+            }
+        }
+    }
 }
