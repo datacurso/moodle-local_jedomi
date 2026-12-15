@@ -218,4 +218,19 @@ final class language_test extends \basic_testcase {
             }
         }
     }
+
+    /**
+     * The help of the chat permission describes the access of visitors: the guest role has the permission, so guests and
+     * users who are not logged in get the chat, with the orientation answers and the limits of visitors.
+     *
+     * @return void
+     */
+    public function test_role_visibility_help_describes_visitor_access(): void {
+        $en = get_string('role_visibility_help', 'local_jedomi');
+        $es = self::plugin_spanish_string('role_visibility_help');
+        $this->assertStringNotContainsString('do not get it', $en);
+        $this->assertStringNotContainsString('todavía no lo tienen', $es);
+        $this->assertStringContainsString('Guest role', $en);
+        $this->assertStringContainsString('rol Invitado', $es);
+    }
 }
