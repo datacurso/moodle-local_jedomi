@@ -51,10 +51,8 @@ final class model_settings_test extends \advanced_testcase {
      * catalogue of Phase 1 is back for the fields of the Datacurso service.
      */
     public function test_provider_helpers_are_gone_and_the_catalogue_is_back(): void {
-        foreach (
-            ['is_routable', 'migrate_legacy_settings', 'reset_unlisted_model', 'apply_media_defaults', 'apply_voice_defaults']
-            as $method
-        ) {
+        $removed = ['is_routable', 'migrate_legacy_settings', 'reset_unlisted_model', 'apply_media_defaults', 'apply_voice_defaults'];
+        foreach ($removed as $method) {
             $this->assertFalse(method_exists(model_settings::class, $method), $method);
         }
         foreach (

@@ -35,6 +35,7 @@
 namespace local_jedomi\external;
 
 use local_jedomi\plugin_state;
+
 defined('MOODLE_INTERNAL') || die();
 
 require_once(__DIR__ . '/../../lib.php');

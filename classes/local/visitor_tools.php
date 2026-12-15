@@ -34,7 +34,8 @@ final class visitor_tools {
     /**
      * Definitions of the tools registered for visitors, in OpenAI function format.
      *
-     * The catalogue tool is offered while the guest role has the catalogue capability; the FAQ tool follows the same capability. Whatever is not named in {@see self::NAMES} is dropped.
+     * The catalogue tool is offered while the guest role has the catalogue capability; the FAQ tool follows the same
+     * capability. Whatever is not named in {@see self::NAMES} is dropped.
      *
      * @return array
      */

@@ -130,8 +130,10 @@ final class resolve_actions_test extends \advanced_testcase {
 
         $result = $this->resolve(self::BATCH, false);
 
-        $this->assertSame(['executed' => 0, 'failed' => 0, 'cancelled' => 2],
-            array_intersect_key($result, ['executed' => 0, 'failed' => 0, 'cancelled' => 0]));
+        $this->assertSame(
+            ['executed' => 0, 'failed' => 0, 'cancelled' => 2],
+            array_intersect_key($result, ['executed' => 0, 'failed' => 0, 'cancelled' => 0])
+        );
         $this->assertSame(['cancelled', 'cancelled'], array_column($result['results'], 'status'));
         $this->assertFalse($DB->record_exists('course', ['shortname' => 'cancel1']));
         $this->assertSame(0, $DB->count_records(pending_action_service::TABLE));
@@ -175,8 +177,12 @@ final class resolve_actions_test extends \advanced_testcase {
         $this->setAdminUser();
         $expired = $this->hold_course('expired1');
         $this->hold_course('expired2');
-        $DB->set_field(pending_action_service::TABLE, 'timecreated', time() - pending_action_service::EXPIRY - 1,
-            ['id' => $expired]);
+        $DB->set_field(
+            pending_action_service::TABLE,
+            'timecreated',
+            time() - pending_action_service::EXPIRY - 1,
+            ['id' => $expired]
+        );
 
         $result = $this->resolve(self::BATCH, true);
 

@@ -536,8 +536,10 @@ class cli_registry {
         // in the course, as in the course editor.
         $modname = \core_text::strtolower($resourcetype);
         $context = \context_course::instance($courseid, IGNORE_MISSING);
-        if ($context && \core_component::get_component_directory('mod_' . $modname) !== null
-                && !has_capability("mod/{$modname}:addinstance", $context, $userid)) {
+        if (
+            $context && \core_component::get_component_directory('mod_' . $modname) !== null
+                && !has_capability("mod/{$modname}:addinstance", $context, $userid)
+        ) {
             return ['error' => 'permission_denied'];
         }
 
@@ -577,8 +579,14 @@ class cli_registry {
                 $beforemod
             );
 
-            return self::created_mod($course, (int) $newcm->id, $newcm->modname ?? $resourcetype,
-                (int) ($newcm->instance ?? 0), $sectionnum, $resourcetype);
+            return self::created_mod(
+                $course,
+                (int) $newcm->id,
+                $newcm->modname ?? $resourcetype,
+                (int) ($newcm->instance ?? 0),
+                $sectionnum,
+                $resourcetype
+            );
         } catch (\Throwable $e) {
             return self::fail_on('create_mod failed', $e);
         }
@@ -687,8 +695,14 @@ class cli_registry {
 
         try {
             $created = create_module($moduleinfo);
-            return self::created_mod($course, (int) $created->coursemodule, $type, (int) $created->instance,
-                $sectionnum, $type);
+            return self::created_mod(
+                $course,
+                (int) $created->coursemodule,
+                $type,
+                (int) $created->instance,
+                $sectionnum,
+                $type
+            );
         } catch (\Throwable $e) {
             return self::fail_on('create_mod failed', $e);
         }
@@ -718,8 +732,10 @@ class cli_registry {
                     preg_match('~^https?://~i', $address) !== 1
                         || clean_param($address, PARAM_URL) !== $address
                 ) {
-                    return self::fail('parameters.externalurl must be an http or https address',
-                        self::reason('cli_error_url_invalid'));
+                    return self::fail(
+                        'parameters.externalurl must be an http or https address',
+                        self::reason('cli_error_url_invalid')
+                    );
                 }
                 return ['externalurl' => $address, 'display' => RESOURCELIB_DISPLAY_AUTO];
             case 'glossary':

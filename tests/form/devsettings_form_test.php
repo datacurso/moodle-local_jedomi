@@ -14,7 +14,6 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
-
 namespace local_jedomi\form;
 
 use local_jedomi\datacurso\ai_services_api;
@@ -124,6 +123,8 @@ final class devsettings_form_test extends \advanced_testcase {
     }
 
     /**
+     * An invalid URL is rejected in either field.
+     *
      * @dataProvider invalid_url_provider
      * @param string $value Value that must be rejected.
      */

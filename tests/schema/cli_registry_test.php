@@ -308,9 +308,12 @@ final class cli_registry_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $first = $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
         $adminid = (int) get_admin()->id;
-        $create = static fn(string $type, array $fields): array => cli_registry::execute('create_mod',
+        $create = static fn(string $type, array $fields): array => cli_registry::execute(
+            'create_mod',
             ['courseid' => (int) $course->id, 'resource_type' => $type, 'beforemod' => (int) $first->cmid,
-                'parameters' => $fields], $adminid);
+            'parameters' => $fields],
+            $adminid
+        );
 
         $label = $create('label', ['intro' => '<p>Read this first</p>']);
         $folder = $create('folder', ['name' => 'Files']);

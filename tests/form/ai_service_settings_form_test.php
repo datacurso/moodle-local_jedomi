@@ -79,8 +79,10 @@ final class ai_service_settings_form_test extends \advanced_testcase {
         $this->assertSame('custom', $mform->getElement('ai_service')->getValue()[0]);
         $this->assertSame('passwordunmask', $mform->getElement('datacurso_license_key')->getType());
         $this->assertFalse($mform->elementExists('datacurso_balance'), 'The balance is only read for Datacurso');
-        foreach (['model', 'files_enabled', 'vision_model', 'audio_enabled', 'audio_model', 'voice_enabled', 'speech_model',
-            'speech_voice_inworld_ai_inworld_tts_1_5_mini', 'speech_voice_qwen_qwen3_tts', 'max_tokens'] as $present) {
+        foreach (
+            ['model', 'files_enabled', 'vision_model', 'audio_enabled', 'audio_model', 'voice_enabled', 'speech_model',
+            'speech_voice_inworld_ai_inworld_tts_1_5_mini', 'speech_voice_qwen_qwen3_tts', 'max_tokens'] as $present
+        ) {
             $this->assertTrue($mform->elementExists($present), $present);
         }
         foreach (['model', 'vision_model', 'audio_model', 'speech_model'] as $select) {
@@ -92,10 +94,12 @@ final class ai_service_settings_form_test extends \advanced_testcase {
         $this->assertContains('DeepSeek V4.1 Flash', array_column($mform->getElement('model')->_options, 'text'));
         $this->assertSame(model_settings::DATACURSO_MODEL, $mform->getElement('model')->getValue()[0]);
         $this->assertSame((string) model_settings::DEFAULT_MAX_TOKENS, $mform->exportValue('max_tokens'));
-        foreach (['enabled', 'custom_gateway_url', 'custom_api_key', 'custom_allow_http', 'custom_verify', 'custom_verified',
+        foreach (
+            ['enabled', 'custom_gateway_url', 'custom_api_key', 'custom_allow_http', 'custom_verify', 'custom_verified',
             'custom_model', 'custom_files_enabled', 'custom_vision_model', 'custom_documents_enabled',
             'custom_docservice_url', 'custom_audio_enabled', 'custom_audio_model', 'custom_voice_enabled',
-            'custom_speech_model', 'custom_speech_voice', 'custom_max_tokens', 'custom_context_window', 'ai_timeout'] as $field) {
+            'custom_speech_model', 'custom_speech_voice', 'custom_max_tokens', 'custom_context_window', 'ai_timeout'] as $field
+        ) {
             $this->assertTrue($mform->elementExists($field), $field);
         }
         $this->assertSame('advcheckbox', $mform->getElement('enabled')->getType());
@@ -133,15 +137,19 @@ final class ai_service_settings_form_test extends \advanced_testcase {
         }
         // The fields of the custom service show only for it, and the license of Datacurso only for Datacurso.
         $customonly = $dependencies['ai_service']['neq']['custom'][$hide];
-        foreach (['custom_gateway_url', 'custom_api_key', 'custom_allow_http', 'custom_verify', 'custom_model',
-            'custom_context_window'] as $field) {
+        foreach (
+            ['custom_gateway_url', 'custom_api_key', 'custom_allow_http', 'custom_verify', 'custom_model',
+            'custom_context_window'] as $field
+        ) {
             $this->assertContains($field, $customonly, $field);
         }
         $this->assertNotContains('custom_verified', $customonly, 'A hidden field is not hidden');
         $datacursoonly = $dependencies['ai_service']['neq']['datacurso'][$hide];
-        foreach (['datacurso_license_key', 'model', 'files_enabled', 'vision_model', 'audio_enabled', 'audio_model',
+        foreach (
+            ['datacurso_license_key', 'model', 'files_enabled', 'vision_model', 'audio_enabled', 'audio_model',
             'voice_enabled', 'speech_model', 'speech_voice_inworld_ai_inworld_tts_1_5_mini', 'speech_voice_qwen_qwen3_tts',
-            'max_tokens'] as $field) {
+            'max_tokens'] as $field
+        ) {
             $this->assertContains($field, $datacursoonly, $field);
         }
         $this->assertNotContains('ai_timeout', $datacursoonly, 'The timeout is shared');

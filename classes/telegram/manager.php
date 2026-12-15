@@ -121,7 +121,8 @@ class manager {
      */
     private static function legacy_decrypt(string $ciphertextbundle): string {
         $raw = base64_decode($ciphertextbundle, true);
-        if ($raw === false || strlen($raw) < 29) { // 12 nonce + 1 min ciphertext + 16 tag
+        // 12 nonce + 1 min ciphertext + 16 tag.
+        if ($raw === false || strlen($raw) < 29) {
             throw new \moodle_exception('decryption_failed', 'local_jedomi');
         }
         $nonce = substr($raw, 0, 12);

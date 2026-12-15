@@ -209,8 +209,10 @@ final class provider_test extends provider_testcase {
     public function test_metadata_declares_the_datacurso_service_and_the_shop(): void {
         $service = $this->declared_fields('jedomi_datacurso_ai_service');
         $this->assertNotNull($service, 'The data sent to the Datacurso AI services must be declared');
-        foreach (['messages', 'text', 'files', 'filename', 'mimetype', 'question', 'language', 'userid', 'siteid', 'siteurl',
-            'timezone'] as $field) {
+        foreach (
+            ['messages', 'text', 'files', 'filename', 'mimetype', 'question', 'language', 'userid', 'siteid', 'siteurl',
+            'timezone'] as $field
+        ) {
             $this->assertContains($field, $service, $field);
         }
         $this->assertStringContainsString(

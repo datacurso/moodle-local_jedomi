@@ -214,7 +214,6 @@ final class hook_callbacks_test extends \advanced_testcase {
         $this->hide_roles([$this->role_id('coursecreator')]);
         $this->setUser($hiddenuser);
         $this->assertFalse($this->panel_injected($url, 'course-view-topics', 'course', $course), 'Every role hidden');
-
     }
 
     /**

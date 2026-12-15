@@ -160,12 +160,18 @@ final class ratings_test extends \advanced_testcase {
         $this->assertSame(['Bad with comment'], $this->texts($this->rows($withcomment), 3));
         $this->assertSame(['Bad without comment', 'Old one'], $this->texts($this->rows($byuser), 3));
 
-        $this->assertSame(['total' => 4, 'good' => 2, 'bad' => 2, 'percentgood' => 50.0],
-            feedback_service::summary(filtered_ids::sql($this->report())));
-        $this->assertSame(['total' => 2, 'good' => 0, 'bad' => 2, 'percentgood' => 0.0],
-            feedback_service::summary(filtered_ids::sql($this->report($bad))));
-        $this->assertSame(['total' => 2, 'good' => 1, 'bad' => 1, 'percentgood' => 50.0],
-            feedback_service::summary(filtered_ids::sql($this->report($byuser))));
+        $this->assertSame(
+            ['total' => 4, 'good' => 2, 'bad' => 2, 'percentgood' => 50.0],
+            feedback_service::summary(filtered_ids::sql($this->report()))
+        );
+        $this->assertSame(
+            ['total' => 2, 'good' => 0, 'bad' => 2, 'percentgood' => 0.0],
+            feedback_service::summary(filtered_ids::sql($this->report($bad)))
+        );
+        $this->assertSame(
+            ['total' => 2, 'good' => 1, 'bad' => 1, 'percentgood' => 50.0],
+            feedback_service::summary(filtered_ids::sql($this->report($byuser)))
+        );
     }
 
     /**

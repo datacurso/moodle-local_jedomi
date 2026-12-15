@@ -244,7 +244,7 @@ class webhook_handler {
      * Nothing else runs: no AI call, no link code, no inline action.
      *
      * @param array $update Decoded JSON from Telegram webhook
-     * @param string  The "not enabled" message
+     * @param string $message The "not enabled" message
      */
     private static function reply_plugin_disabled(array $update, string $message): void {
         $client = api_client::instance();

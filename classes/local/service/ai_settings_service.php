@@ -30,7 +30,8 @@ use local_jedomi\plugin_state;
  *
  * With Datacurso, the fields are the license key (saved encrypted, and shown back in the masked field; an empty field
  * keeps the saved key), the chat model, a switch per feature (files and images, audio, voice conversation) with the model
- * of each (and the voice) from the catalogue of {@see model_settings}, and the max tokens. With the custom service, the service has an address, an API key (never sent back to the page: an empty field keeps the saved key), "Allow HTTP
+ * of each (and the voice) from the catalogue of {@see model_settings}, and the max tokens. With the custom service, the
+ * service has an address, an API key (never sent back to the page: an empty field keeps the saved key), "Allow HTTP
  * for local models" and a "Verify connection" button. Saving requires the address and key to be the last verified
  * pair. Below them: the chat model, then a switch per feature (images, documents, audio and voice) whose fields are
  * required only while it is on; then the max tokens and the context window. The AI request timeout (ai_timeout) closes

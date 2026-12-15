@@ -120,8 +120,10 @@ final class visitor_access_test extends \advanced_testcase {
             );
             if ($role === 'visitor') {
                 $this->assertSame([], array_diff($names, visitor_tools::NAMES));
-                foreach (['ws_search', 'ws_describe', 'ws_execute', 'execute_sql', 'my_courses', 'my_grades', 'document_read',
-                    'create_agent', 'get_site_config', 'describe_table'] as $forbidden) {
+                foreach (
+                    ['ws_search', 'ws_describe', 'ws_execute', 'execute_sql', 'my_courses', 'my_grades', 'document_read',
+                    'create_agent', 'get_site_config', 'describe_table'] as $forbidden
+                ) {
                     $this->assertNotContains($forbidden, $names);
                 }
             }
