@@ -116,6 +116,15 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
   class, the tool and where it was raised (`[GATELOOP] tool_exception`), never its message
 - Grade notifications are no longer sent on Telegram for assignments of courses excluded from Jedomi; the queued task
   checks the course when it runs and completes without a retry
+- The "Notify group" quick action for teachers no longer names an internal tool (`send_messages`) in the question it
+  sends, and asks for the message in plain words
+- The help of the role visibility setting no longer says that guests and visitors who are not logged in do not get the
+  chat: they get it when the Guest role has `local/jedomi:usechat`, with orientation answers only, no attachments and
+  the visitor limits
+- The `.txt` export of a conversation keeps the text the user saw: no `UNTRUSTED_DATA` markers and no text extracted
+  from the attached files
+- The agent preview no longer shows the system prompt, shows the results of the tools in the collapsed details of each
+  call and shows the answer formatted (Markdown) instead of raw text
 
 ### Upgrade notes
 
