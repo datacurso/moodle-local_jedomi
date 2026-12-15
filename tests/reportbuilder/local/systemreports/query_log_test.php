@@ -265,6 +265,8 @@ final class query_log_test extends \advanced_testcase {
         $this->setAdminUser();
         $this->report(query_log::class, ['query_log:channel_operator' => select::EQUAL_TO, 'query_log:channel_value' => 'web']);
 
+        require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/subprocess_tables.php');
+        local_jedomi_track_subprocess_writes();
         $runner = $CFG->dirroot . '/local/jedomi/tests/fixtures/page_runner.php';
         $request = static fn(string $username): string => (string) shell_exec(escapeshellarg(PHP_BINARY) . ' '
             . escapeshellarg($runner) . ' ' . escapeshellarg($username) . ' ajax/profiler_stats.php {} 2>&1');

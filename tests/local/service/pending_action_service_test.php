@@ -791,6 +791,8 @@ final class pending_action_service_test extends \advanced_testcase {
     public function test_failed_confirmed_call_gives_the_reason_and_closes_the_transaction(): void {
         global $DB;
         $this->resetAfterTest();
+        // On PostgreSQL the test runs inside a transaction, so is_transaction_started() would always be true.
+        $this->preventResetByRollback();
         $this->getDataGenerator()->create_course(['shortname' => 'taken']);
         $id = $this->hold_course_creation('taken');
         $sink = $this->redirectEvents();

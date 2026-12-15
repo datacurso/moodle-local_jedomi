@@ -38,6 +38,8 @@ final class telegram_profile_page_test extends \advanced_testcase {
      */
     private function request_page(string $username, array $params): string {
         global $CFG;
+        // The other process only sees what is committed: on PostgreSQL the test runs inside a transaction until this.
+        $this->preventResetByRollback();
         $runner = $CFG->dirroot . '/local/jedomi/tests/fixtures/page_runner.php';
         $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($runner) . ' ' . escapeshellarg($username)
             . ' telegram_profile.php ' . escapeshellarg(json_encode($params)) . ' 2>&1';

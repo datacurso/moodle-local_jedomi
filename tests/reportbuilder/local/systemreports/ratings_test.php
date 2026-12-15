@@ -191,6 +191,8 @@ final class ratings_test extends \advanced_testcase {
         $this->setAdminUser();
         $this->report(['feedback:rating_operator' => select::EQUAL_TO, 'feedback:rating_value' => 'good']);
 
+        require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/subprocess_tables.php');
+        local_jedomi_track_subprocess_writes();
         $runner = $CFG->dirroot . '/local/jedomi/tests/fixtures/page_runner.php';
         $request = static fn(string $username): string => (string) shell_exec(escapeshellarg(PHP_BINARY) . ' '
             . escapeshellarg($runner) . ' ' . escapeshellarg($username) . ' ajax/ratings_stats.php {} 2>&1');

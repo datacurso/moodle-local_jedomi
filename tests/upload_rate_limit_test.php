@@ -40,6 +40,8 @@ final class upload_rate_limit_test extends \advanced_testcase {
      */
     private function post_as(string $username, string $script, array $params): array {
         global $CFG;
+        // The other process only sees what is committed: on PostgreSQL the test runs inside a transaction until this.
+        $this->preventResetByRollback();
         $runner = $CFG->dirroot . '/local/jedomi/tests/fixtures/page_runner.php';
         $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($runner) . ' ' . escapeshellarg($username) . ' '
             . escapeshellarg($script) . ' ' . escapeshellarg(json_encode($params)) . ' 2>&1';

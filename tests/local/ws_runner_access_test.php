@@ -79,6 +79,8 @@ final class ws_runner_access_test extends \advanced_testcase {
     public function test_failed_call_leaves_no_transaction_open(bool $intransaction): void {
         global $DB;
         $this->resetAfterTest();
+        // On PostgreSQL the test runs inside a transaction, so is_transaction_started() would always be true.
+        $this->preventResetByRollback();
         $this->setAdminUser();
         $this->getDataGenerator()->create_course(['shortname' => 'taken']);
         $course = ['fullname' => 'Copy', 'shortname' => 'taken', 'categoryid' => (int) \core_course_category::get_default()->id];

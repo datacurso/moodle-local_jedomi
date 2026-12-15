@@ -249,6 +249,8 @@ final class agents_tab_test extends \advanced_testcase {
         $this->assertTrue(has_capability('local/jedomi:manageagents', \context_system::instance(), $manager));
         $this->assertFalse(has_capability('moodle/site:config', \context_system::instance(), $manager));
 
+        require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/subprocess_tables.php');
+        local_jedomi_track_subprocess_writes();
         $runner = $CFG->dirroot . '/local/jedomi/tests/fixtures/page_runner.php';
         $request = static fn(string $tab): string => (string) shell_exec(escapeshellarg(PHP_BINARY) . ' '
             . escapeshellarg($runner) . ' agentmanager admin_settings.php ' . escapeshellarg(json_encode(['tab' => $tab]))

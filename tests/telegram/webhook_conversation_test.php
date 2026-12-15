@@ -892,6 +892,9 @@ final class webhook_conversation_test extends \advanced_testcase {
      */
     public function test_message_limit_failure_tells_the_user(): void {
         global $CFG, $DB;
+        // On PostgreSQL the test runs inside a transaction; the rollback of the failed check would force the rollback of
+        // that outer transaction too, which a webhook request never has.
+        $this->preventResetByRollback();
         require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/failing_table_database.php');
         set_config('telegram_rate_limit', 5, 'local_jedomi');
         $user = $this->fresh_user();

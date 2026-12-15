@@ -50,6 +50,8 @@ final class chat_cli_test extends \advanced_testcase {
      */
     private function ask_the_console(string $tool, array $args, string $input = "Please do it\nno\nexit\n"): string {
         global $CFG;
+        // The other process only sees what is committed: on PostgreSQL the test runs inside a transaction until this.
+        $this->preventResetByRollback();
         $toolcalls = [['id' => 'call_1', 'type' => 'function', 'function' => ['name' => $tool,
             'arguments' => json_encode($args)]]];
         $runner = $CFG->dirroot . '/local/jedomi/tests/fixtures/chat_cli_runner.php';
