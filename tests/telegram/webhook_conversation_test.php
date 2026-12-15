@@ -51,16 +51,9 @@ final class webhook_conversation_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the bot asks it whether Jedomi is enabled.');
-        }
         $this->resetAfterTest();
-        // A forced setting, not set_config(): changing an existing row of config_plugins makes the reset after
-        // the test reload the whole table, which took about ten seconds per test.
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
         // Precondition: the Telegram integration is turned on.
         set_config('telegram_enabled', 1, 'local_jedomi');
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
         $this->ai = new fake_ai_client();
         client::set_instance_for_testing($this->ai);
         $this->telegram = new fake_telegram_api_client();
@@ -534,7 +527,10 @@ final class webhook_conversation_test extends \advanced_testcase {
      * the role.
      */
     public function test_offered_tools_are_really_available(): void {
-        set_config('files_enabled', 1, 'local_jedomi');
+        set_config('custom_vision_model', 'vision-model', 'local_jedomi');
+        set_config('custom_files_enabled', 1, 'local_jedomi');
+        set_config('custom_documents_enabled', 1, 'local_jedomi');
+        set_config('custom_docservice_url', 'https://docs.example.com', 'local_jedomi');
         $course = $this->getDataGenerator()->create_course();
         $student = $this->fresh_user();
         $this->getDataGenerator()->enrol_user($student->id, $course->id, 'student');
@@ -611,6 +607,55 @@ final class webhook_conversation_test extends \advanced_testcase {
         $this->assertStringContainsString('Taught Course Marker', $result);
         $this->assertStringContainsString('editingteacher', $result);
         $this->assertStringNotContainsString('Not Enrolled Marker', $result);
+    }
+
+    /**
+     * A linked student is offered the course catalogue and the FAQ in Telegram, as in the web chat, and both run as the
+     * linked user.
+     */
+    public function test_student_is_offered_and_runs_the_catalogue_and_the_faq(): void {
+        $this->getDataGenerator()->create_course(['fullname' => 'Telegram Catalogue Marker']);
+        set_config('support_channels', 'Call the help desk marker', 'local_jedomi');
+        $student = $this->fresh_user();
+        $this->link((int) $student->id, '779000009');
+        $this->ai->enqueue_tool_calls([
+            ['id' => 'call_c', 'type' => 'function',
+                'function' => ['name' => 'course_catalogue', 'arguments' => json_encode(['query' => 'Marker'])]],
+            ['id' => 'call_f', 'type' => 'function',
+                'function' => ['name' => 'faq_search', 'arguments' => json_encode(['query' => 'help'])]],
+        ]);
+        $this->ai->enqueue_text('Done.');
+
+        $this->say('779000009', 'Which courses can I take and how do I get help?');
+
+        $offered = $this->tool_names($this->ai->calls[0]);
+        $this->assertContains('course_catalogue', $offered);
+        $this->assertContains('faq_search', $offered);
+        $this->assertMatchesRegularExpression('/^- course_catalogue\(/m', $this->system_of($this->ai->calls[0]));
+        $this->assertMatchesRegularExpression('/^- faq_search\(/m', $this->system_of($this->ai->calls[0]));
+        $result = implode("\n", $this->tool_results($this->ai->calls[1]));
+        $this->assertStringContainsString('Telegram Catalogue Marker', $result);
+        $this->assertStringContainsString('Call the help desk marker', $result);
+        $this->assertStringNotContainsString('permission_denied', $result);
+    }
+
+    /**
+     * A linked user who cannot view the catalogue is offered neither the catalogue nor the FAQ in Telegram.
+     */
+    public function test_catalogue_and_faq_follow_the_catalogue_permission(): void {
+        global $DB;
+        $student = $this->fresh_user();
+        $this->link((int) $student->id, '779000010');
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'user'], MUST_EXIST);
+        assign_capability('local/jedomi:viewcatalogue', CAP_PROHIBIT, $roleid, \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->ai->enqueue_text('Done.');
+
+        $this->say('779000010', 'Which courses can I take?');
+
+        $offered = $this->tool_names($this->ai->calls[0]);
+        $this->assertNotContains('course_catalogue', $offered);
+        $this->assertNotContains('faq_search', $offered);
     }
 
     /**
@@ -847,6 +892,9 @@ final class webhook_conversation_test extends \advanced_testcase {
      */
     public function test_message_limit_failure_tells_the_user(): void {
         global $CFG, $DB;
+        // On PostgreSQL the test runs inside a transaction; the rollback of the failed check would force the rollback of
+        // that outer transaction too, which a webhook request never has.
+        $this->preventResetByRollback();
         require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/failing_table_database.php');
         set_config('telegram_rate_limit', 5, 'local_jedomi');
         $user = $this->fresh_user();
@@ -1195,5 +1243,36 @@ final class webhook_conversation_test extends \advanced_testcase {
 
         $this->confirm_held('779000091', $callbackid);
         $this->assertSame('Original name', $DB->get_field('course', 'fullname', ['id' => $course->id]));
+    }
+
+    /**
+     * With two critical actions waiting, the confirmation word alone runs neither (it would run one the user did not
+     * choose): the user is told to cancel with its button each action not wanted and to send the word again, which
+     * then runs the only one left.
+     */
+    public function test_word_with_two_critical_actions_runs_none(): void {
+        global $DB;
+        [$first, $cancelfirst] = $this->held_agent_deletion('779000103');
+        [$second] = $this->held_agent_deletion('779000103');
+        $this->assertSame(2, $DB->count_records('local_jedomi_telegram_pending_actions'));
+        $calls = count($this->ai->calls);
+
+        $this->say('779000103', $this->keyword());
+
+        $this->assertSame($calls, count($this->ai->calls), 'The word does not reach the AI');
+        $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $first]));
+        $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $second]));
+        $this->assertSame(2, $DB->count_records('local_jedomi_telegram_pending_actions'));
+        $this->assertSame(
+            get_string('confirm_keyword_several', 'local_jedomi', $this->keyword()),
+            end($this->telegram->sent)['text']
+        );
+
+        $this->press('779000103', $cancelfirst);
+        $this->say('779000103', $this->keyword());
+
+        $this->assertTrue($DB->record_exists('local_jedomi_agents', ['id' => $first]), 'The cancelled action never runs');
+        $this->assertFalse($DB->record_exists('local_jedomi_agents', ['id' => $second]), 'The one left runs');
+        $this->assertSame(0, $DB->count_records('local_jedomi_telegram_pending_actions'));
     }
 }

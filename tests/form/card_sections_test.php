@@ -60,10 +60,12 @@ final class card_sections_test extends \advanced_testcase {
     public static function forms_provider(): array {
         return [
             'General' => [general_settings_form::class, [], [
-                ['security_heading', 'security_heading_help', 'red'],
                 ['profiler_heading', 'profiler_heading_help', 'amber'],
                 ['sql_heading', 'sql_heading_help', 'blue'],
                 ['chat_limit_heading', 'chat_limit_heading_help', 'green'],
+                ['visitor_limits_heading', 'visitor_limits_heading_help', 'green'],
+                ['catalogue_heading', 'catalogue_heading_help', 'blue'],
+                ['faq_heading', 'faq_heading_help', 'green'],
             ]],
             'Course availability' => [course_settings_form::class, [], [
                 ['course_availability_heading', 'course_availability_heading_help', 'green'],
@@ -124,11 +126,11 @@ final class card_sections_test extends \advanced_testcase {
     public function test_general_form_with_cards_still_returns_its_data(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        general_settings_form::mock_submit(['spt_secret' => 's3cret', 'profiler_slow_ms' => 500, 'profiler_retention_days' => 7]);
+        general_settings_form::mock_submit(['profiler_slow_ms' => 500, 'profiler_retention_days' => 7]);
 
         $data = (new general_settings_form())->get_data();
 
-        $this->assertSame('s3cret', $data->spt_secret);
+        $this->assertObjectNotHasProperty('spt_secret', $data);
         $this->assertSame(500, (int) $data->profiler_slow_ms);
         $this->assertSame(7, (int) $data->profiler_retention_days);
     }
@@ -162,7 +164,7 @@ final class card_sections_test extends \advanced_testcase {
 
     /**
      * The header of the form cards is the same markup as the header of the shared card template, here the AI
-     * service card of the General tab.
+     * service card of the AI service tab.
      *
      * @return void
      */
@@ -178,7 +180,7 @@ final class card_sections_test extends \advanced_testcase {
             'title' => get_string('ai_heading', 'local_jedomi'),
             'subtitle' => get_string('ai_heading_help', 'local_jedomi'),
         ]);
-        $tab = $PAGE->get_renderer('local_jedomi')->render(new \local_jedomi\output\admin\general_tab('https://example.com', ''));
+        $tab = $PAGE->get_renderer('local_jedomi')->render(new \local_jedomi\output\admin\ai_service_tab(''));
 
         $this->assertStringContainsString($normalise($header), $normalise($tab));
     }

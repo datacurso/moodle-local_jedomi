@@ -299,7 +299,8 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
     if ($oldversion < 2026102700) {
         // AI calls now go through the Datacurso AI provider: drop the legacy gateway URL and key,
         // and replace a model that the provider route cannot use with the default one.
-        \local_jedomi\ai\model_settings::migrate_legacy_settings();
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_legacy_model_settings();
 
         // Answer ratings, previously sent to the legacy gateway, are now stored in Moodle.
         $table = new xmldb_table('local_jedomi_feedback');
@@ -321,7 +322,8 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
     if ($oldversion < 2026102801) {
         // The model list changed after the model evaluation: a saved model that is no longer
         // listed (for example Mistral Small 3.2) is replaced with the default one.
-        \local_jedomi\ai\model_settings::reset_unlisted_model();
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_reset_unlisted_model();
         upgrade_plugin_savepoint(true, 2026102801, 'local', 'jedomi');
     }
 
@@ -379,7 +381,8 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
     if ($oldversion < 2026110301) {
         // Files and images keep working (now through the vision model), audio stays off until an
         // administrator turns it on, and the vision model replaces the document-to-image service.
-        \local_jedomi\ai\model_settings::apply_media_defaults();
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_media_defaults();
         upgrade_plugin_savepoint(true, 2026110301, 'local', 'jedomi');
     }
 
@@ -403,7 +406,8 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
     if ($oldversion < 2026111100) {
         // The voice conversation is new and has its own cost: it stays off until an administrator turns it on,
         // with the default speech model and voice already chosen.
-        \local_jedomi\ai\model_settings::apply_voice_defaults();
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_voice_defaults();
         upgrade_plugin_savepoint(true, 2026111100, 'local', 'jedomi');
     }
 
@@ -616,6 +620,46 @@ function xmldb_local_jedomi_upgrade(int $oldversion): bool {
             $DB->update_record('external_services', $existing);
         }
         upgrade_plugin_savepoint(true, 2026111908, 'local', 'jedomi');
+    }
+
+    if ($oldversion < 2026120400) {
+        // Jedomi keeps its own Enabled flag: copy the one of the Datacurso AI provider when it exists.
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_enabled_flag();
+        upgrade_plugin_savepoint(true, 2026120400, 'local', 'jedomi');
+    }
+
+    if ($oldversion < 2026120401) {
+        // The Datacurso service is retired: every site is left on the custom AI service.
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_force_custom_service();
+        upgrade_plugin_savepoint(true, 2026120401, 'local', 'jedomi');
+    }
+
+    if ($oldversion < 2026120800) {
+        // Who can use the chat is a capability now (local/jedomi:usechat): the hidden roles become overrides of it.
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_upgrade_hidden_roles_to_capability();
+        upgrade_plugin_savepoint(true, 2026120800, 'local', 'jedomi');
+    }
+
+    if ($oldversion < 2026120801) {
+        // The caches of the usage limits of the anonymous visitors (db/caches.php) are new; nothing to migrate.
+        upgrade_plugin_savepoint(true, 2026120801, 'local', 'jedomi');
+    }
+
+    if ($oldversion < 2026120900) {
+        // The write actions of one answer are held in one batch, confirmed or cancelled together.
+        $table = new xmldb_table('local_jedomi_pending_actions');
+        $field = new xmldb_field('batchid', XMLDB_TYPE_CHAR, '40', null, null, null, null, 'timecreated');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $index = new xmldb_index('batchid_idx', XMLDB_INDEX_NOTUNIQUE, ['batchid']);
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+        upgrade_plugin_savepoint(true, 2026120900, 'local', 'jedomi');
     }
 
     return true;

@@ -34,8 +34,8 @@ final class safe_error_test extends \advanced_testcase {
 
         $context = safe_error::log_context($e);
 
-        // Moodle 4.5 aliases \moodle_exception to its namespaced class, which get_class() reports.
-        $class = \core\exception\moodle_exception::class;
+        // Moodle 4.4 reports the global class name; 4.5 aliases it to a namespaced class.
+        $class = \moodle_exception::class;
         $this->assertSame(['class' => $class, 'errorcode' => 'generalexceptionmessage'], $context);
         $this->assertSame($class . ' errorcode=generalexceptionmessage', safe_error::describe($e));
         $this->assertSame('RuntimeException', safe_error::describe(new \RuntimeException('Raw marker')));
@@ -114,6 +114,19 @@ final class safe_error_test extends \advanced_testcase {
     }
 
     /**
+     * JEDOMI-SEC-009: the reason a user may read is the language string of a Moodle exception, never its debug
+     * information; a database exception or any other error has no such reason.
+     */
+    public function test_user_message_is_given_only_for_moodle_exceptions(): void {
+        $moodle = new \moodle_exception('shortnametaken', 'error', '', 'taken', 'SELECT secret FROM {course}');
+        $this->assertSame(get_string('shortnametaken', 'error', 'taken'), safe_error::user_message($moodle));
+
+        $this->assertNull(safe_error::user_message(new \moodle_exception('nosuchstringatall', 'local_jedomi')));
+        $this->assertNull(safe_error::user_message(new \dml_read_exception('Raw marker', 'SELECT secret FROM x')));
+        $this->assertNull(safe_error::user_message(new \RuntimeException('Raw marker')));
+    }
+
+    /**
      * JEDOMI-SEC-009: the browser summary shows an error code, and a generic text for anything longer.
      */
     public function test_summary_shows_codes_only(): void {
@@ -121,5 +134,29 @@ final class safe_error_test extends \advanced_testcase {
         $generic = get_string('summary_error_generic', 'local_jedomi');
         $this->assertSame($generic, safe_error::summary("Database error executing query. Unknown column 'x'"));
         $this->assertSame($generic, safe_error::summary(['nested' => 'error']));
+    }
+
+    /**
+     * The place of an exception for the technical log is its file relative to the Moodle root and its line, never a
+     * server path; a file outside the Moodle root gives only its name.
+     */
+    public function test_where_gives_the_file_relative_to_the_moodle_root_and_the_line(): void {
+        $line = __LINE__ + 1;
+        $e = new \RuntimeException('Raw marker');
+        $this->assertSame('local/jedomi/tests/local/safe_error_test.php:' . $line, safe_error::where($e));
+
+        $outside = new class ('Raw marker') extends \RuntimeException {
+            /**
+             * Raise it from a file outside the Moodle root.
+             *
+             * @param string $message Message.
+             */
+            public function __construct(string $message) {
+                parent::__construct($message);
+                $this->file = '/opt/other/place/elsewhere.php';
+                $this->line = 12;
+            }
+        };
+        $this->assertSame('elsewhere.php:12', safe_error::where($outside));
     }
 }

@@ -42,6 +42,8 @@ final class personalization_settings_form_test extends \advanced_testcase {
             'position_side' => 'right',
             'assistant_name' => 'Robo',
             'welcome_message' => 'Hi {firstname}',
+            'welcome_message_visitor' => 'Hi visitor, I am {assistantname}',
+            'welcome_message_student' => 'Hi student {firstname}',
             'custom_prompt' => 'Be brief.',
             'customavatar' => file_get_unused_draft_itemid(),
         ];
@@ -63,6 +65,8 @@ final class personalization_settings_form_test extends \advanced_testcase {
         $this->assertSame('02', $data->avatar);
         $this->assertSame('Robo', $data->assistant_name);
         $this->assertSame('Hi {firstname}', $data->welcome_message);
+        $this->assertSame('Hi visitor, I am {assistantname}', $data->welcome_message_visitor);
+        $this->assertSame('Hi student {firstname}', $data->welcome_message_student);
         $this->assertSame('Be brief.', $data->custom_prompt);
         $this->assertSame(
             ['corner' => 'top-right', 'x' => 40, 'y' => 60, 'side' => 'right'],
@@ -82,6 +86,8 @@ final class personalization_settings_form_test extends \advanced_testcase {
             'position_x' => 501,
             'position_y' => -1,
             'welcome_message' => str_repeat('w', personalization::WELCOME_MAX + 1),
+            'welcome_message_visitor' => str_repeat('v', personalization::WELCOME_MAX + 1),
+            'welcome_message_student' => str_repeat('s', personalization::WELCOME_MAX + 1),
             'custom_prompt' => str_repeat('p', personalization::CUSTOM_PROMPT_MAX + 1),
         ]));
 
@@ -92,12 +98,62 @@ final class personalization_settings_form_test extends \advanced_testcase {
             'position_x' => 501,
             'position_y' => -1,
             'welcome_message' => str_repeat('w', personalization::WELCOME_MAX + 1),
+            'welcome_message_visitor' => str_repeat('v', personalization::WELCOME_MAX + 1),
+            'welcome_message_student' => str_repeat('s', personalization::WELCOME_MAX + 1),
             'custom_prompt' => str_repeat('p', personalization::CUSTOM_PROMPT_MAX + 1),
         ]), []);
         $this->assertSame(
-            ['position_x', 'position_y', 'welcome_message', 'custom_prompt'],
+            ['position_x', 'position_y', 'welcome_message', 'welcome_message_visitor', 'welcome_message_student', 'custom_prompt'],
             array_keys($errors)
         );
+        $this->assertSame(
+            get_string('personalization_welcome_message_visitor_toolong', 'local_jedomi', personalization::WELCOME_MAX),
+            $errors['welcome_message_visitor']
+        );
+        $this->assertSame(
+            get_string('personalization_welcome_message_student_toolong', 'local_jedomi', personalization::WELCOME_MAX),
+            $errors['welcome_message_student']
+        );
+    }
+
+    /**
+     * The student welcome message is optional and accepts exactly the maximum length.
+     *
+     * @return void
+     */
+    public function test_student_welcome_message_is_optional_up_to_the_limit(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $form = new personalization_settings_form();
+
+        $this->assertArrayNotHasKey('welcome_message_student', $form->validation(
+            array_merge(self::valid_submission(), ['welcome_message_student' => '']),
+            []
+        ));
+        $this->assertArrayNotHasKey('welcome_message_student', $form->validation(
+            array_merge(self::valid_submission(), ['welcome_message_student' => str_repeat('s', personalization::WELCOME_MAX)]),
+            []
+        ));
+    }
+
+    /**
+     * The visitor welcome message is optional and accepts exactly the maximum length.
+     *
+     * @return void
+     */
+    public function test_visitor_welcome_message_is_optional_up_to_the_limit(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $form = new personalization_settings_form();
+
+        $this->assertArrayNotHasKey('welcome_message_visitor', $form->validation(
+            array_merge(self::valid_submission(), ['welcome_message_visitor' => '']),
+            []
+        ));
+        $this->assertArrayNotHasKey('welcome_message_visitor', $form->validation(
+            array_merge(self::valid_submission(), ['welcome_message_visitor' => str_repeat('v', personalization::WELCOME_MAX)]),
+            []
+        ));
     }
 
     /**

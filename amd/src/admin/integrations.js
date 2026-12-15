@@ -14,7 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Integrations tab of the Jedomi settings: Telegram switch, webhook check, pending updates and secret regeneration.
+ * Integrations tab of the Jedomi settings: Telegram switch, webhook check, pending updates and the confirmation of the
+ * destructive action buttons.
  *
  * @module     local_jedomi/admin/integrations
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -25,7 +26,7 @@ import 'core/copy_to_clipboard';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
-import {getString, getStrings} from 'core/str';
+import {getString} from 'core/str';
 import Selectors from 'local_jedomi/local/admin/selectors';
 import * as Repository from 'local_jedomi/local/admin/repository';
 
@@ -166,17 +167,15 @@ const dropPending = async(button) => {
 };
 
 /**
- * Ask for confirmation before the secret regeneration submits the form.
+ * Ask for confirmation before an action button submits the form: regenerate the secret or remove the bot token. The
+ * title and the question come in the data-confirm-title and data-confirm-question attributes of the button.
  *
- * @param {HTMLInputElement} button Regenerate submit button.
+ * @param {HTMLInputElement} button Action submit button.
  */
-const confirmRegenerate = async(button) => {
-    const [title, question] = await getStrings([
-        {key: 'regenerate', component: 'local_jedomi'},
-        {key: 'telegram_regenerate_confirm', component: 'local_jedomi'},
-    ]);
+const confirmAction = async(button) => {
+    const title = button.dataset.confirmTitle;
     try {
-        await Notification.saveCancelPromise(title, question, title);
+        await Notification.saveCancelPromise(title, button.dataset.confirmQuestion, title);
     } catch (error) {
         return;
     }
@@ -206,10 +205,10 @@ const registerEventListeners = () => {
             dropPending(drop);
             return;
         }
-        const regenerate = e.target.closest(Selectors.integrations.regenerateSecret);
-        if (regenerate && !regenerate.dataset.confirmed) {
+        const confirm = e.target.closest(Selectors.integrations.confirmAction);
+        if (confirm && !confirm.dataset.confirmed) {
             e.preventDefault();
-            confirmRegenerate(regenerate);
+            confirmAction(confirm);
         }
     });
 };

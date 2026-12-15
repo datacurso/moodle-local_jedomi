@@ -17,7 +17,7 @@
 namespace local_jedomi\local\service;
 
 /**
- * Stores and removes the ratings users give to Jedomi answers.
+ * Stores, lists and removes the ratings users give to Jedomi answers.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -131,6 +131,44 @@ class feedback_service {
     public static function user_has_feedback(int $userid): bool {
         global $DB;
         return $DB->record_exists(self::TABLE, ['userid' => $userid]);
+    }
+
+    /**
+     * Counts of the ratings of logged-in users, optionally only those selected by a query of ids.
+     *
+     * The guest user and ratings without a user are always left out. The Ratings tab passes the query of the ratings
+     * its report shows with the saved filters, so the counts follow the report.
+     *
+     * @param array $idsql [string $sql, array $params] Query that selects rating ids, as built by
+     *     {@see \local_jedomi\reportbuilder\local\helpers\filtered_ids::sql()}; empty for every rating.
+     * @return array{total: int, good: int, bad: int, percentgood: float} percentgood is rounded to one decimal.
+     */
+    public static function summary(array $idsql = []): array {
+        global $CFG, $DB;
+        $where = 'f.userid > 0 AND f.userid <> :guestid';
+        $params = ['guestid' => (int) $CFG->siteguest, 'goodrating' => self::RATING_GOOD, 'badrating' => self::RATING_BAD];
+        if ($idsql) {
+            [$sql, $sqlparams] = $idsql;
+            $where .= " AND f.id IN ({$sql})";
+            $params += $sqlparams;
+        }
+        $counts = $DB->get_record_sql(
+            "SELECT COUNT(1) AS total,
+                    COALESCE(SUM(CASE WHEN f.rating = :goodrating THEN 1 ELSE 0 END), 0) AS good,
+                    COALESCE(SUM(CASE WHEN f.rating = :badrating THEN 1 ELSE 0 END), 0) AS bad
+               FROM {" . self::TABLE . "} f
+               JOIN {user} u ON u.id = f.userid
+              WHERE {$where}",
+            $params
+        );
+        $total = (int) $counts->total;
+        $good = (int) $counts->good;
+        return [
+            'total' => $total,
+            'good' => $good,
+            'bad' => (int) $counts->bad,
+            'percentgood' => $total > 0 ? round($good * 100 / $total, 1) : 0.0,
+        ];
     }
 
     /**

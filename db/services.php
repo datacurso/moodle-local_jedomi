@@ -41,6 +41,14 @@ $functions = [
         'ajax'         => true,
         'loginrequired' => true,
     ],
+    'local_jedomi_resolve_actions' => [
+        'classname'    => 'local_jedomi\external\resolve_actions',
+        'methodname'   => 'execute',
+        'description'  => 'Confirm or cancel together the actions the Jedomi chat holds for the current user from one answer.',
+        'type'         => 'write',
+        'ajax'         => true,
+        'loginrequired' => true,
+    ],
     'local_jedomi_set_telegram_enabled' => [
         'classname'    => 'local_jedomi\external\set_telegram_enabled',
         'methodname'   => 'execute',

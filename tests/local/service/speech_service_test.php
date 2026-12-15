@@ -16,16 +16,16 @@
 
 namespace local_jedomi\local\service;
 
+use local_jedomi\ai\ai_service;
+use local_jedomi\ai\custom_api;
 use local_jedomi\ai\error_message;
 use local_jedomi\ai\fake_curl;
-use local_jedomi\ai\model_settings;
-use local_jedomi\ai\testable_provider_api;
 
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/lib.php');
-require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
 
 /**
  * Tests for the spoken answers of the voice conversation (speech.php and its service): V7 and V8.
@@ -35,7 +35,6 @@ require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \local_jedomi\local\service\speech_service
- * @covers     \local_jedomi\ai\provider_api
  * @covers     \local_jedomi\local\anonymizer
  */
 final class speech_service_test extends \advanced_testcase {
@@ -48,22 +47,33 @@ final class speech_service_test extends \advanced_testcase {
     private fake_curl $curl;
 
     /**
-     * Create a user with the provider, audio processing and the voice conversation enabled, and log in as that user.
+     * Create a user, configure the custom service with audio processing and the voice conversation on, and log in as
+     * that user.
      *
      * @return \stdClass
      */
     private function setup_user(): \stdClass {
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the provider client cannot be built.');
-        }
         $this->resetAfterTest();
+        set_config('curlsecurityblockedhosts', '');
+        set_config('curlsecurityallowedport', '');
+        $this->curl = new fake_curl();
+        custom_api::set_curl_factory_for_testing(fn(bool $bypass): \curl => $this->curl);
+        $settings = [
+            'ai_service' => ai_service::CUSTOM,
+            'custom_gateway_url' => 'https://api.example.com',
+            'custom_api_key' => 'sk-test',
+            'custom_model' => 'chat-model',
+            'custom_audio_model' => 'whisper-model',
+            'custom_audio_enabled' => 1,
+            'custom_speech_model' => 'tts-model',
+            'custom_speech_voice' => 'af_bella',
+            'custom_voice_enabled' => 1,
+        ];
+        foreach ($settings as $name => $value) {
+            set_config($name, $value, 'local_jedomi');
+        }
         $user = $this->getDataGenerator()->create_user();
         $this->setUser($user);
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
-        set_config('audio_enabled', 1, 'local_jedomi');
-        set_config('voice_enabled', 1, 'local_jedomi');
-        $this->curl = new fake_curl();
         return $user;
     }
 
@@ -80,7 +90,7 @@ final class speech_service_test extends \advanced_testcase {
         if (!array_key_exists('spt', $input)) {
             $input['spt'] = \local_jedomi_generate_spt(\local_jedomi_get_user_role());
         }
-        return speech_service::handle_request($input, new testable_provider_api(30, $this->curl));
+        return speech_service::handle_request($input);
     }
 
     /**
@@ -101,14 +111,14 @@ final class speech_service_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-110 / MDL-CTR-012: the speech goes through the provider with the configured model and voice and the audio comes back
+     * MDL-INT-110 / MDL-CTR-012: the speech goes to the custom service with the configured model and voice and the audio comes back
      * unmodified.
      * V8: with the voice conversation on, the text goes to audio/speech with the configured model and voice and the
-     * MP3 of the provider comes back as is.
+     * MP3 of the service comes back as is.
      *
      * @return void
      */
-    public function test_speech_returns_the_audio_of_the_provider(): void {
+    public function test_speech_returns_the_audio_of_the_custom_service(): void {
         $this->setup_user();
         $this->curl->enqueue(self::MP3);
 
@@ -118,13 +128,13 @@ final class speech_service_test extends \advanced_testcase {
         $this->assertSame('audio/mpeg', $response['contenttype']);
         $this->assertSame(self::MP3, $response['body']);
         $this->assertCount(1, $this->curl->calls);
-        $this->assertStringEndsWith('/jedomi/v1/audio/speech', $this->curl->calls[0]['url']);
+        $this->assertSame('https://api.example.com/v1/audio/speech', $this->curl->calls[0]['url']);
         $body = $this->curl->last_body();
-        $this->assertSame(model_settings::DEFAULT_SPEECH_MODEL, $body['model']);
-        $this->assertSame('Rafael', $body['voice']);
+        $this->assertSame('tts-model', $body['model']);
+        $this->assertSame('af_bella', $body['voice']);
         $this->assertSame('Hello, I am Jedomi.', $body['input']);
-        $this->assertArrayHasKey('userid', $body);
-        $this->assertArrayHasKey('site_id', $body);
+        $this->assertArrayNotHasKey('userid', $body);
+        $this->assertArrayNotHasKey('site_id', $body);
     }
 
     /**
@@ -135,14 +145,14 @@ final class speech_service_test extends \advanced_testcase {
      */
     public function test_speech_uses_the_configured_model_and_voice(): void {
         $this->setup_user();
-        set_config('speech_model', 'jedomi/Qwen/Qwen3-TTS', 'local_jedomi');
-        set_config('speech_voice', 'Serena', 'local_jedomi');
+        set_config('custom_speech_model', 'other-tts', 'local_jedomi');
+        set_config('custom_speech_voice', 'Serena', 'local_jedomi');
         $this->curl->enqueue(self::MP3);
 
         $response = $this->request();
 
         $this->assertSame(200, $response['status']);
-        $this->assertSame('jedomi/Qwen/Qwen3-TTS', $this->curl->last_body()['model']);
+        $this->assertSame('other-tts', $this->curl->last_body()['model']);
         $this->assertSame('Serena', $this->curl->last_body()['voice']);
     }
 
@@ -238,13 +248,13 @@ final class speech_service_test extends \advanced_testcase {
 
     /**
      * MDL-INT-110: with Jedomi disabled the speech is refused without calling the AI.
-     * V7: with Jedomi disabled in the provider the request is refused without calling the AI.
+     * V7: with Jedomi disabled on the site the request is refused without calling the AI.
      *
      * @return void
      */
     public function test_disabled_plugin_is_refused(): void {
         $this->setup_user();
-        set_config('plugin_enabled_local_jedomi', 0, 'aiprovider_datacurso');
+        set_config('enabled', 0, 'local_jedomi');
 
         $this->assert_refused_without_a_call($this->request(), 403, 'plugindisabled');
     }
@@ -259,11 +269,11 @@ final class speech_service_test extends \advanced_testcase {
     public function test_disabled_voice_is_refused(): void {
         $this->setup_user();
 
-        set_config('voice_enabled', 0, 'local_jedomi');
+        set_config('custom_voice_enabled', 0, 'local_jedomi');
         $this->assert_refused_without_a_call($this->request(), 403, 'voice_disabled');
 
-        set_config('voice_enabled', 1, 'local_jedomi');
-        set_config('audio_enabled', 0, 'local_jedomi');
+        set_config('custom_voice_enabled', 1, 'local_jedomi');
+        set_config('custom_audio_enabled', 0, 'local_jedomi');
         $this->assert_refused_without_a_call($this->request(), 403, 'voice_disabled');
     }
 
@@ -329,12 +339,14 @@ final class speech_service_test extends \advanced_testcase {
     }
 
     /**
-     * Restore the lock factory of the rate limit after each test.
+     * Restore the lock factory of the rate limit and the transport of the custom service after each test.
      *
      * @return void
      */
+    #[\Override]
     protected function tearDown(): void {
         speech_service::set_lock_factory_for_testing(null);
+        custom_api::set_curl_factory_for_testing(null);
         parent::tearDown();
     }
 
@@ -430,14 +442,14 @@ final class speech_service_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-CTR-012 / MDL-INT-003: an error of the provider reaches the browser as an interpretable error.
+     * MDL-CTR-012 / MDL-INT-003: an error of the custom service reaches the browser as an interpretable error.
      * An error of the AI service answers a JSON error with a message ready to show, without internal details.
      *
      * @return void
      */
     public function test_service_error_answers_a_clean_json_error(): void {
         $this->setup_user();
-        $this->curl->enqueue(json_encode(['code' => 'jedomi_invalid_voice', 'message' => 'internal detail']), 400);
+        $this->curl->enqueue(json_encode(['error' => 'internal detail']), 400);
 
         $response = $this->request();
 
@@ -447,45 +459,39 @@ final class speech_service_test extends \advanced_testcase {
         $this->assertNotEmpty($error['code']);
         $this->assertNotEmpty($error['message']);
         $this->assertStringNotContainsString('internal detail', $response['body']);
-        // The provider reports the HTTP error with debugging(); the answer to the browser is what is checked.
-        $this->resetDebugging();
     }
 
     /**
-     * MDL-CTR-012 / MDL-INT-001: the speech goes through the provider with its licence.
-     * The audio is asked through the provider's raw request: same licence and JSON headers as a chat call, and
-     * Jedomi's total timeout on the transport.
+     * MDL-CTR-012 / MDL-INT-001: the speech request carries the key of the custom service and Jedomi's total timeout.
      *
      * @return void
      */
-    public function test_speech_goes_through_the_provider_with_its_headers_and_timeout(): void {
+    public function test_speech_goes_to_the_custom_service_with_its_headers_and_timeout(): void {
         $this->setup_user();
         $this->curl->enqueue(self::MP3);
 
         $this->request();
 
         $headers = $this->curl->calls[0]['options']['CURLOPT_HTTPHEADER'];
-        $this->assertContains('License-Key: test-license', $headers);
+        $this->assertContains('Authorization: Bearer sk-test', $headers);
         $this->assertContains('Content-Type: application/json', $headers);
-        $this->assertSame(30, $this->curl->setoptions['CURLOPT_TIMEOUT']);
+        $this->assertSame(60, $this->curl->calls[0]['options']['CURLOPT_TIMEOUT']);
     }
 
     /**
-     * MDL-CTR-012: the no credit error of the provider reaches the browser as an interpretable error.
-     * A refusal of the AI service for lack of credit answers a clean JSON error with the no credit code.
+     * MDL-CTR-012: a rate limit of the custom service reaches the browser as an interpretable error.
      *
      * @return void
      */
-    public function test_no_credit_answer_becomes_a_clean_json_error(): void {
+    public function test_rate_limited_answer_becomes_a_clean_json_error(): void {
         $this->setup_user();
-        $this->curl->enqueue(json_encode(['detail' => 'tokens_not_sufficient', 'current_balance' => 0]), 403);
+        $this->curl->enqueue(json_encode(['error' => 'slow down']), 429);
 
         $response = $this->request();
 
         $this->assertSame(502, $response['status']);
         $this->assertStringStartsWith('application/json', $response['contenttype']);
-        $this->assertSame(error_message::CODE_NO_CREDIT, json_decode($response['body'], true)['error']['code']);
-        $this->resetDebugging();
+        $this->assertSame(error_message::CODE_RATE_LIMITED, json_decode($response['body'], true)['error']['code']);
     }
 
     /**
@@ -630,7 +636,7 @@ final class speech_service_test extends \advanced_testcase {
 
     /**
      * MDL-UNIT-116: each reason a reading aloud is refused (per minute limit, text too long, voice disabled, expired
-     * permissions, no credit) is shown to the user in their language.
+     * permissions, service rate limit) is shown to the user in their language.
      *
      * @return void
      */
@@ -642,17 +648,16 @@ final class speech_service_test extends \advanced_testcase {
         $toolong = $this->request(['text' => str_repeat('a', speech_service::MAX_CHARS + 1)]);
         $this->assertSame(get_string('speech_error_too_long', 'local_jedomi', speech_service::MAX_CHARS), $message($toolong));
         $this->assertSame(get_string('invalid_session', 'local_jedomi'), $message($this->request(['spt' => 'expired'])));
-        $this->curl->enqueue(json_encode(['detail' => 'tokens_not_sufficient', 'current_balance' => 0]), 403);
-        $nocredit = $message($this->request());
-        $this->assertNotSame(get_string('voice_mode_speech_error', 'local_jedomi'), $nocredit);
-        $this->assertNotSame('', $nocredit);
-        $this->resetDebugging();
+        $this->curl->enqueue(json_encode(['error' => 'slow down']), 429);
+        $limited = $message($this->request());
+        $this->assertNotSame(get_string('voice_mode_speech_error', 'local_jedomi'), $limited);
+        $this->assertNotSame('', $limited);
         for ($i = 0; $i <= speech_service::RATE_LIMIT_PER_MINUTE; $i++) {
             $this->curl->enqueue(self::MP3);
             $response = $this->request();
         }
         $this->assertSame(get_string('speech_error_rate_limited', 'local_jedomi'), $message($response));
-        set_config('voice_enabled', 0, 'local_jedomi');
+        set_config('custom_voice_enabled', 0, 'local_jedomi');
         $this->assertSame(get_string('speech_error_disabled', 'local_jedomi'), $message($this->request()));
 
         // The sidebar shows the message of the refusal, or the string of its code, not the generic notice.
@@ -674,5 +679,21 @@ final class speech_service_test extends \advanced_testcase {
                 "{$key} is translated"
             );
         }
+    }
+
+    /**
+     * The request and the synthesis take no client argument: the Datacurso client is replaced only in tests.
+     *
+     * @return void
+     */
+    public function test_requests_take_no_client_argument(): void {
+        $names = static fn(string $method): array => array_map(
+            static fn(\ReflectionParameter $p): string => $p->getName(),
+            (new \ReflectionMethod(speech_service::class, $method))->getParameters()
+        );
+
+        $this->assertSame(['input'], $names('handle_request'));
+        $this->assertSame(['userid', 'text'], $names('synthesise'));
+        $this->assertTrue(method_exists(speech_service::class, 'set_api_for_testing'), 'The Datacurso client of a test');
     }
 }

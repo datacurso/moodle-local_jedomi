@@ -44,6 +44,25 @@ final class system_message_test extends \advanced_testcase {
     }
 
     /**
+     * Several records of the same kind are written with one web service call when it accepts a list; otherwise several
+     * write calls of one answer are confirmed together.
+     */
+    public function test_several_records_of_a_kind_go_in_one_web_service_call(): void {
+        $this->resetAfterTest();
+
+        $staff = system_message::build('admin', [])['content'];
+        $visitor = system_message::build(\local_jedomi\local\access::VISITOR_ROLE, [])['content'];
+
+        $this->assertStringContainsString('make ONE ws_execute call with all of them in the list', $staff);
+        $this->assertStringContainsString('you may make several write calls in the same answer (up to 25)', $staff);
+        $this->assertStringContainsString('Never repeat calls that were already executed', $staff);
+        $this->assertStringNotContainsString('Only one write action can be confirmed per answer', $staff);
+        $this->assertStringNotContainsString('call ws_execute MULTIPLE times', $staff);
+        $this->assertStringNotContainsString('make ONE ws_execute call', $visitor);
+        $this->assertStringNotContainsString('several write calls in the same answer', $visitor);
+    }
+
+    /**
      * MDL-UNIT-046: the send_messages description limits it to explicit requests to send or notify.
      */
     public function test_send_messages_description_limits_it_to_explicit_requests(): void {
@@ -59,12 +78,16 @@ final class system_message_test extends \advanced_testcase {
      */
     public function test_document_read_instructions_follow_the_files_switch(): void {
         $this->resetAfterTest();
+        set_config('custom_vision_model', 'vision-model', 'local_jedomi');
+        set_config('custom_files_enabled', 1, 'local_jedomi');
+        set_config('custom_documents_enabled', 1, 'local_jedomi');
+        set_config('custom_docservice_url', 'https://docs.example.com', 'local_jedomi');
 
         $content = system_message::build('admin', [])['content'];
         $this->assertStringContainsString('document_read(cmid)', $content);
         $this->assertStringNotContainsString('base64', $content);
 
-        set_config('files_enabled', 0, 'local_jedomi');
+        set_config('custom_files_enabled', 0, 'local_jedomi');
         $this->assertStringNotContainsString('document_read', system_message::build('admin', [])['content']);
     }
 
@@ -351,5 +374,50 @@ final class system_message_test extends \advanced_testcase {
         $agent = system_message::build('admin', [], ['channel' => 'agent', 'output' => 'telegram'])['content'];
         $this->assertStringContainsString('This is a scheduled agent', $agent);
         $this->assertStringContainsString('TELEGRAM FORMAT', $agent);
+    }
+
+    /**
+     * The student role is told to do orientation only; the staff roles are not.
+     */
+    public function test_orientation_block_is_only_for_the_student_role(): void {
+        $this->resetAfterTest();
+
+        $student = system_message::build('student', [])['content'];
+        $this->assertStringContainsString('ORIENTATION ONLY:', $student);
+        $this->assertStringContainsString('Do not tutor', $student);
+        $this->assertStringContainsString('Do not grade', $student);
+        $this->assertStringContainsString('Do not enrol', $student);
+        $this->assertStringContainsString('support channels', $student);
+
+        foreach (['teacher', 'manager', 'admin'] as $role) {
+            $this->assertStringNotContainsString('ORIENTATION ONLY:', system_message::build($role, [])['content'], $role);
+        }
+    }
+
+    /**
+     * Students and visitors are told to call faq_search first and to give the support channels it returns.
+     */
+    public function test_orientation_block_points_to_the_faq_tool(): void {
+        $this->resetAfterTest();
+
+        foreach (['student', 'visitor'] as $role) {
+            $content = system_message::build($role, [])['content'];
+            $this->assertStringContainsString('call faq_search', $content, $role);
+            $this->assertStringContainsString('give the support channels that faq_search returns', $content, $role);
+        }
+        $this->assertStringNotContainsString('faq_search', system_message::build('teacher', [])['content']);
+    }
+
+    /**
+     * The FAQ is searched before any refusal, whatever its topic: answering from it is not tutoring.
+     */
+    public function test_orientation_block_searches_the_faq_before_refusing(): void {
+        $this->resetAfterTest();
+
+        foreach (['student', 'visitor'] as $role) {
+            $content = system_message::build($role, [])['content'];
+            $this->assertStringContainsString('Before refusing any question, call faq_search', $content, $role);
+            $this->assertStringContainsString('Answering from a FAQ entry is not tutoring', $content, $role);
+        }
     }
 }

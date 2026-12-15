@@ -140,7 +140,7 @@ final class events_test extends \advanced_testcase {
     public function test_settings_updates_are_logged_without_values(): void {
         $this->resetAfterTest();
         $sink = $this->redirectEvents();
-        admin_settings_service::save_general_settings('Secret value', 500, 10);
+        admin_settings_service::save_general_settings(500, 10);
         admin_settings_service::save_course_settings('all', []);
         // The course settings also write config_log_created events of Moodle (SEC-JD-112); only the tab events matter here.
         $events = array_values(array_filter(
@@ -152,7 +152,6 @@ final class events_test extends \advanced_testcase {
         $this->assertSame([settings_updated::class, settings_updated::class], array_map('get_class', $events));
         $this->assertSame('general', $events[0]->other['tab']);
         $this->assertSame('course', $events[1]->other['tab']);
-        $this->assert_without_texts($events[0], ['Secret value']);
     }
 
     /**

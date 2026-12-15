@@ -27,19 +27,19 @@ require_once(__DIR__ . '/../../lib.php');
 /**
  * End-to-end check of the Jedomi AI route, run on purpose from cli/e2e_check.php.
  *
- * Uses the site configuration (provider license, configured model, region) and the real AI client
- * to hold one short conversation that needs the search_tables tool, runs that tool with the plugin's
- * tool runner, and asks for the final answer. Each step is reported as PASS or FAIL; a failure gives
- * its error code and the layer that returned it. The call consumes credits like any other message.
- * The license and the answer bodies are never written.
+ * Uses the site configuration (the custom service and its model) and the real AI client to hold one short
+ * conversation that needs the search_tables tool, runs that tool with the plugin's tool runner, and asks for the final
+ * answer. Each step is reported as PASS or FAIL; a failure gives its error code and the layer that returned it. The
+ * call is billed by the service like any other message. The key, the address of the service and the answer bodies
+ * are never written.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class e2e_check {
-    /** @var string Step: the Datacurso AI provider and Jedomi in it are enabled. */
-    public const STEP_PROVIDER = 'provider enabled';
+    /** @var string Step: Jedomi is enabled on the site. */
+    public const STEP_ENABLED = 'plugin enabled';
 
     /** @var string Step: the first AI request was answered. */
     public const STEP_REQUEST = 'request answered';
@@ -54,16 +54,10 @@ class e2e_check {
     public const STEP_MODEL = 'model used';
 
     /** @var string[] All the steps, in order. */
-    public const STEPS = [self::STEP_PROVIDER, self::STEP_REQUEST, self::STEP_TOOL, self::STEP_FINAL, self::STEP_MODEL];
+    public const STEPS = [self::STEP_ENABLED, self::STEP_REQUEST, self::STEP_TOOL, self::STEP_FINAL, self::STEP_MODEL];
 
-    /** @var string Layer: the Datacurso AI provider in this site. */
-    public const LAYER_PROVIDER = 'provider';
-
-    /** @var string Layer: plugins-ai, LiteLLM and the model behind them. */
-    public const LAYER_AI_SERVICE = 'plugins-ai';
-
-    /** @var string Layer: the Token Manager and the license shop (credit, limits, license). */
-    public const LAYER_BILLING = 'token-manager';
+    /** @var string Layer: the custom AI service and the model behind it. */
+    public const LAYER_AI_SERVICE = 'ai-service';
 
     /** @var string Layer: the connection between this site and the AI service. */
     public const LAYER_NETWORK = 'network';
@@ -110,19 +104,15 @@ class e2e_check {
      */
     public function run(int $userid): bool {
         $model = model_settings::get_model();
-        $this->write('Jedomi end-to-end check: route ' . client::PATH . ', model ' . $model . ', region ' . $this->region());
+        $this->write('Jedomi end-to-end check: custom service, model ' . $model);
 
-        if (!\core\plugininfo\aiprovider::is_plugin_enabled('datacurso')) {
-            return $this->fail(self::STEP_PROVIDER, 'code=' . error_message::CODE_PROVIDER_DISABLED
-                . ' (aiprovider_datacurso/providerdisabled) layer=' . self::LAYER_PROVIDER);
-        }
-        // Jedomi disabled in the provider: the diagnostic stops here, like every other channel, without calling the AI.
+        // Jedomi disabled: the diagnostic stops here, like every other channel, without calling the AI.
         $disabled = \local_jedomi_plugin_disabled_error();
         if ($disabled !== null) {
-            return $this->fail(self::STEP_PROVIDER, 'code=' . $disabled['code'] . ' (' . $disabled['message'] . ') layer='
-                . self::LAYER_PROVIDER);
+            return $this->fail(self::STEP_ENABLED, 'code=' . $disabled['code'] . ' (' . $disabled['message'] . ') layer='
+                . self::LAYER_JEDOMI);
         }
-        $this->pass(self::STEP_PROVIDER, '');
+        $this->pass(self::STEP_ENABLED, '');
 
         $tools = $this->tool_definitions();
         $messages = [
@@ -181,7 +171,7 @@ class e2e_check {
         $this->pass(self::STEP_FINAL, mb_strlen($content) . ' chars: "' . $this->excerpt($content) . '"');
         $this->pass(self::STEP_MODEL, $model);
 
-        $this->write('All steps passed. The consumption is recorded as Jedomi in the provider history.');
+        $this->write('All steps passed.');
         return true;
     }
 
@@ -200,7 +190,7 @@ class e2e_check {
         } catch (\Throwable $e) {
             $error = error_message::from_exception($e, 'en');
             $source = $e instanceof \moodle_exception ? $e->module . '/' . $e->errorcode : get_class($e);
-            if ($e instanceof \moodle_exception && $e->errorcode === 'httperror') {
+            if ($e instanceof \moodle_exception && $e->errorcode === 'custom_error_http') {
                 $source .= ' HTTP ' . (int) $e->a;
             }
             $this->fail($step, 'code=' . $error['code'] . ' (' . $source . ') layer=' . self::layer_of($e));
@@ -215,28 +205,20 @@ class e2e_check {
      * @return string One of the LAYER_* constants.
      */
     public static function layer_of(\Throwable $e): string {
-        if (!$e instanceof \moodle_exception) {
+        if (!$e instanceof \moodle_exception || $e->module !== 'local_jedomi') {
             return self::LAYER_JEDOMI;
         }
-        if ($e->module === 'local_jedomi') {
-            // An answer without choices: plugins-ai answered, but not in the expected format.
-            return self::LAYER_AI_SERVICE;
-        }
         switch ($e->errorcode) {
-            case 'notenoughtokens':
-            case 'error_ratelimit_exceeded':
-            case 'license_not_allowed':
-            case 'forbidden':
-                return self::LAYER_BILLING;
-            case 'curlerror':
-            case 'emptyresponse':
+            case 'custom_error_unreachable':
+            case 'custom_error_url':
                 return self::LAYER_NETWORK;
-            case 'httperror':
-            case 'jsondecodeerror':
+            case 'custom_error_http':
+            case 'ai_error_invalidanswer':
+            case 'ai_error_tools_unsupported':
+                // The service answered, with an error or not in the expected format.
                 return self::LAYER_AI_SERVICE;
             default:
-                // Disabled provider, missing license, plugin version refused, region not resolved.
-                return self::LAYER_PROVIDER;
+                return self::LAYER_JEDOMI;
         }
     }
 
@@ -253,19 +235,6 @@ class e2e_check {
             }
         }
         return $tools;
-    }
-
-    /**
-     * Region of the license, without asking the shop twice.
-     *
-     * @return string
-     */
-    private function region(): string {
-        try {
-            return \aiprovider_datacurso\local\license_region::is_european() ? 'EU' : 'standard';
-        } catch (\Throwable $e) {
-            return 'unknown';
-        }
     }
 
     /**

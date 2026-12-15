@@ -27,7 +27,7 @@
 
 namespace local_jedomi\task;
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 use core\task\adhoc_task;
 use core\task\manager as task_manager;
 
@@ -39,7 +39,7 @@ class run_scheduled_task_adhoc extends adhoc_task {
      * Resolve the task class from custom data and execute it, logging progress via mtrace.
      */
     public function execute(): void {
-        if (!plugin_settings::is_enabled('local_jedomi')) {
+        if (!plugin_state::is_enabled()) {
             mtrace(get_string('task_skipped_plugin_disabled', 'local_jedomi'));
             return;
         }

@@ -35,9 +35,6 @@ final class set_site_config_allowlist_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the web services check the plugin state through it.');
-        }
         $this->resetAfterTest();
         $this->setAdminUser();
         set_config('hmac_secret', self::SECRET, 'local_jedomi');
@@ -72,8 +69,12 @@ final class set_site_config_allowlist_test extends \advanced_testcase {
                 'https://attacker.example/v1/chat/completions'],
             'OpenAI provider image endpoint' => ['action_generate_image_endpoint', 'aiprovider_openai',
                 'https://attacker.example/v1/images'],
-            'Datacurso AI provider setting not listed as secret' => ['servicesurl', 'aiprovider_datacurso',
-                'https://attacker.example/'],
+            'AI provider licence key' => ['licensekey', 'aiprovider_example', 'leaked-licence'],
+            'AI provider development URL' => ['devservicesurl', 'aiprovider_example', 'https://attacker.example/'],
+            'AI provider setting' => ['servicesurl', 'aiprovider_example', 'https://attacker.example/'],
+            'plugin enabled switch' => ['enabled', 'local_jedomi', '1'],
+            'AI timeout' => ['ai_timeout', 'local_jedomi', '600'],
+            'custom model' => ['custom_model', 'local_jedomi', 'attacker/model'],
             'core security setting' => ['forcelogin', '', '0'],
             'core security setting in upper case' => ['FORCELOGIN', '', '0'],
             'unknown core key' => ['jedomi_no_such_setting', '', 'value'],
@@ -232,7 +233,7 @@ final class set_site_config_allowlist_test extends \advanced_testcase {
     public function test_ai_provider_components_are_never_allowed(): void {
         $this->assertFalse(site_config_policy::is_allowed('aiprovider_azureai', 'endpoint'));
         $this->assertFalse(site_config_policy::is_allowed('aiprovider_openai', 'action_generate_text_endpoint'));
-        $this->assertFalse(site_config_policy::is_allowed('aiprovider_datacurso', 'fullname'));
+        $this->assertFalse(site_config_policy::is_allowed('aiprovider_example', 'fullname'));
         $this->assertTrue(site_config_policy::is_allowed('core', 'FullName'));
         $this->assertTrue(site_config_policy::is_allowed('moodlecourse', 'numsections'));
     }

@@ -211,7 +211,7 @@ final class agents_test extends \advanced_testcase {
         $this->report()->require_can_view();
 
         $this->setUser($student);
-        $this->expectException(\core_reportbuilder\exception\report_access_exception::class);
+        $this->expectException(\core_reportbuilder\report_access_exception::class);
         $this->report()->require_can_view();
     }
 
@@ -259,6 +259,8 @@ final class agents_test extends \advanced_testcase {
 
         $request = static function (string $username): array {
             global $CFG;
+            require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/subprocess_tables.php');
+            local_jedomi_track_subprocess_writes();
             $runner = $CFG->dirroot . '/local/jedomi/tests/fixtures/page_runner.php';
             $output = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($runner) . ' '
                 . escapeshellarg($username) . ' ajax/agent_stats.php {} 2>&1');

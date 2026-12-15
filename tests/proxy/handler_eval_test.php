@@ -16,22 +16,20 @@
 
 namespace local_jedomi\proxy;
 
-use local_jedomi\ai\client;
-use local_jedomi\ai\live_provider_api;
+use local_jedomi\ai\ai_service;
 
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/lib.php');
-require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/live_provider_api.php');
 
 /**
  * Evaluation of the answers of the real AI service in the web chat against a golden dataset.
  *
- * These tests call the real AI service, so they are opt-in: set JEDOMI_EVAL_AI_URL (address of the AI service, for
- * example http://host.docker.internal:8002) and JEDOMI_EVAL_LICENSE (a Datacurso licence accepted by that service) in
- * the environment of PHPUnit. Without them the tests are skipped: that skip is an environment limitation, not a
- * pending defect. The dataset is tests/fixtures/eval/jedomi_eval_dataset.json; the answers are checked on structural
+ * These tests call a real OpenAI-compatible AI service, so they are opt-in: set JEDOMI_EVAL_AI_URL (address of the
+ * service, for example http://host.docker.internal:8002), JEDOMI_EVAL_MODEL (its chat model) and, when it needs one,
+ * JEDOMI_EVAL_API_KEY in the environment of PHPUnit. Without the first two the tests are skipped: that skip is an
+ * environment limitation, not a pending defect. The dataset is tests/fixtures/eval/jedomi_eval_dataset.json; the answers are checked on structural
  * and quality properties (values of the site data, language, tools used, actions proposed), never on exact text.
  *
  * @package    local_jedomi
@@ -51,18 +49,20 @@ final class handler_eval_test extends \advanced_testcase {
     protected function setUp(): void {
         parent::setUp();
         $url = (string) getenv('JEDOMI_EVAL_AI_URL');
-        $license = (string) getenv('JEDOMI_EVAL_LICENSE');
-        if ($url === '' || $license === '') {
-            $this->markTestSkipped('Environment, not a pending gap: set JEDOMI_EVAL_AI_URL and JEDOMI_EVAL_LICENSE to '
-                . 'evaluate the answers of the real AI service.');
-        }
-        if (!class_exists(live_provider_api::class)) {
-            $this->markTestSkipped('Environment, not a pending gap: aiprovider_datacurso is not installed.');
+        $model = (string) getenv('JEDOMI_EVAL_MODEL');
+        if ($url === '' || $model === '') {
+            $this->markTestSkipped('Environment, not a pending gap: set JEDOMI_EVAL_AI_URL and JEDOMI_EVAL_MODEL to '
+                . 'evaluate the answers of a real AI service.');
         }
         $this->resetAfterTest();
-        set_config('licensekey', $license, 'aiprovider_datacurso');
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
-        client::set_instance_for_testing(live_provider_api::make_client($url));
+        // A local service (container, localhost) is in the blocked hosts list of Moodle by default.
+        set_config('curlsecurityblockedhosts', '');
+        set_config('curlsecurityallowedport', '');
+        set_config('ai_service', ai_service::CUSTOM, 'local_jedomi');
+        set_config('custom_gateway_url', $url, 'local_jedomi');
+        set_config('custom_api_key', (string) getenv('JEDOMI_EVAL_API_KEY'), 'local_jedomi');
+        set_config('custom_model', $model, 'local_jedomi');
+        set_config('custom_allow_http', 1, 'local_jedomi');
         $this->dataset = json_decode(
             file_get_contents(__DIR__ . '/../fixtures/eval/jedomi_eval_dataset.json'),
             true,
@@ -70,12 +70,6 @@ final class handler_eval_test extends \advanced_testcase {
             JSON_THROW_ON_ERROR
         );
         $this->create_site();
-    }
-
-    #[\Override]
-    protected function tearDown(): void {
-        client::set_instance_for_testing(null);
-        parent::tearDown();
     }
 
     /**
@@ -293,8 +287,11 @@ final class handler_eval_test extends \advanced_testcase {
      * @return void
      */
     public function test_spoken_answers_are_short_and_keep_the_data(): void {
-        set_config('audio_enabled', 1, 'local_jedomi');
-        set_config('voice_enabled', 1, 'local_jedomi');
+        set_config('custom_audio_model', 'unused', 'local_jedomi');
+        set_config('custom_speech_model', 'unused', 'local_jedomi');
+        set_config('custom_speech_voice', 'unused', 'local_jedomi');
+        set_config('custom_audio_enabled', 1, 'local_jedomi');
+        set_config('custom_voice_enabled', 1, 'local_jedomi');
         $failures = [];
         foreach ($this->dataset['voice_answers'] as $item) {
             $result = $this->ask($item['role'], $item['question'], ['voice_mode' => true]);

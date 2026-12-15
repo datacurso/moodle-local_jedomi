@@ -356,6 +356,18 @@ final class lib_test extends \advanced_testcase {
     }
 
     /**
+     * Take the chat capability away from roles, as the upgrade does for the roles of the retired hidden roles setting.
+     *
+     * @param int[] $roleids Roles whose users lose the chat.
+     */
+    private function hide_roles(array $roleids): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_hide_roles_from_chat($roleids);
+        accesslib_clear_all_caches_for_unit_testing();
+    }
+
+    /**
      * MDL-UNIT-011: a user whose roles are all hidden does not see the panel.
      *
      * The roles are site-level assignments, which the rule reads on every page.
@@ -364,7 +376,7 @@ final class lib_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $user = $this->getDataGenerator()->create_user();
         role_assign($this->role_id('coursecreator'), $user->id, \context_system::instance());
-        set_config('hidden_roles', (string) $this->role_id('coursecreator'), 'local_jedomi');
+        $this->hide_roles([$this->role_id('coursecreator')]);
         $this->setUser($user);
         $this->set_course_page($course);
 
@@ -379,7 +391,7 @@ final class lib_test extends \advanced_testcase {
         $user = $this->getDataGenerator()->create_user();
         role_assign($this->role_id('coursecreator'), $user->id, \context_system::instance());
         role_assign($this->role_id('manager'), $user->id, \context_system::instance());
-        set_config('hidden_roles', (string) $this->role_id('coursecreator'), 'local_jedomi');
+        $this->hide_roles([$this->role_id('coursecreator')]);
         $this->setUser($user);
         $this->set_course_page($course);
 
@@ -393,7 +405,7 @@ final class lib_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $admin = get_admin();
         role_assign($this->role_id('manager'), $admin->id, \context_system::instance());
-        set_config('hidden_roles', (string) $this->role_id('manager'), 'local_jedomi');
+        $this->hide_roles([$this->role_id('manager')]);
         $this->setAdminUser();
         $this->set_course_page($course);
 
@@ -407,7 +419,6 @@ final class lib_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $user = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($user->id, $course->id, 'student');
-        unset_config('hidden_roles', 'local_jedomi');
         $this->setUser($user);
         $this->set_course_page($course);
 
@@ -693,7 +704,8 @@ final class lib_test extends \advanced_testcase {
      */
     public static function tools_by_role_provider(): array {
         // The table tools go only to the roles that can query the database, as execute_sql.
-        $common = ['ws_describe', 'ws_search'];
+        // The catalogue and FAQ tools go to everyone who can view the catalogue.
+        $common = ['course_catalogue', 'faq_search', 'ws_describe', 'ws_search'];
         $teacher = array_merge($common, ['describe_table', 'document_read', 'execute_sql', 'search_tables', 'ws_execute']);
         $manager = array_merge($teacher, ['admin_describe', 'admin_execute', 'admin_search', 'create_agent', 'delete_agent',
             'list_agents', 'site_overview', 'inactive_users', 'courses_without_teacher', 'students_at_risk']);
@@ -725,7 +737,10 @@ final class lib_test extends \advanced_testcase {
      */
     public function test_each_role_receives_exactly_its_tools(string $role, array $expected): void {
         $this->resetAfterTest();
-        set_config('files_enabled', 1, 'local_jedomi');
+        set_config('custom_vision_model', 'vision-model', 'local_jedomi');
+        set_config('custom_files_enabled', 1, 'local_jedomi');
+        set_config('custom_documents_enabled', 1, 'local_jedomi');
+        set_config('custom_docservice_url', 'https://docs.example.com', 'local_jedomi');
         // The administration operations are offered only to who can run them; the administrator can.
         $this->setAdminUser();
 
@@ -744,7 +759,7 @@ final class lib_test extends \advanced_testcase {
      */
     public function test_pdf_reader_needs_file_processing_and_shared_tools_never_send_messages(): void {
         $this->resetAfterTest();
-        set_config('files_enabled', 0, 'local_jedomi');
+        set_config('custom_files_enabled', 0, 'local_jedomi');
 
         foreach (['admin', 'manager', 'teacher', 'student'] as $role) {
             $names = array_map(
@@ -791,27 +806,41 @@ final class lib_test extends \advanced_testcase {
      */
     public function test_profile_link_needs_every_condition(string $missing): void {
         global $DB;
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state is not available.');
-        }
         $this->resetAfterTest();
         $user = $this->getDataGenerator()->create_user();
         $managerroleid = (int) $DB->get_field('role', 'id', ['shortname' => 'manager']);
         role_assign($managerroleid, $user->id, \context_system::instance());
         $this->setUser($user);
-        \aiprovider_datacurso\local\plugin_settings::set_enabled('local_jedomi', true);
+        \local_jedomi\plugin_state::set_enabled(true);
         set_config('telegram_enabled', 1, 'local_jedomi');
         set_config('telegram_bot_verified', 1, 'local_jedomi');
         $this->assertTrue($this->profile_offers_telegram(), 'With every condition met the link is shown');
 
         match ($missing) {
-            'jedomi' => \aiprovider_datacurso\local\plugin_settings::set_enabled('local_jedomi', false),
+            'jedomi' => \local_jedomi\plugin_state::set_enabled(false),
             'integration' => set_config('telegram_enabled', 0, 'local_jedomi'),
             'verified' => set_config('telegram_bot_verified', 0, 'local_jedomi'),
             'role' => set_config('telegram_hidden_roles', (string) $managerroleid, 'local_jedomi'),
         };
 
         $this->assertFalse($this->profile_offers_telegram());
+    }
+
+    /**
+     * PES-S6, PES-S8: the shared disabled error comes from the local_jedomi strings and is null while enabled.
+     */
+    public function test_plugin_disabled_error_follows_the_plugin_state(): void {
+        $this->resetAfterTest();
+        \local_jedomi\plugin_state::set_enabled(true);
+        $this->assertNull(local_jedomi_plugin_disabled_error());
+
+        \local_jedomi\plugin_state::set_enabled(false);
+        $error = local_jedomi_plugin_disabled_error();
+        $this->assertSame('plugindisabled', $error['code']);
+        $this->assertSame(
+            get_string('plugindisabled', 'local_jedomi', get_string('pluginname', 'local_jedomi')),
+            $error['message']
+        );
     }
 
     /**

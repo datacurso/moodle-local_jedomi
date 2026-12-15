@@ -220,21 +220,88 @@ final class personalization {
     }
 
     /**
+     * Welcome message for visitors with its placeholders unresolved: the configured one, or the default visitor message
+     * of the user's language.
+     *
+     * @return string
+     */
+    public static function welcome_visitor_template(): string {
+        $message = trim((string) get_config('local_jedomi', 'welcome_message_visitor'));
+        return $message !== '' ? $message : self::default_welcome_visitor();
+    }
+
+    /**
+     * Default welcome message for visitors, with placeholders, in the language of the current user. It only offers what
+     * visitors can use: the course catalogue, enrolment and the frequently asked questions.
+     *
+     * @return string
+     */
+    public static function default_welcome_visitor(): string {
+        return get_string('welcome_message_visitor_default', 'local_jedomi');
+    }
+
+    /**
+     * Welcome message for students with its placeholders unresolved: the configured one, or the default student message
+     * of the user's language.
+     *
+     * @param bool $owndata Whether the student may see their own data: the default then offers grades and tasks.
+     * @return string
+     */
+    public static function welcome_student_template(bool $owndata = true): string {
+        $message = trim((string) get_config('local_jedomi', 'welcome_message_student'));
+        return $message !== '' ? $message : self::default_welcome_student($owndata);
+    }
+
+    /**
+     * Default welcome message for students, with placeholders, in the language of the current user. It offers grades
+     * and tasks only to students who may see their own data.
+     *
+     * @param bool $owndata Whether the student may see their own data.
+     * @return string
+     */
+    public static function default_welcome_student(bool $owndata = true): string {
+        $key = $owndata ? 'welcome_message_student_default' : 'welcome_message_student_noowndata_default';
+        return get_string($key, 'local_jedomi');
+    }
+
+    /**
      * Welcome message of a new conversation, with {assistantname}, {firstname}, {username} (full name) and
-     * {coursename} replaced. The result is plain text: whoever shows it must escape it.
+     * {coursename} replaced. Visitors (see {@see access::is_visitor()}) get the visitor welcome message, which never
+     * suggests access to private data; students (see {@see access::is_orientation_only()}) get the student welcome
+     * message, which offers grades and tasks only with the own data capability; everyone else gets the staff one.
+     * The result is plain text: whoever shows it must escape it.
      *
      * @param \stdClass $user User the panel is shown to.
      * @param string $coursename Name of the course of the page, as plain text; '' outside a course.
+     * @param string|null $role Jedomi role of the user (see local_jedomi_user_role()); null for the staff message.
+     * @param \context|null $context Context of the page, to check the own data capability; null for the site.
      * @return string
      */
-    public static function welcome_message(\stdClass $user, string $coursename): string {
+    public static function welcome_message(
+        \stdClass $user,
+        string $coursename,
+        ?string $role = null,
+        ?\context $context = null
+    ): string {
+        $isvisitor = access::is_visitor();
+        // A visitor has no name of their own: greet them with a neutral word instead of leaving "Hi, !".
+        $firstname = trim((string) ($user->firstname ?? ''));
+        $isnameless = $isvisitor || $firstname === '';
+        $visitor = get_string('welcome_visitor_name', 'local_jedomi');
         $replacements = [
             '{assistantname}' => self::assistant_name(),
-            '{firstname}' => (string) ($user->firstname ?? ''),
-            '{username}' => fullname($user),
+            '{firstname}' => $isnameless ? $visitor : $firstname,
+            '{username}' => $isnameless ? $visitor : fullname($user),
             '{coursename}' => $coursename,
         ];
-        return str_replace(array_keys($replacements), array_values($replacements), self::welcome_template());
+        if ($isvisitor) {
+            $template = self::welcome_visitor_template();
+        } else if ($role !== null && access::is_orientation_only($role)) {
+            $template = self::welcome_student_template(access::can_view_own_data((int) ($user->id ?? 0), $context));
+        } else {
+            $template = self::welcome_template();
+        }
+        return str_replace(array_keys($replacements), array_values($replacements), $template);
     }
 
     /**

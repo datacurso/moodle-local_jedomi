@@ -24,16 +24,14 @@ namespace local_jedomi\output\admin;
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \local_jedomi\output\admin\general_tab
+ * @covers     \local_jedomi\output\admin\ai_service_tab
  * @covers     \local_jedomi\output\admin\courses_tab
  * @covers     \local_jedomi\output\admin\privacy_tab
  * @covers     \local_jedomi\output\admin\personalization_tab
  */
 final class form_tabs_test extends \advanced_testcase {
-    use \local_jedomi\tests\spanish_strings;
-
     /**
-     * MDL-INT-020: the General tab shows the AI service card with the link to the Jedomi settings in the provider.
-     * The General tab exports the provider settings link and the form, and renders both.
+     * MDL-INT-020: the General tab renders its form without a link to any AI provider.
      *
      * @return void
      */
@@ -41,17 +39,38 @@ final class form_tabs_test extends \advanced_testcase {
         global $PAGE;
         $this->resetAfterTest();
         $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
-        $tab = new general_tab('https://example.com/provider', '<form data-test="general"></form>');
+        $tab = new general_tab('<form data-test="general"></form>');
         $renderer = $PAGE->get_renderer('local_jedomi');
 
         $data = $tab->export_for_template($renderer);
         $html = $renderer->render($tab);
 
-        $this->assertSame('https://example.com/provider', $data['provider']['url']);
+        $this->assertSame(['form' => '<form data-test="general"></form>'], $data);
         $this->assertSame('local_jedomi/admin/general_tab', $tab->get_template_name($renderer));
-        $this->assertStringContainsString('href="https://example.com/provider"', $html);
         $this->assertStringContainsString('data-test="general"', $html);
+        $this->assertStringNotContainsString('/ai/provider/', $html);
+    }
+
+    /**
+     * The AI service tab shows the AI service card with its form and no provider link.
+     *
+     * @return void
+     */
+    public function test_ai_service_tab(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php', ['tab' => 'aiservice']));
+        $tab = new ai_service_tab('<form data-test="aiservice"></form>');
+        $renderer = $PAGE->get_renderer('local_jedomi');
+
+        $html = $renderer->render($tab);
+
+        $this->assertSame('local_jedomi/admin/ai_service_tab', $tab->get_template_name($renderer));
+        $this->assertStringContainsString('local_jedomi-admin-ai_service_tab', $html);
+        $this->assertStringContainsString('data-test="aiservice"', $html);
         $this->assertStringContainsString(get_string('ai_heading', 'local_jedomi'), $html);
+        $this->assertStringNotContainsString('/ai/provider/', $html);
+        $this->assertStringNotContainsString('Datacurso AI provider', $html);
     }
 
     /**
@@ -70,28 +89,6 @@ final class form_tabs_test extends \advanced_testcase {
 
         $this->assertStringContainsString('data-test="courses"', $courses);
         $this->assertStringContainsString('data-test="privacy"', $privacy);
-    }
-
-    /**
-     * MDL-UNIT-106: the AI service card of the General tab lists every setting configured in the provider, including
-     * the voice conversation, the voice model and the voice.
-     *
-     * @return void
-     */
-    public function test_ai_service_card_lists_the_voice_settings(): void {
-        global $OUTPUT, $PAGE;
-        $this->resetAfterTest();
-        $PAGE->set_url(new \moodle_url('/local/jedomi/admin_settings.php'));
-
-        $html = $OUTPUT->render_from_template('local_jedomi/provider_settings_link', ['url' => 'https://example.com/x']);
-
-        foreach (['Enabled switch', 'chat model', 'audio processing', 'voice conversation', 'voice model', 'the voice'] as $part) {
-            $this->assertStringContainsString($part, $html, $part);
-        }
-        $this->assertStringContainsString(
-            'la conversación por voz, el modelo de voz, la voz',
-            self::plugin_spanish_string('provider_settings_info')
-        );
     }
 
     /**

@@ -168,6 +168,24 @@ class personalization_settings_form extends \moodleform {
 
         $mform->addElement(
             'textarea',
+            'welcome_message_visitor',
+            get_string('personalization_welcome_message_visitor', 'local_jedomi'),
+            ['rows' => 4, 'cols' => 60]
+        );
+        $mform->setType('welcome_message_visitor', PARAM_TEXT);
+        $mform->addHelpButton('welcome_message_visitor', 'personalization_welcome_message_visitor', 'local_jedomi');
+
+        $mform->addElement(
+            'textarea',
+            'welcome_message_student',
+            get_string('personalization_welcome_message_student', 'local_jedomi'),
+            ['rows' => 4, 'cols' => 60]
+        );
+        $mform->setType('welcome_message_student', PARAM_TEXT);
+        $mform->addHelpButton('welcome_message_student', 'personalization_welcome_message_student', 'local_jedomi');
+
+        $mform->addElement(
+            'textarea',
             'custom_prompt',
             get_string('personalization_custom_prompt', 'local_jedomi'),
             ['rows' => 6, 'cols' => 60]
@@ -194,7 +212,12 @@ class personalization_settings_form extends \moodleform {
                 $errors[$field] = get_string('personalization_offset_invalid', 'local_jedomi', personalization::OFFSET_MAX);
             }
         }
-        $limits = ['welcome_message' => personalization::WELCOME_MAX, 'custom_prompt' => personalization::CUSTOM_PROMPT_MAX];
+        $limits = [
+            'welcome_message' => personalization::WELCOME_MAX,
+            'welcome_message_visitor' => personalization::WELCOME_MAX,
+            'welcome_message_student' => personalization::WELCOME_MAX,
+            'custom_prompt' => personalization::CUSTOM_PROMPT_MAX,
+        ];
         foreach ($limits as $field => $max) {
             if (\core_text::strlen(trim((string) ($data[$field] ?? ''))) > $max) {
                 $errors[$field] = get_string('personalization_' . $field . '_toolong', 'local_jedomi', $max);
@@ -244,6 +267,8 @@ class personalization_settings_form extends \moodleform {
             'position_side' => $settings['position']['side'],
             'assistant_name' => $settings['assistant_name'],
             'welcome_message' => $settings['welcome_message'],
+            'welcome_message_visitor' => $settings['welcome_message_visitor'],
+            'welcome_message_student' => $settings['welcome_message_student'],
             'custom_prompt' => $settings['custom_prompt'],
         ];
     }

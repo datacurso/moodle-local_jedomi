@@ -51,6 +51,8 @@ final class agent_create_test extends \advanced_testcase {
      */
     private function submit_form(array $params): array {
         global $CFG;
+        require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/subprocess_tables.php');
+        local_jedomi_track_subprocess_writes();
         $runner = $CFG->dirroot . '/local/jedomi/tests/fixtures/page_runner.php';
         $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($runner) . ' admin ajax/agent_create.php '
             . escapeshellarg(json_encode(array_merge(['action' => 'create'], $params))) . ' 2>&1';
@@ -140,6 +142,8 @@ final class agent_create_test extends \advanced_testcase {
      */
     private function post_as(string $username, string $script, array $params): array {
         global $CFG;
+        require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/subprocess_tables.php');
+        local_jedomi_track_subprocess_writes();
         $runner = $CFG->dirroot . '/local/jedomi/tests/fixtures/page_runner.php';
         $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($runner) . ' ' . escapeshellarg($username) . ' '
             . escapeshellarg($script) . ' ' . escapeshellarg(json_encode($params)) . ' 2>&1';

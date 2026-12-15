@@ -28,7 +28,7 @@
 
 namespace local_jedomi\external;
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 use context_system;
 use core_external\external_api;
 use core_external\external_function_parameters;
@@ -111,7 +111,7 @@ class ws_execute extends external_api {
             ]
         );
 
-        plugin_settings::require_enabled('local_jedomi');
+        plugin_state::require_enabled();
 
         // ... ── Gate 2: HMAC authentication ──────────────────────────────────────
         if (!$skiphmac) {

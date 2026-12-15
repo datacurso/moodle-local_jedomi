@@ -52,9 +52,6 @@ final class companion_signature_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the web services check the plugin state through it.');
-        }
         $this->resetAfterTest();
         $this->setAdminUser();
         set_config('hmac_secret', self::SECRET, 'local_jedomi');

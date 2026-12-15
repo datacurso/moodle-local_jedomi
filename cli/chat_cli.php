@@ -28,6 +28,7 @@
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
 define('CLI_SCRIPT', true);
 define('AJAX_SCRIPT', false);
 
@@ -58,7 +59,7 @@ if ($admin) {
 }
 
 // ... ── AI settings ───────────────────────────────────────────────────────────
-// Every call goes through the Datacurso AI provider; the model is the site setting.
+// Every call goes to the custom AI service; the model is the site setting.
 $model = \local_jedomi\ai\model_settings::get_model();
 
 // ... ── State ─────────────────────────────────────────────────────────────────
@@ -69,7 +70,7 @@ $messages = [];
 echo "\n" . str_repeat("=", 60) . "\n";
 echo "  JEDOMI CLI CHAT — FULL PIPELINE DEBUG\n";
 echo "  User: " . ($USER->id ?? 'none') . " | Model: {$model}\n";
-echo "  AI route: " . \local_jedomi\ai\client::PATH . " (Datacurso AI provider)\n";
+echo "  AI service: custom (the address is never printed)\n";
 echo str_repeat("=", 60) . "\n";
 echo "  Commands: help, debug on/off, exit\n\n";
 

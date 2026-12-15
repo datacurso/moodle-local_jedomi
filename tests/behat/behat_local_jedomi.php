@@ -519,10 +519,31 @@ JS;
      */
     public function the_role_is_hidden_from_jedomi(string $shortname): void {
         global $DB;
-        $roleid = $DB->get_field('role', 'id', ['shortname' => $shortname], MUST_EXIST);
-        $hidden = array_filter(explode(',', (string) get_config('local_jedomi', 'hidden_roles')));
-        $hidden[] = (string) $roleid;
-        set_config('hidden_roles', implode(',', array_unique($hidden)), 'local_jedomi');
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => $shortname], MUST_EXIST);
+        require_once(__DIR__ . '/../../db/upgradelib.php');
+        // The roles already hidden by an earlier step keep it: they are the ones prevented from the chat on the site.
+        $systemid = \context_system::instance()->id;
+        $hidden = $DB->get_fieldset_select(
+            'role_capabilities',
+            'roleid',
+            'capability = :capability AND contextid = :contextid AND permission = :permission',
+            ['capability' => 'local/jedomi:usechat', 'contextid' => $systemid, 'permission' => CAP_PREVENT]
+        );
+        $hidden[] = $roleid;
+        local_jedomi_hide_roles_from_chat($hidden);
+    }
+
+    /**
+     * Take the chat away from visitors: Prohibit on the guest role, which judges the users not logged in and the guest user.
+     *
+     * @Given /^the Jedomi chat is prevented for visitors$/
+     * @return void
+     */
+    public function the_jedomi_chat_is_prevented_for_visitors(): void {
+        global $DB;
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'guest'], MUST_EXIST);
+        assign_capability('local/jedomi:usechat', CAP_PROHIBIT, $roleid, \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
     }
 
     /**
@@ -1147,27 +1168,27 @@ JS;
     }
 
     /**
-     * Use the real AI service in this scenario.
+     * Use a real OpenAI-compatible AI service in this scenario.
      *
-     * The service is a true external boundary: this needs a Datacurso licence with credits given in the
-     * JEDOMI_BEHAT_LICENSE environment variable of the web server, and the site must reach the AI service.
-     * Without it the scenario is skipped as an environment limitation, not as a pending defect.
+     * The service is a true external boundary: this needs its address and chat model given in the JEDOMI_BEHAT_AI_URL
+     * and JEDOMI_BEHAT_MODEL environment variables of the web server (and JEDOMI_BEHAT_API_KEY when it needs a key),
+     * and the site must reach it. Without them the scenario is skipped as an environment limitation, not as a pending
+     * defect.
      *
      * @Given /^the Jedomi AI service is available for acceptance tests$/
      * @return void
      */
     public function the_jedomi_ai_service_is_available_for_acceptance_tests(): void {
-        $license = (string) getenv('JEDOMI_BEHAT_LICENSE');
-        if ($license === '' || !class_exists(\aiprovider_datacurso\local\license_region::class)) {
-            throw new SkippedException('Environment: set JEDOMI_BEHAT_LICENSE and install aiprovider_datacurso to run the '
-                . 'scenarios that reach the real AI service.');
+        $url = (string) getenv('JEDOMI_BEHAT_AI_URL');
+        $model = (string) getenv('JEDOMI_BEHAT_MODEL');
+        if ($url === '' || $model === '') {
+            throw new SkippedException('Environment: set JEDOMI_BEHAT_AI_URL and JEDOMI_BEHAT_MODEL to run the '
+                . 'scenarios that reach a real AI service.');
         }
-        set_config('licensekey', $license, 'aiprovider_datacurso');
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
-        $region = \aiprovider_datacurso\local\license_region::class;
-        set_config($region::REGION, (string) (getenv('JEDOMI_BEHAT_LICENSE_REGION') ?: '0'), 'aiprovider_datacurso');
-        set_config($region::FINGERPRINT, $region::fingerprint(), 'aiprovider_datacurso');
-        set_config($region::CHECKED, time(), 'aiprovider_datacurso');
+        set_config('ai_service', 'custom', 'local_jedomi');
+        set_config('custom_gateway_url', $url, 'local_jedomi');
+        set_config('custom_api_key', (string) getenv('JEDOMI_BEHAT_API_KEY'), 'local_jedomi');
+        set_config('custom_model', $model, 'local_jedomi');
         $this->realai = true;
     }
 
@@ -1395,7 +1416,7 @@ JS;
 
     /**
      * Let the chat requests of the panel reach the chat proxy of the site instead of answering them in the browser,
-     * for the scenarios that check how the server answers (for example without an AI licence).
+     * for the scenarios that check how the server answers (for example without an AI service configured).
      *
      * @Given /^the Jedomi chat requests reach the server$/
      * @return void

@@ -16,36 +16,43 @@
 
 namespace local_jedomi\ai;
 
-use aiprovider_datacurso\local\outbound_privacy;
-
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
-require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api.php');
+require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
 
 /**
- * Tests for the Jedomi AI client over the Datacurso provider.
+ * Tests for the Jedomi AI client over the custom service.
  *
  * @package    local_jedomi
  * @category   test
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \local_jedomi\ai\client
- * @covers     \local_jedomi\ai\provider_api
  */
 final class client_test extends \advanced_testcase {
-    /**
-     * Build a client whose provider transport is the given fake.
-     *
-     * @param fake_curl $curl Transport double.
-     * @return client
-     */
-    private function make_client(fake_curl $curl): client {
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the provider client cannot be built.');
-        }
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 1);
-        return new client(static fn(int $timeout): provider_api => new testable_provider_api($timeout, $curl));
+    /** @var fake_curl Transport double of the custom service. */
+    private fake_curl $curl;
+
+    #[\Override]
+    protected function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+        set_config('curlsecurityblockedhosts', '');
+        set_config('curlsecurityallowedport', '');
+        $this->curl = new fake_curl();
+        custom_api::set_curl_factory_for_testing(fn(bool $bypass): \curl => $this->curl);
+        set_config('ai_service', ai_service::CUSTOM, 'local_jedomi');
+        set_config('custom_gateway_url', 'https://api.example.com', 'local_jedomi');
+        set_config('custom_api_key', 'sk-test', 'local_jedomi');
+        set_config('custom_model', 'chat-model', 'local_jedomi');
+        set_config('custom_max_tokens', '2048', 'local_jedomi');
+    }
+
+    #[\Override]
+    protected function tearDown(): void {
+        custom_api::set_curl_factory_for_testing(null);
+        parent::tearDown();
     }
 
     /**
@@ -60,70 +67,109 @@ final class client_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-005: every channel uses the configured chat model and maximum tokens.
-     * MDL-INT-001: AI calls go out through the provider, which adds license and user identity.
-     * M1: the request goes to the Jedomi route with the configured model, stream off, max_tokens and the given user.
-     * MDL-CTR-001: the request goes to the Jedomi route through the provider with the chat model, the maximum tokens, the
-     * conversation and the pseudonymous identifier of the given user.
+     * The client takes an optional factory of the custom service and one of the Datacurso client, and nothing else.
      */
-    public function test_complete_sends_configured_model_and_given_user_to_jedomi_route(): void {
-        $this->resetAfterTest();
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        set_config('model', 'jedomi/zai-org/GLM-5.3-Flash', 'local_jedomi');
-        set_config('max_tokens', 2048, 'local_jedomi');
+    public function test_client_takes_the_custom_and_the_datacurso_factories(): void {
+        $constructor = new \ReflectionMethod(client::class, '__construct');
+        $names = array_map(static fn(\ReflectionParameter $p): string => $p->getName(), $constructor->getParameters());
+
+        $this->assertSame(['customfactory', 'apifactory'], $names);
+        $this->assertTrue($constructor->getParameters()[0]->allowsNull());
+        $this->assertTrue($constructor->getParameters()[1]->allowsNull());
+        $this->assertSame('/jedomi/v1/chat/completions', client::PATH);
+    }
+
+    /**
+     * With the Datacurso service, the call goes through the Datacurso client to the Jedomi chat route, with the model of the
+     * service and the user, and never to the custom service.
+     */
+    public function test_complete_uses_the_datacurso_service_when_chosen(): void {
+        set_config('ai_service', ai_service::DATACURSO, 'local_jedomi');
+        $api = new class (30) extends provider_api {
+            /** @var array|null Request received. */
+            public ?array $seen = null;
+
+            public function __construct(int $timeout) {
+                // No region lookup or license in the double.
+            }
+
+            #[\Override]
+            public function request(string $method, string $path, array $body = []): ?array {
+                $this->seen = [$method, $path, $body];
+                return ['choices' => [['message' => ['role' => 'assistant', 'content' => 'from datacurso'], 'finish_reason' => 'stop']]];
+            }
+        };
+        $built = [];
+        $client = new client(
+            function (): custom_api {
+                $this->fail('The custom service must not be used');
+            },
+            function (int $timeout) use ($api, &$built): provider_api {
+                $built[] = $timeout;
+                return $api;
+            }
+        );
+
+        $result = $client->complete([['role' => 'user', 'content' => 'Hi']], 9, [], 45);
+
+        $this->assertSame('from datacurso', $result['content']);
+        $this->assertSame([45], $built);
+        [$method, $path, $body] = $api->seen;
+        $this->assertSame('POST', $method);
+        $this->assertSame('/jedomi/v1/chat/completions', $path);
+        $this->assertSame(model_settings::DATACURSO_MODEL, $body['model']);
+        $this->assertSame(9, $body['userid']);
+        $this->assertFalse($body['stream']);
+    }
+
+    /**
+     * ACL-S1: a factory given to the constructor builds the custom service client.
+     */
+    public function test_constructor_factory_builds_the_custom_client(): void {
+        $built = 0;
+        $client = new client(function () use (&$built): custom_api {
+            $built++;
+            return custom_api::from_settings();
+        });
+        $this->curl->enqueue($this->answer(['role' => 'assistant', 'content' => 'ok']));
+
+        $client->complete([['role' => 'user', 'content' => 'x']], 2);
+
+        $this->assertSame(1, $built);
+    }
+
+    /**
+     * MDL-INT-005: every channel uses the configured chat model and maximum tokens.
+     * M1: the request goes to the custom chat route with the configured model, stream off and max_tokens; the Moodle
+     * user never leaves the site.
+     */
+    public function test_complete_sends_the_custom_model_and_tokens_without_the_user(): void {
         $user = $this->getDataGenerator()->create_user();
+        $this->curl->enqueue($this->answer(['role' => 'assistant', 'content' => 'Hello there']));
 
-        $curl = new fake_curl();
-        $curl->enqueue($this->answer(['role' => 'assistant', 'content' => 'Hello there']));
+        $result = (new client())->complete([['role' => 'user', 'content' => 'Hi']], (int) $user->id, [], 30);
 
-        $result = $this->make_client($curl)->complete([['role' => 'user', 'content' => 'Hi']], (int) $user->id, [], 30);
-
-        $this->assertCount(1, $curl->calls);
-        $this->assertStringEndsWith('/jedomi/v1/chat/completions', $curl->calls[0]['url']);
-        $body = $curl->last_body();
-        $this->assertSame('jedomi/zai-org/GLM-5.3-Flash', $body['model']);
+        $this->assertCount(1, $this->curl->calls);
+        $this->assertSame('https://api.example.com/v1/chat/completions', $this->curl->calls[0]['url']);
+        $body = $this->curl->last_body();
+        $this->assertSame('chat-model', $body['model']);
         $this->assertFalse($body['stream']);
         $this->assertSame(2048, $body['max_tokens']);
         $this->assertSame([['role' => 'user', 'content' => 'Hi']], $body['messages']);
-        $this->assertSame(outbound_privacy::pseudonymise_userid_value((int) $user->id), $body['userid']);
-        $this->assertArrayNotHasKey('spt', $body);
+        $this->assertArrayNotHasKey('userid', $body);
         $this->assertArrayNotHasKey('tools', $body);
-        $this->assertSame(30, $curl->setoptions['CURLOPT_TIMEOUT']);
+        $this->assertSame(30, $this->curl->calls[0]['options']['CURLOPT_TIMEOUT']);
         $this->assertSame('Hello there', $result['content']);
         $this->assertSame([], $result['tool_calls']);
     }
 
     /**
-     * M1: the user sent is the one given, not the logged-in user (cron and Telegram have no session user).
-     * MDL-CTR-001: the user is identified with the pseudonym of the given user, not of the session user.
-     */
-    public function test_complete_uses_given_user_instead_of_session_user(): void {
-        $this->resetAfterTest();
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        $owner = $this->getDataGenerator()->create_user();
-        $this->setAdminUser();
-
-        $curl = new fake_curl();
-        $curl->enqueue($this->answer(['role' => 'assistant', 'content' => 'ok']));
-        $this->make_client($curl)->complete([['role' => 'user', 'content' => 'x']], (int) $owner->id);
-
-        $body = $curl->last_body();
-        $this->assertSame(outbound_privacy::pseudonymise_userid_value((int) $owner->id), $body['userid']);
-        $this->assertNotSame(outbound_privacy::pseudonymise_userid_value((int) get_admin()->id), $body['userid']);
-    }
-
-    /**
      * M1: tools are sent with automatic choice, and tool calls come back normalised with ids and string arguments.
-     * MDL-CTR-001: the available tools are sent.
      * MDL-CTR-002: an answer with tool calls is normalised to a list of calls with name and arguments.
      */
     public function test_complete_sends_tools_and_returns_normalised_tool_calls(): void {
-        $this->resetAfterTest();
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
         $tools = [['type' => 'function', 'function' => ['name' => 'search_tables', 'parameters' => ['type' => 'object']]]];
-
-        $curl = new fake_curl();
-        $curl->enqueue($this->answer([
+        $this->curl->enqueue($this->answer([
             'role' => 'assistant',
             'content' => null,
             'tool_calls' => [
@@ -131,12 +177,12 @@ final class client_test extends \advanced_testcase {
             ],
         ], 'tool_calls'));
 
-        $result = $this->make_client($curl)->complete([['role' => 'user', 'content' => 'x']], 2, $tools);
+        $result = (new client())->complete([['role' => 'user', 'content' => 'x']], 2, $tools);
 
-        $body = $curl->last_body();
+        $body = $this->curl->last_body();
         $this->assertSame($tools, $body['tools']);
         $this->assertSame('auto', $body['tool_choice']);
-        $this->assertSame(client::DEFAULT_TIMEOUT, $curl->setoptions['CURLOPT_TIMEOUT']);
+        $this->assertSame(client::DEFAULT_TIMEOUT, $this->curl->calls[0]['options']['CURLOPT_TIMEOUT']);
         $this->assertCount(1, $result['tool_calls']);
         $this->assertNotEmpty($result['tool_calls'][0]['id']);
         $this->assertSame('search_tables', $result['tool_calls'][0]['function']['name']);
@@ -145,43 +191,33 @@ final class client_test extends \advanced_testcase {
     }
 
     /**
-     * M1: a legacy model without the jedomi/ prefix is never sent; the default model is used instead.
-     * MDL-CTR-001: an unlisted legacy model is replaced by the default model before it is sent.
+     * M1: the temperature is sent only when given.
      */
-    public function test_complete_falls_back_to_default_model_for_legacy_value(): void {
-        $this->resetAfterTest();
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        set_config('model', 'jedomi-e4b', 'local_jedomi');
-        unset_config('max_tokens', 'local_jedomi');
+    public function test_complete_sends_the_temperature_when_given(): void {
+        $this->curl->enqueue($this->answer(['role' => 'assistant', 'content' => 'ok']));
+        $this->curl->enqueue($this->answer(['role' => 'assistant', 'content' => 'ok']));
 
-        $curl = new fake_curl();
-        $curl->enqueue($this->answer(['role' => 'assistant', 'content' => 'ok']));
-        $this->make_client($curl)->complete([['role' => 'user', 'content' => 'x']], 2, [], null, 0.2);
+        (new client())->complete([['role' => 'user', 'content' => 'x']], 2, [], null, 0.2);
+        (new client())->complete([['role' => 'user', 'content' => 'x']], 2);
 
-        $body = $curl->last_body();
-        $this->assertSame(model_settings::DEFAULT_MODEL, $body['model']);
-        $this->assertSame(model_settings::DEFAULT_MAX_TOKENS, $body['max_tokens']);
-        $this->assertSame(0.2, $body['temperature']);
+        $this->assertSame(0.2, json_decode($this->curl->calls[0]['params'], true)['temperature']);
+        $this->assertArrayNotHasKey('temperature', json_decode($this->curl->calls[1]['params'], true));
     }
 
     /**
-     * M1: a provider error surfaces as the provider exception so callers can translate it.
-     * MDL-CTR-002: provider errors are propagated with their type so they can be translated for the user.
+     * M1: an error of the custom service surfaces as its exception so callers can translate it, without the key.
+     * MDL-CTR-002: service errors are propagated with their type so they can be translated for the user.
      */
-    public function test_complete_propagates_provider_errors(): void {
-        $this->resetAfterTest();
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-
-        $curl = new fake_curl();
-        $curl->enqueue('{"detail":"x"}', 503);
+    public function test_complete_propagates_custom_service_errors(): void {
+        $this->curl->enqueue('{"error":"x"}', 503);
 
         try {
-            $this->make_client($curl)->complete([['role' => 'user', 'content' => 'x']], 2);
-            $this->fail('Expected a provider exception');
+            (new client())->complete([['role' => 'user', 'content' => 'x']], 2);
+            $this->fail('Expected a custom service exception');
         } catch (\moodle_exception $e) {
-            $this->resetDebugging();
-            $this->assertSame('httperror', $e->errorcode);
-            $this->assertSame('aiprovider_datacurso', $e->module);
+            $this->assertSame('custom_error_http', $e->errorcode);
+            $this->assertSame('local_jedomi', $e->module);
+            $this->assertSame(503, $e->a);
         }
     }
 
@@ -190,35 +226,24 @@ final class client_test extends \advanced_testcase {
      * MDL-CTR-002: an answer without choices is rejected as an invalid answer.
      */
     public function test_complete_rejects_answer_without_choices(): void {
-        $this->resetAfterTest();
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-
-        $curl = new fake_curl();
-        $curl->enqueue('{"object":"chat.completion"}');
+        $this->curl->enqueue('{"object":"chat.completion"}');
 
         $this->expectException(\moodle_exception::class);
-        $this->make_client($curl)->complete([['role' => 'user', 'content' => 'x']], 2);
+        (new client())->complete([['role' => 'user', 'content' => 'x']], 2);
     }
 
     /**
-     * MDL-INT-003: with the provider disabled no request is sent to the AI service.
-     * I6: with the provider disabled the call is refused with the provider exception and nothing is sent.
+     * M1: the log of a call names the custom service and never carries the key.
      */
-    public function test_complete_with_the_provider_disabled_sends_nothing(): void {
-        $this->resetAfterTest();
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        $curl = new fake_curl();
-        $curl->enqueue($this->answer(['role' => 'assistant', 'content' => 'ok']));
-        $client = $this->make_client($curl);
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 0);
+    public function test_complete_logs_the_custom_service(): void {
+        global $CFG;
+        @unlink($CFG->dataroot . '/local/jedomi/jedomi.log');
+        $this->curl->enqueue($this->answer(['role' => 'assistant', 'content' => 'ok']));
 
-        try {
-            $client->complete([['role' => 'user', 'content' => 'x']], 2);
-            $this->fail('Expected the providerdisabled exception');
-        } catch (\moodle_exception $e) {
-            $this->assertSame('providerdisabled', $e->errorcode);
-            $this->assertSame('aiprovider_datacurso', $e->module);
-        }
-        $this->assertSame([], $curl->calls);
+        (new client())->complete([['role' => 'user', 'content' => 'x']], 2);
+
+        $log = (string) file_get_contents($CFG->dataroot . '/local/jedomi/jedomi.log');
+        $this->assertStringContainsString('"service":"custom"', $log);
+        $this->assertStringNotContainsString('sk-test', $log);
     }
 }

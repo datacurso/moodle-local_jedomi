@@ -16,7 +16,7 @@
 
 namespace local_jedomi\external;
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_single_structure;
@@ -81,7 +81,7 @@ class save_feedback extends external_api {
             'comment' => $comment,
         ]);
 
-        plugin_settings::require_enabled('local_jedomi');
+        plugin_state::require_enabled();
 
         $context = \context_user::instance($USER->id);
         self::validate_context($context);

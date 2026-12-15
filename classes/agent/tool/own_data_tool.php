@@ -16,6 +16,8 @@
 
 namespace local_jedomi\agent\tool;
 
+use local_jedomi\local\access;
+
 /**
  * Base of the read-only tools that give a user their own data (courses, grades, assignments).
  *
@@ -55,12 +57,23 @@ abstract class own_data_tool implements agent_tool {
     }
 
     /**
-     * Definitions of the own data tools offered to a role, in the order they are offered.
+     * Definitions of the own data tools offered to a user with a role, in the order they are offered.
+     *
+     * Besides the role, the user needs the capability local/jedomi:viewowndata in the course of the request (the site
+     * outside a course); without it no own data tool is offered.
      *
      * @param string $role Jedomi role.
+     * @param int|null $userid User the tools are offered to; null for the session user.
+     * @param int $courseid Course of the request; 0 outside a course.
      * @return array
      */
-    public static function definitions(string $role): array {
+    public static function definitions(string $role, ?int $userid = null, int $courseid = 0): array {
+        global $USER;
+
+        $userid ??= (int) ($USER->id ?? 0);
+        if (!access::can_view_own_data($userid, access::context_for_course($courseid))) {
+            return [];
+        }
         $definitions = [];
         foreach (array_keys(self::OFFERED_ROLES) as $name) {
             if (self::is_offered($role, $name)) {

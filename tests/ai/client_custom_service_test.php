@@ -22,8 +22,7 @@ global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
 
 /**
- * Tests for the choice of destination of the Jedomi AI client (the Datacurso or the custom service) and the log of its
- * failures.
+ * Tests for the custom service destination of the Jedomi AI client, its user messages and the log of its failures.
  *
  * @package    local_jedomi
  * @category   test
@@ -59,14 +58,12 @@ final class client_custom_service_test extends \advanced_testcase {
     }
 
     /**
-     * A client whose Datacurso transport fails the test if it is ever used.
+     * A client of the custom service.
      *
      * @return client
      */
     private function make_client(): client {
-        return new client(function (): void {
-            $this->fail('The Datacurso provider must not be called with the custom service');
-        });
+        return new client();
     }
 
     /**
@@ -124,7 +121,7 @@ final class client_custom_service_test extends \advanced_testcase {
     }
 
     /**
-     * Failures of the custom service get the same user messages as the Datacurso ones.
+     * Failures of the custom service get their user messages.
      *
      * @dataProvider error_provider
      * @param string $code Error code.
@@ -271,8 +268,8 @@ final class client_custom_service_test extends \advanced_testcase {
     }
 
     /**
-     * RES-001: only the failures of the custom service add a detail to the log, so the parameter of a Datacurso
-     * provider error is never written.
+     * RES-001: only the failures of the custom service add a detail to the log, so the parameter of a failure of
+     * another component is never written.
      *
      * @return void
      */
@@ -282,13 +279,13 @@ final class client_custom_service_test extends \advanced_testcase {
         ));
         $this->assertSame([], error_message::log_detail(new \moodle_exception('ai_error_generic', 'local_jedomi', '', 'x')));
         $this->assertSame([], error_message::log_detail(
-            new \moodle_exception('custom_error_http', 'aiprovider_datacurso', '', 'Provider text')
+            new \moodle_exception('custom_error_http', 'tool_other', '', 'Other text')
         ));
     }
 
     /**
      * Without a timeout of its caller (web chat, CLI), a request waits the AI request timeout of the settings, for the
-     * custom service and for the Datacurso service; a caller with its own timeout (Telegram, agents) keeps it.
+     * custom service; a caller with its own timeout (Telegram, agents) keeps it.
      *
      * @return void
      */
@@ -308,19 +305,6 @@ final class client_custom_service_test extends \advanced_testcase {
         $this->curl->enqueue($answer);
         $this->make_client()->complete($messages, 5, [], 30);
         $this->assertSame(30, $this->curl->calls[2]['options']['CURLOPT_TIMEOUT'], 'A timeout of the caller wins');
-
-        set_config('ai_service', ai_service::DATACURSO, 'local_jedomi');
-        $timeouts = [];
-        $client = new client(function (int $timeout) use (&$timeouts) {
-            $timeouts[] = $timeout;
-            throw new \moodle_exception('ai_error_invalidanswer', 'local_jedomi');
-        });
-        try {
-            $client->complete($messages, 5);
-        } catch (\moodle_exception $e) {
-            $this->assertSame('ai_error_invalidanswer', $e->errorcode);
-        }
-        $this->assertSame([95], $timeouts);
     }
 
     /**

@@ -15,10 +15,10 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * End-to-end check of the Jedomi AI route: Jedomi, Datacurso provider, plugins-ai, LiteLLM and the model.
+ * End-to-end check of the Jedomi AI route: Jedomi, the custom AI service and its model.
  *
- * Holds one short real conversation with one tool call, as the site administrator, with the license,
- * model and region configured in the site. It consumes credits like any other message.
+ * Holds one short real conversation with one tool call, as the site administrator, with the custom service and
+ * model configured in the site. The service bills it like any other message.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -37,12 +37,12 @@ if ($unrecognized) {
 }
 
 if ($options['help']) {
-    echo "End-to-end check of the Jedomi AI route (Jedomi > Datacurso provider > plugins-ai > LiteLLM > model).
+    echo "End-to-end check of the Jedomi AI route (Jedomi > custom AI service > model).
 
 Holds one short conversation that needs the search_tables tool, as the site administrator, with the
-license, model and region configured in the site. Prints PASS or FAIL for each step and, on failure,
-the error code and the layer that returned it. Consumes credits like any other Jedomi message.
-Never prints the license or the answer bodies.
+custom service and model configured in the site. Prints PASS or FAIL for each step and, on failure,
+the error code and the layer that returned it. The service bills it like any other Jedomi message.
+Never prints the key, the address of the service or the answer bodies.
 
 Options:
 -h, --help    Print out this help

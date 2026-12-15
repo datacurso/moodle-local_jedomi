@@ -16,21 +16,20 @@
 
 namespace local_jedomi\local\service;
 
-use aiprovider_datacurso\httpclient\ai_services_api;
 use local_jedomi\ai\ai_service;
 use local_jedomi\ai\custom_api;
 use local_jedomi\ai\model_settings;
 
 /**
- * Transcribes audio with the audio model of Jedomi, through POST /jedomi/v1/audio/transcriptions of the Datacurso
- * service, or POST {url}/v1/audio/transcriptions of the custom service.
+ * Transcribes audio with the audio model of the service in use, through POST /jedomi/v1/audio/transcriptions of the
+ * Datacurso service, or POST {url}/v1/audio/transcriptions of the custom service.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class audio_service {
-    /** @var string AI service endpoint. */
+    /** @var string Datacurso service endpoint. */
     public const ENDPOINT = '/jedomi/v1/audio/transcriptions';
 
     /** @var string[] Audio extensions the service transcribes. */
@@ -42,7 +41,7 @@ class audio_service {
     /**
      * @var int Smallest audio file sent to the audio model, in bytes. A smaller file is an empty recording, a click or
      *          a fraction of a second of noise (about half a second of compressed speech plus its headers): it is
-     *          refused before the provider is called, so it is never charged.
+     *          refused before the service is called.
      */
     public const MIN_BYTES = 2048;
 
@@ -67,13 +66,12 @@ class audio_service {
      * @param int $userid User the audio belongs to.
      * @param string $path Path of the file on disk.
      * @param string $filename File name; its extension decides the format.
-     * @param ai_services_api|null $api Provider client of the Datacurso service; null for Jedomi's own.
      * @return array{text: string, model: string, duration_seconds: float}
      * @throws \moodle_exception audio_error_disabled, audio_error_unsupported, audio_error_too_short (smaller than
-     *         {@see self::MIN_BYTES}, refused without calling the provider), audio_error_unreadable (nothing was
-     *         understood), or any provider error.
+     *         {@see self::MIN_BYTES}, refused without calling the service), audio_error_unreadable (nothing was
+     *         understood), or any custom service or Datacurso error.
      */
-    public static function transcribe_upload(int $userid, string $path, string $filename, ?ai_services_api $api = null): array {
+    public static function transcribe_upload(int $userid, string $path, string $filename): array {
         if (!model_settings::is_audio_enabled()) {
             throw new \moodle_exception('audio_error_disabled', 'local_jedomi');
         }
@@ -81,7 +79,7 @@ class audio_service {
         if ($filename === '' || !self::is_supported($filename) || !is_readable($path)) {
             throw new \moodle_exception('audio_error_unsupported', 'local_jedomi');
         }
-        // Noise or an empty recording is never sent: the provider charges every transcription.
+        // Noise or an empty recording is never sent: the service may charge every transcription.
         if ((int) filesize($path) < self::MIN_BYTES) {
             throw new \moodle_exception('audio_error_too_short', 'local_jedomi');
         }
@@ -98,15 +96,7 @@ class audio_service {
             $response = custom_api::from_settings()->transcribe($path, $filename, $fields, self::TIMEOUT);
             $response['model'] = $fields['model'];
         } else {
-            $response = provider_upload_service::send(
-                $userid,
-                $path,
-                $filename,
-                self::ENDPOINT,
-                $fields,
-                self::TIMEOUT,
-                $api
-            );
+            $response = upload_service::send($userid, $path, $filename, self::ENDPOINT, $fields, self::TIMEOUT);
         }
 
         $text = trim((string) ($response['text'] ?? ''));
@@ -161,6 +151,6 @@ class audio_service {
      * @return array{code: string, message: string}
      */
     public static function error_for(\Throwable $e): array {
-        return provider_upload_service::error_for($e, self::STATUS_ERRORS, self::LOCAL_ERRORS);
+        return upload_service::error_for($e, self::STATUS_ERRORS, self::LOCAL_ERRORS);
     }
 }

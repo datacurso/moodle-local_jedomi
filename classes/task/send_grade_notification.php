@@ -25,8 +25,9 @@ use local_jedomi\telegram\api_client;
  *
  * Queued by the submission_graded observer with only the student, the course module and the assign_grades record, so
  * grading never waits for Telegram. The checks run here, when the task runs: only a linked student who may use the
- * bot gets it (active account, role allowed for Telegram), only when the student can see the grade, only when the
- * grade differs from the one last notified for that assignment and only outside the minimum interval of the chat.
+ * bot gets it (active account, role allowed for Telegram), only in a course that is in Jedomi, only when the student
+ * can see the grade, only when the grade differs from the one last notified for that assignment and only outside the
+ * minimum interval of the chat.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -74,6 +75,10 @@ class send_grade_notification extends \core\task\adhoc_task {
         $cm = get_coursemodule_from_id('assign', $cmid, 0, false, IGNORE_MISSING);
         if (!$cm || !student_data_service::assign_grade_is_visible((int) $cm->instance, (int) $cm->course, $studentid)) {
             // The student cannot see the grade yet: it is hidden, not released or anonymous.
+            return;
+        }
+        if (!\local_jedomi\course_access::is_course_in_jedomi((int) $cm->course)) {
+            // A course excluded from Jedomi gets no notification; returning (not throwing) means no retry.
             return;
         }
 

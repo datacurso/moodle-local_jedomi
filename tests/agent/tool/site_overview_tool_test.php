@@ -185,7 +185,6 @@ final class site_overview_tool_test extends \advanced_testcase {
      */
     public function test_only_admins_and_managers_get_the_tool(): void {
         $this->resetAfterTest();
-        set_config('files_enabled', 1, 'local_jedomi');
 
         foreach (['admin' => true, 'manager' => true, 'teacher' => false, 'student' => false, '' => false] as $role => $offered) {
             $names = array_column(array_column(\local_jedomi_get_tool_definitions($role), 'function'), 'name');

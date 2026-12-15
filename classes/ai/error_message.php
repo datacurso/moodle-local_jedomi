@@ -30,23 +30,29 @@ class error_message {
     /** @var string Code: the organisation has no AI credit left. */
     public const CODE_NO_CREDIT = 'no_credit';
 
+    /** @var string Code: the Datacurso license is missing, invalid or not allowed. */
+    public const CODE_LICENSE = 'license';
+
+    /** @var string Code: the Datacurso license is not allowed on this site. */
+    public const CODE_SITE_NOT_ALLOWED = 'site_not_allowed';
+
+    /** @var string Code: the subscription of the Datacurso license is not active. */
+    public const CODE_SUBSCRIPTION_INACTIVE = 'subscription_inactive';
+
+    /** @var string Code: the Datacurso service refuses this version of the plugin (HTTP 426). */
+    public const CODE_UPDATE_REQUIRED = 'update_required';
+
+    /** @var string Code: the Datacurso service reached its usage budget (HTTP 402). */
+    public const CODE_QUOTA_EXCEEDED = 'quota_exceeded';
+
     /** @var string Code: the per-user rate limit was reached. */
     public const CODE_RATE_LIMITED = 'rate_limited';
-
-    /** @var string Code: the license is missing, invalid or not allowed. */
-    public const CODE_LICENSE = 'license';
 
     /** @var string Code: the AI service cannot be reached or failed. */
     public const CODE_UNAVAILABLE = 'unavailable';
 
-    /** @var string Code: the AI gateway reached its usage budget (HTTP 402 from plugins-ai, jedomi_quota_exceeded). */
-    public const CODE_QUOTA_EXCEEDED = 'quota_exceeded';
-
     /** @var string Code: the AI request took longer than the allowed time. */
     public const CODE_TIMEOUT = 'timeout';
-
-    /** @var string Code: the Datacurso AI provider is disabled in Site administration > AI > AI providers. */
-    public const CODE_PROVIDER_DISABLED = 'provider_disabled';
 
     /** @var string Code: the model of the custom AI service cannot call tools. */
     public const CODE_TOOLS_UNSUPPORTED = 'tools_unsupported';
@@ -62,58 +68,62 @@ class error_message {
      * @return array{code: string, message: string}
      */
     public static function from_exception(\Throwable $e, ?string $lang = null): array {
-        [$code, $key, $a, $component] = self::classify($e);
-        $message = get_string_manager()->get_string($key, $component, $a, $lang ?? current_language());
+        [$code, $key, $a] = self::classify($e);
+        $message = get_string_manager()->get_string($key, 'local_jedomi', $a, $lang ?? current_language());
         return ['code' => $code, 'message' => $message];
     }
 
     /**
-     * Map a failure to its code, language string key, string parameter and string component.
-     *
-     * @param \Throwable $e Failure raised by the AI client.
-     * @return array{0: string, 1: string, 2: mixed, 3: string}
-     */
-    private static function classify(\Throwable $e): array {
-        if ($e instanceof \moodle_exception && $e->module === 'aiprovider_datacurso' && $e->errorcode === 'providerdisabled') {
-            // The provider's own message says where an administrator enables it.
-            return [self::CODE_PROVIDER_DISABLED, 'providerdisabled', null, 'aiprovider_datacurso'];
-        }
-        return array_merge(self::classify_jedomi($e), ['local_jedomi']);
-    }
-
-    /**
-     * Map a failure shown with a Jedomi string to its code, language string key and string parameter.
+     * Map a failure to its code, language string key and string parameter.
      *
      * @param \Throwable $e Failure raised by the AI client.
      * @return array{0: string, 1: string, 2: mixed}
      */
-    private static function classify_jedomi(\Throwable $e): array {
+    private static function classify(\Throwable $e): array {
         if ($e instanceof \moodle_exception && $e->module === 'local_jedomi') {
-            return self::classify_custom_service($e);
+            return str_starts_with($e->errorcode, 'datacurso_error_')
+                ? self::classify_datacurso($e)
+                : self::classify_custom_service($e);
         }
-        if (!$e instanceof \moodle_exception || $e->module !== 'aiprovider_datacurso') {
-            return [self::CODE_GENERIC, 'ai_error_generic', null];
-        }
+        return [self::CODE_GENERIC, 'ai_error_generic', null];
+    }
 
+    /**
+     * Map a failure of the Datacurso service to its code, string key and parameter.
+     *
+     * The answer of the service, the status and the cURL error are never shown to the user.
+     *
+     * @param \moodle_exception $e Failure with a datacurso_error_* code.
+     * @return array
+     */
+    private static function classify_datacurso(\moodle_exception $e): array {
         switch ($e->errorcode) {
-            case 'notenoughtokens':
+            case 'datacurso_error_notokens':
                 return [self::CODE_NO_CREDIT, 'ai_error_nocredit', null];
-            case 'error_ratelimit_exceeded':
+            case 'datacurso_error_ratelimit':
                 $retryat = is_scalar($e->a) ? trim((string) $e->a) : '';
                 return $retryat !== ''
                     ? [self::CODE_RATE_LIMITED, 'ai_error_ratelimit', $retryat]
                     : [self::CODE_RATE_LIMITED, 'ai_error_ratelimit_noretry', null];
-            case 'license_not_allowed':
-            case 'invalidlicensekey':
+            case 'datacurso_error_invalidlicense':
+            case 'datacurso_error_licensenotallowed':
                 return [self::CODE_LICENSE, 'ai_error_license', null];
-            case 'curlerror':
-                if (self::is_timeout($e)) {
-                    return [self::CODE_TIMEOUT, 'ai_error_timeout', null];
-                }
+            case 'datacurso_error_sitenotallowed':
+                return [self::CODE_SITE_NOT_ALLOWED, 'ai_error_sitenotallowed', null];
+            case 'datacurso_error_subscription':
+                return [self::CODE_SUBSCRIPTION_INACTIVE, 'ai_error_subscription', null];
+            case 'datacurso_error_updaterequired':
+            case 'datacurso_error_versionrequired':
+                return [self::CODE_UPDATE_REQUIRED, 'ai_error_updaterequired', null];
+            case 'datacurso_error_curl':
+                return self::is_timeout($e)
+                    ? [self::CODE_TIMEOUT, 'ai_error_timeout', null]
+                    : [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null];
+            case 'datacurso_error_emptyresponse':
+            case 'datacurso_error_insecuretransport':
+            case 'datacurso_error_plugindisabled':
                 return [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null];
-            case 'emptyresponse':
-                return [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null];
-            case 'httperror':
+            case 'datacurso_error_http':
                 if ((int) $e->a === 402) {
                     return [self::CODE_QUOTA_EXCEEDED, 'ai_error_quota', null];
                 }
@@ -128,7 +138,7 @@ class error_message {
     /**
      * Map a failure of the custom AI service to its code, string key and parameter.
      *
-     * The users get the same messages as with the Datacurso service; the status or cURL error is never shown.
+     * The status or cURL error is never shown to the user.
      *
      * @param \moodle_exception $e Failure with the local_jedomi component.
      * @return array
@@ -142,6 +152,7 @@ class error_message {
                     ? [self::CODE_TIMEOUT, 'ai_error_timeout', null]
                     : [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null];
             case 'custom_error_url':
+            case 'telegram_file_unavailable':
                 return [self::CODE_UNAVAILABLE, 'ai_error_unavailable', null];
             case 'custom_error_http':
                 $status = (int) $e->a;
@@ -157,19 +168,20 @@ class error_message {
     }
 
     /**
-     * Detail of a failure of the custom AI service for the technical log of the administrator.
+     * Detail of a failure of the AI service for the technical log of the administrator.
      *
-     * The HTTP status (custom_error_http), the cURL error number (custom_error_unreachable) or the reason the address
-     * was refused (custom_error_url) is kept, so the failures can be told apart in the log. These parameters never
+     * The HTTP status (custom_error_http, datacurso_error_http), the cURL error number (custom_error_unreachable,
+     * datacurso_error_curl) or the reason the address was refused (custom_error_url) is kept, so the failures can be told apart in the log. These parameters never
      * contain the key, the answer, the address or the text of libcurl; the user message is unchanged
-     * ({@see self::classify_custom_service()}). Any other failure, such as a Datacurso provider error whose parameter
-     * may be a free text, adds nothing.
+     * ({@see self::classify_custom_service()}). Any other failure, whose parameter may be a free text, adds nothing.
      *
      * @param \Throwable $e Failure raised by the AI client.
      * @return array ['detail' => string] for a custom service failure, else empty.
      */
     public static function log_detail(\Throwable $e): array {
-        $codes = ['custom_error_http', 'custom_error_unreachable', 'custom_error_url'];
+        $codes = [
+            'custom_error_http', 'custom_error_unreachable', 'custom_error_url', 'datacurso_error_http', 'datacurso_error_curl',
+        ];
         if (
             !$e instanceof \moodle_exception || $e->module !== 'local_jedomi'
             || !in_array($e->errorcode, $codes, true) || !is_scalar($e->a)
@@ -191,7 +203,7 @@ class error_message {
         if (!$e instanceof \moodle_exception || (int) $e->a !== CURLE_OPERATION_TIMEDOUT) {
             return false;
         }
-        return ($e->module === 'aiprovider_datacurso' && $e->errorcode === 'curlerror')
-            || ($e->module === 'local_jedomi' && $e->errorcode === 'custom_error_unreachable');
+        return $e->module === 'local_jedomi'
+            && in_array($e->errorcode, ['custom_error_unreachable', 'datacurso_error_curl'], true);
     }
 }

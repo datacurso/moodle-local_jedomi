@@ -121,7 +121,8 @@ class manager {
      */
     private static function legacy_decrypt(string $ciphertextbundle): string {
         $raw = base64_decode($ciphertextbundle, true);
-        if ($raw === false || strlen($raw) < 29) { // 12 nonce + 1 min ciphertext + 16 tag
+        // 12 nonce + 1 min ciphertext + 16 tag.
+        if ($raw === false || strlen($raw) < 29) {
             throw new \moodle_exception('decryption_failed', 'local_jedomi');
         }
         $nonce = substr($raw, 0, 12);
@@ -319,6 +320,23 @@ class manager {
             return self::register_webhook_with_new_secret($client, true);
         }
         return self::register_webhook($client, true);
+    }
+
+    /**
+     * Register the webhook again at the current address, keeping the updates Telegram is still holding.
+     *
+     * Meant for when the address of the site changes (a new domain or tunnel): the current secret is kept, unless the
+     * webhook must be registered again (RES-001), when the kept secret is not trusted and a new one is used, stored only
+     * once Telegram accepts it (FIX-001). The result is recorded as the last webhook error or success.
+     *
+     * @param api_client|null $client Client of the stored token; built from it when null.
+     * @return bool Whether Telegram accepted the registration.
+     */
+    public static function register_webhook_again(?api_client $client = null): bool {
+        if (self::needs_webhook_registration()) {
+            return self::register_webhook_with_new_secret($client, false);
+        }
+        return self::register_webhook($client, false);
     }
 
     /**

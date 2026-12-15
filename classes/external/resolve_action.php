@@ -16,7 +16,7 @@
 
 namespace local_jedomi\external;
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_single_structure;
@@ -69,7 +69,7 @@ class resolve_action extends external_api {
             ['id' => $id, 'confirm' => $confirm, 'keyword' => $keyword]
         );
 
-        plugin_settings::require_enabled('local_jedomi');
+        plugin_state::require_enabled();
 
         $context = \context_user::instance($USER->id);
         self::validate_context($context);
@@ -96,6 +96,11 @@ class resolve_action extends external_api {
             'message' => new external_value(PARAM_TEXT, 'Short result for the user'),
             'sent' => new external_value(PARAM_INT, 'Messages sent (send_messages only)'),
             'failed' => new external_value(PARAM_INT, 'Messages not sent (send_messages only)'),
+            'result' => new external_value(
+                PARAM_TEXT,
+                'Short result of a confirmed web service call for the model; empty otherwise',
+                VALUE_OPTIONAL
+            ),
         ]);
     }
 }

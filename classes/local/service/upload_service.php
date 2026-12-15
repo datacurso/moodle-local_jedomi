@@ -16,42 +16,39 @@
 
 namespace local_jedomi\local\service;
 
-use aiprovider_datacurso\httpclient\ai_services_api;
 use local_jedomi\ai\error_message;
 use local_jedomi\ai\provider_api;
+use local_jedomi\datacurso\ai_services_api;
 
 /**
- * Sends a file of a user to a Jedomi route of the AI service through the Datacurso provider.
- *
- * The provider's upload_file() reads files from the file storage API, so a file on disk (a browser
- * upload or a Telegram download) is kept as a temporary draft file of the user only while it is sent.
- * The provider adds the licence, the X-Plugin-* headers and the pseudonymised user and site.
+ * Upload limit, error mapping and the multipart upload to the Datacurso service, shared by the file, image and audio
+ * services.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class provider_upload_service {
+class upload_service {
     /**
      * @var int Largest file attached in the web chat (extract_file.php, read_file.php) or read for Telegram, in bytes
-     *     (20 MB): the PDF cap of the document service of the custom service (docservice_client::MAX_PDF_BYTES) and the
-     *     file cap of the Datacurso AI service, which refuses larger request bodies. A larger file is refused before it is
-     *     read or sent (SEC-JD-074). The custom service keeps its smaller caps for images and text files.
+     *     (20 MB): the PDF cap of the document service of the custom service (docservice_client::MAX_PDF_BYTES). A
+     *     larger file is refused before it is read or sent (SEC-JD-074). The custom service keeps its smaller caps for
+     *     images and text files.
      */
     public const MAX_UPLOAD_BYTES = 20971520;
 
-    /** @var ai_services_api|null Provider client used instead of Jedomi's own in PHPUnit tests. */
+    /** @var ai_services_api|null Datacurso client used instead of Jedomi's own in PHPUnit tests. */
     private static ?ai_services_api $testapi = null;
 
     /**
-     * Replace the provider client used when a caller passes none. Only for PHPUnit tests.
+     * Replace the Datacurso client used when a caller passes none. Only for PHPUnit tests.
      *
      * @param ai_services_api|null $api Client to use; null to restore Jedomi's own.
      * @return void
      */
     public static function set_api_for_testing(?ai_services_api $api): void {
-        if (!PHPUNIT_TEST) {
-            throw new \coding_exception('provider_upload_service::set_api_for_testing() is only for PHPUnit tests');
+        if (!defined('PHPUNIT_TEST') || !PHPUNIT_TEST) {
+            throw new \coding_exception('upload_service::set_api_for_testing() is only for PHPUnit tests');
         }
         self::$testapi = $api;
     }
@@ -79,16 +76,17 @@ class provider_upload_service {
     }
 
     /**
-     * Send a file on disk to an AI service route and return the decoded answer.
+     * Send a file on disk to a route of the Datacurso service and return the decoded answer.
      *
-     * @param int $userid User the file belongs to.
+     * @param int $userid User the file belongs to; the service receives a pseudonym of it.
      * @param string $path Path of the file on disk.
      * @param string $filename File name sent to the service; must already be clean.
      * @param string $endpoint Route of the AI service.
      * @param array $params Extra form fields; empty values are not sent.
      * @param int $timeout Total request timeout, in seconds, of Jedomi's own client.
-     * @param ai_services_api|null $api Provider client; null for Jedomi's own.
+     * @param ai_services_api|null $api Client; null for Jedomi's own.
      * @return array Decoded answer; empty when it is not an object.
+     * @throws \moodle_exception Datacurso errors.
      */
     public static function send(
         int $userid,
@@ -99,32 +97,28 @@ class provider_upload_service {
         int $timeout,
         ?ai_services_api $api = null
     ): array {
-        $file = get_file_storage()->create_file_from_pathname([
-            'contextid' => \context_user::instance($userid)->id,
-            'component' => 'user',
-            'filearea' => 'draft',
-            'itemid' => file_get_unused_draft_itemid(),
-            'filepath' => '/',
-            'filename' => $filename,
-            'userid' => $userid,
-        ], $path);
-
-        try {
-            return self::send_stored_file($file, $endpoint, $params, $timeout, $api);
-        } finally {
-            $file->delete();
+        global $CFG;
+        require_once($CFG->libdir . '/filelib.php');
+        $params = array_filter($params, static fn($value): bool => $value !== null && $value !== '');
+        if ($userid > 0) {
+            $params['userid'] = $userid;
         }
+        $mimetype = (string) mimeinfo('type', $filename);
+        $client = $api ?? self::$testapi ?? new provider_api($timeout);
+        $response = $client->upload_path($endpoint, $path, $filename, $mimetype, $params);
+        return is_array($response) ? $response : [];
     }
 
     /**
-     * Send a file of the file storage API to an AI service route and return the decoded answer.
+     * Send a file of the file storage API to a route of the Datacurso service and return the decoded answer.
      *
      * @param \stored_file $file File to send.
      * @param string $endpoint Route of the AI service.
      * @param array $params Extra form fields; empty values are not sent.
      * @param int $timeout Total request timeout, in seconds, of Jedomi's own client.
-     * @param ai_services_api|null $api Provider client; null for Jedomi's own.
+     * @param ai_services_api|null $api Client; null for Jedomi's own.
      * @return array Decoded answer; empty when it is not an object.
+     * @throws \moodle_exception Datacurso errors.
      */
     public static function send_stored_file(
         \stored_file $file,
@@ -134,7 +128,8 @@ class provider_upload_service {
         ?ai_services_api $api = null
     ): array {
         $params = array_filter($params, static fn($value): bool => $value !== null && $value !== '');
-        $response = ($api ?? self::$testapi ?? new provider_api($timeout))->upload_file($endpoint, $file, $params);
+        $client = $api ?? self::$testapi ?? new provider_api($timeout);
+        $response = $client->upload_file($endpoint, $file, $params);
         return is_array($response) ? $response : [];
     }
 
@@ -171,9 +166,8 @@ class provider_upload_service {
      */
     public static function http_status(\Throwable $e): ?int {
         if (
-            $e instanceof \moodle_exception
-                && (($e->module === 'aiprovider_datacurso' && $e->errorcode === 'httperror')
-                    || ($e->module === 'local_jedomi' && $e->errorcode === 'custom_error_http'))
+            $e instanceof \moodle_exception && $e->module === 'local_jedomi'
+            && in_array($e->errorcode, ['custom_error_http', 'datacurso_error_http'], true)
         ) {
             return (int) $e->a;
         }

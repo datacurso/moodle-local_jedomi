@@ -17,7 +17,7 @@
 namespace local_jedomi\ai;
 
 /**
- * Tests for the choice of AI service and the settings of the custom service.
+ * Tests for the choice of the AI service (custom or Datacurso) and the settings that follow it.
  *
  * @package    local_jedomi
  * @category   test
@@ -45,35 +45,69 @@ final class ai_service_test extends \advanced_testcase {
     }
 
     /**
-     * A site that never chose keeps the Datacurso service, as before this setting existed.
+     * The service in use is the custom one until Datacurso is saved; any other value is the custom one.
      *
      * @return void
      */
-    public function test_datacurso_is_the_default_service(): void {
+    public function test_custom_is_the_default_and_datacurso_is_saved_explicitly(): void {
         $this->resetAfterTest();
         unset_config('ai_service', 'local_jedomi');
 
+        $this->assertSame(ai_service::CUSTOM, ai_service::get_active());
+        $this->assertTrue(ai_service::is_custom());
+
+        foreach (['none', 'unknown', ''] as $saved) {
+            set_config('ai_service', $saved, 'local_jedomi');
+            $this->assertSame(ai_service::CUSTOM, ai_service::get_active(), $saved);
+        }
+
+        set_config('ai_service', 'datacurso', 'local_jedomi');
         $this->assertSame(ai_service::DATACURSO, ai_service::get_active());
         $this->assertFalse(ai_service::is_custom());
 
-        set_config('ai_service', 'unknown', 'local_jedomi');
-        $this->assertSame(ai_service::DATACURSO, ai_service::get_active());
-
-        // The retired "none" value is no longer a service: Jedomi is switched off with "Enabled" of the provider.
-        set_config('ai_service', 'none', 'local_jedomi');
-        $this->assertSame(ai_service::DATACURSO, ai_service::get_active());
-        $this->assertFalse(defined(ai_service::class . '::NONE'));
-        $this->assertFalse(method_exists(ai_service::class, 'is_none'));
+        set_config('ai_service', 'custom', 'local_jedomi');
+        $this->assertSame(ai_service::CUSTOM, ai_service::get_active());
     }
 
     /**
-     * With the custom service, Jedomi uses its free-text models, voice and max tokens, never the Datacurso catalogue.
+     * With Datacurso, the models are the ones of the service, the voice is one it accepts, every feature is on, and the
+     * custom settings are not used; switching back gives the custom ones again.
+     *
+     * @return void
+     */
+    public function test_model_settings_follow_the_datacurso_service(): void {
+        $this->resetAfterTest();
+        $this->configure_custom();
+        set_config('ai_service', ai_service::DATACURSO, 'local_jedomi');
+
+        $this->assertSame(model_settings::DATACURSO_MODEL, model_settings::get_model());
+        $this->assertSame(model_settings::DATACURSO_VISION_MODEL, model_settings::get_vision_model());
+        $this->assertSame(model_settings::DATACURSO_AUDIO_MODEL, model_settings::get_audio_model());
+        $this->assertSame(model_settings::DATACURSO_SPEECH_MODEL, model_settings::get_speech_model());
+        $this->assertSame(model_settings::DATACURSO_SPEECH_VOICE, model_settings::get_speech_voice());
+        $this->assertSame(model_settings::DEFAULT_MAX_TOKENS, model_settings::get_max_tokens());
+        $this->assertStringStartsWith('jedomi/', model_settings::get_model());
+        $this->assertTrue(model_settings::is_files_enabled());
+        $this->assertTrue(model_settings::is_documents_enabled());
+        $this->assertTrue(model_settings::is_audio_enabled());
+        $this->assertTrue(model_settings::is_voice_enabled());
+        // The context window of the custom service does not trim the conversation of Datacurso.
+        set_config('custom_context_window', '4096', 'local_jedomi');
+        $this->assertSame(model_settings::DEFAULT_MAX_TOKENS, context_window::answer_tokens());
+        $messages = [['role' => 'user', 'content' => str_repeat('word ', 20000)]];
+        $this->assertSame($messages, context_window::fit_for_custom_service($messages, []));
+
+        set_config('ai_service', ai_service::CUSTOM, 'local_jedomi');
+        $this->assertSame('meta-llama/Llama-3.3-70B-Instruct', model_settings::get_model());
+    }
+
+    /**
+     * Jedomi uses the free-text models, voice and max tokens of the custom service.
      *
      * @return void
      */
     public function test_model_settings_follow_the_custom_service(): void {
         $this->resetAfterTest();
-        set_config('model', model_settings::DEFAULT_MODEL, 'local_jedomi');
         $this->configure_custom();
 
         $this->assertSame('meta-llama/Llama-3.3-70B-Instruct', model_settings::get_model());
@@ -85,17 +119,12 @@ final class ai_service_test extends \advanced_testcase {
         $this->assertTrue(model_settings::is_files_enabled());
         $this->assertTrue(model_settings::is_audio_enabled());
         $this->assertTrue(model_settings::is_voice_enabled());
-        // Documents need the file reading of the Datacurso service.
+        // Documents need their switch and the address of the document service.
         $this->assertFalse(model_settings::is_documents_enabled());
-
-        // The Datacurso values stay saved for when the service is switched back.
-        set_config('ai_service', ai_service::DATACURSO, 'local_jedomi');
-        $this->assertSame(model_settings::DEFAULT_MODEL, model_settings::get_model());
-        $this->assertTrue(model_settings::is_documents_enabled());
     }
 
     /**
-     * With the custom service, a feature is on only when its model is set; voice also needs audio.
+     * A feature is on only when its model is set; voice also needs audio.
      *
      * @return void
      */
@@ -110,24 +139,6 @@ final class ai_service_test extends \advanced_testcase {
         $this->assertFalse(model_settings::is_audio_enabled());
         $this->assertFalse(model_settings::is_voice_enabled(), 'The voice conversation needs the audio model');
         $this->assertSame(model_settings::DEFAULT_MAX_TOKENS, model_settings::get_max_tokens());
-    }
-
-    /**
-     * A site left with the retired "none" value uses the Datacurso switches, as the Datacurso service does.
-     *
-     * @return void
-     */
-    public function test_retired_none_value_follows_the_datacurso_switches(): void {
-        $this->resetAfterTest();
-        set_config('files_enabled', 1, 'local_jedomi');
-        set_config('audio_enabled', 1, 'local_jedomi');
-        set_config('voice_enabled', 1, 'local_jedomi');
-        set_config('ai_service', 'none', 'local_jedomi');
-
-        $this->assertTrue(model_settings::is_files_enabled());
-        $this->assertTrue(model_settings::is_documents_enabled());
-        $this->assertTrue(model_settings::is_audio_enabled());
-        $this->assertTrue(model_settings::is_voice_enabled());
     }
 
     /**
@@ -187,32 +198,12 @@ final class ai_service_test extends \advanced_testcase {
     }
 
     /**
-     * The legacy gateway settings are still purged, the custom service settings are kept.
+     * The upgrade of a site that was on the Datacurso service, or never chose, ends on the custom service: the old step
+     * 2026111302 still writes "datacurso", and the step 2026120401 that follows corrects it.
      *
      * @return void
      */
-    public function test_legacy_migration_keeps_the_custom_settings(): void {
-        $this->resetAfterTest();
-        $this->configure_custom();
-        set_config('gateway_url', 'http://localhost:8765', 'local_jedomi');
-        set_config('api_key', 'legacy-key-value', 'local_jedomi');
-
-        model_settings::migrate_legacy_settings();
-
-        $this->assertFalse(get_config('local_jedomi', 'gateway_url'));
-        $this->assertFalse(get_config('local_jedomi', 'api_key'));
-        $this->assertSame('https://api.example.com', get_config('local_jedomi', 'custom_gateway_url'));
-        $this->assertSame('sk-test-secret', get_config('local_jedomi', 'custom_api_key'));
-        $this->assertSame(ai_service::CUSTOM, get_config('local_jedomi', 'ai_service'));
-    }
-
-    /**
-     * The upgrade saves the Datacurso service on sites that never chose, so nothing changes for them, and keeps a
-     * choice already saved.
-     *
-     * @return void
-     */
-    public function test_upgrade_keeps_the_datacurso_service(): void {
+    public function test_upgrade_ends_on_the_custom_service(): void {
         global $CFG;
         require_once($CFG->libdir . '/upgradelib.php');
         require_once($CFG->dirroot . '/local/jedomi/db/upgrade.php');
@@ -221,9 +212,9 @@ final class ai_service_test extends \advanced_testcase {
         set_config('version', 2026111300, 'local_jedomi');
 
         $this->assertTrue(xmldb_local_jedomi_upgrade(2026111300));
-        $this->assertSame(ai_service::DATACURSO, get_config('local_jedomi', 'ai_service'));
+        $this->assertSame(ai_service::CUSTOM, get_config('local_jedomi', 'ai_service'));
 
-        set_config('ai_service', ai_service::CUSTOM, 'local_jedomi');
+        set_config('ai_service', 'datacurso', 'local_jedomi');
         set_config('version', 2026111300, 'local_jedomi');
         $this->assertTrue(xmldb_local_jedomi_upgrade(2026111300));
         $this->assertSame(ai_service::CUSTOM, get_config('local_jedomi', 'ai_service'));

@@ -29,9 +29,6 @@ final class execute_sql_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the web service checks the plugin state through it.');
-        }
     }
 
     /**

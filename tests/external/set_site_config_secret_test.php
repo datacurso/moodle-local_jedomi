@@ -32,9 +32,6 @@ final class set_site_config_secret_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the web services check the plugin state through it.');
-        }
         $this->resetAfterTest();
         $this->setAdminUser();
         set_config('hmac_secret', self::SECRET, 'local_jedomi');
@@ -65,15 +62,14 @@ final class set_site_config_secret_test extends \advanced_testcase {
     public static function secret_provider(): array {
         return [
             'AI API key' => ['custom_api_key', 'local_jedomi'],
+            'Datacurso license key' => ['datacurso_licensekey', 'local_jedomi'],
+            'Datacurso pseudonym secret' => ['datacurso_pseudonym_secret', 'local_jedomi'],
             'Telegram bot token' => ['telegram_bot_token', 'local_jedomi'],
             'Telegram webhook secret' => ['telegram_webhook_secret', 'local_jedomi'],
             'chat token secret' => ['spt_secret', 'local_jedomi'],
             'SMTP password' => ['smtppass', ''],
             'proxy password' => ['proxypassword', ''],
             'password setting not listed by name' => ['cronremotepassword', ''],
-            'AI provider licence key' => ['licensekey', 'aiprovider_datacurso'],
-            'AI provider development URL' => ['devservicesurl', 'aiprovider_datacurso'],
-            'AI provider development URL (EU)' => ['devservicesurleu', 'aiprovider_datacurso'],
         ];
     }
 
@@ -154,5 +150,20 @@ final class set_site_config_secret_test extends \advanced_testcase {
 
         $this->assertSame('success', $result['status']);
         $this->assertSame('Renamed site', get_config('core', 'fullname'));
+    }
+
+    /**
+     * The secret list has no row for the settings of an AI provider: they are refused as not allowed instead.
+     *
+     * @return void
+     */
+    public function test_secret_list_has_no_ai_provider_component(): void {
+        $keys = (new \ReflectionClassConstant(set_site_config::class, 'SECRET_KEYS'))->getValue();
+
+        foreach (array_keys($keys) as $component) {
+            $this->assertStringStartsNotWith('aiprovider_', $component);
+        }
+        $this->assertContains('custom_api_key', $keys['local_jedomi']);
+        $this->assertContains('datacurso_licensekey', $keys['local_jedomi']);
     }
 }

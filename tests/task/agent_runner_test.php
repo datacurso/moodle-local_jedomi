@@ -19,8 +19,6 @@ namespace local_jedomi\task;
 use local_jedomi\agent\agent_manager;
 use local_jedomi\ai\client;
 use local_jedomi\ai\fake_ai_client;
-use local_jedomi\ai\fake_curl;
-use local_jedomi\ai\testable_provider_api;
 use local_jedomi\telegram\api_client;
 use local_jedomi\telegram\fake_telegram_api_client;
 
@@ -28,7 +26,6 @@ defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_ai_client.php');
-require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api.php');
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_telegram_api_client.php');
 
 /**
@@ -56,10 +53,6 @@ final class agent_runner_test extends \advanced_testcase {
      */
     private function create_due_agent(int $userid): \stdClass {
         global $DB;
-        // The task checks the plugin state through aiprovider_datacurso before running any agent.
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the agent runner cannot check the plugin state.');
-        }
         $now = time();
         $record = (object) [
             'userid' => $userid,
@@ -154,16 +147,16 @@ final class agent_runner_test extends \advanced_testcase {
         $creator = $this->getDataGenerator()->create_user();
         $agent = $this->create_due_agent((int) $creator->id);
         $fake = new fake_ai_client();
-        $fake->enqueue_exception(new \moodle_exception('notenoughtokens', 'aiprovider_datacurso'));
+        $fake->enqueue_exception(new \moodle_exception('custom_error_http', 'local_jedomi', '', 429));
         client::set_instance_for_testing($fake);
 
         $output = $this->run_task();
 
-        $this->assertStringContainsString(get_string('ai_error_nocredit', 'local_jedomi'), $output);
+        $this->assertStringContainsString(get_string('ai_error_ratelimit_noretry', 'local_jedomi'), $output);
         $after = $DB->get_record('local_jedomi_agents', ['id' => $agent->id]);
         $this->assertSame(1, (int) $after->failcount);
         $this->assertSame(
-            get_string('ai_error_nocredit', 'local_jedomi'),
+            get_string('ai_error_ratelimit_noretry', 'local_jedomi'),
             $after->lasterror,
             'The translated AI message is safe and kept as the last error'
         );
@@ -213,27 +206,30 @@ final class agent_runner_test extends \advanced_testcase {
     }
 
     /**
-     * MDL-INT-003: with the provider disabled the agents show its message and send nothing.
-     * I6: with the provider disabled the run fails with the provider's message and nothing is sent.
+     * M44-S13: with Jedomi disabled the task says so, runs no agent and sends nothing to the AI.
+     * I6: the disabled state is the one of plugin_state; the agents stay as they were, due for when it is enabled again.
      */
-    public function test_agent_with_the_provider_disabled_fails_with_the_provider_message(): void {
+    public function test_agent_task_with_the_plugin_disabled_runs_nothing(): void {
         global $DB;
         $this->resetAfterTest();
-        // A forced setting, not set_config(): changing an existing row of config_plugins makes the reset after
-        // the test reload the whole table, which took about ten seconds per test.
-        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
-        \core\plugininfo\aiprovider::enable_plugin('datacurso', 0);
+        \local_jedomi\plugin_state::set_enabled(false);
         $creator = $this->getDataGenerator()->create_user();
         $agent = $this->create_due_agent((int) $creator->id);
-        $curl = new fake_curl();
-        client::set_instance_for_testing(testable_provider_api::make_client($curl));
+        $fake = new fake_ai_client();
+        $fake->enqueue_text('This answer must never be asked for.');
+        client::set_instance_for_testing($fake);
 
         $output = $this->run_task();
 
-        $this->assertStringContainsString(get_string('providerdisabled', 'aiprovider_datacurso'), $output);
-        $this->assertSame([], $curl->calls);
+        $this->assertStringContainsString(get_string('task_skipped_plugin_disabled', 'local_jedomi'), $output);
+        $this->assertSame([], $fake->calls);
         $after = $DB->get_record('local_jedomi_agents', ['id' => $agent->id]);
-        $this->assertSame(1, (int) $after->failcount);
+        $this->assertSame(0, (int) $after->failcount);
+        $this->assertSame((int) $agent->nextrun, (int) $after->nextrun);
+
+        \local_jedomi\plugin_state::set_enabled(true);
+        $this->run_task();
+        $this->assertCount(1, $fake->calls, 'Enabled again, the agent runs');
     }
 
     /**
@@ -646,11 +642,11 @@ final class agent_runner_test extends \advanced_testcase {
         $this->resetAfterTest();
         $admin = get_admin();
         $victim = $this->getDataGenerator()->create_user(['username' => 'victim', 'password' => 'Victim-Pass-1']);
-        set_config('licensekey', 'LicenseMarker42', 'aiprovider_datacurso');
+        set_config('custom_api_key', 'KeyMarker42', 'local_jedomi');
         $queries = [
             'password hashes' => ["SELECT username, password FROM {user} WHERE id = {$victim->id}",
                 (string) $DB->get_field('user', 'password', ['id' => $victim->id])],
-            'plugin keys' => ["SELECT value FROM {config_plugins} WHERE name = 'licensekey'", 'LicenseMarker42'],
+            'plugin keys' => ["SELECT value FROM {config_plugins} WHERE name = 'custom_api_key'", 'KeyMarker42'],
         ];
         $executor = new \local_jedomi\agent\tool_executor(1, (int) $admin->id);
 

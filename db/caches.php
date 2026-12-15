@@ -83,6 +83,28 @@ $definitions = [
         'ttl'        => 120,
     ],
 
+    // Usage limits of the anonymous visitors (visitor_rate_limit_service). The messages of each session in the last hour
+    // live in a session cache, so they die with the session; the messages of each address (hashed) in the last hour and
+    // the messages of the whole site in the current UTC day are shared by every session, so they are application caches.
+    'visitor_session' => [
+        'mode'       => cache_store::MODE_SESSION,
+        'simplekeys' => true,
+        'simpledata' => true,
+        'ttl'        => 3600,
+    ],
+    'visitor_ip' => [
+        'mode'       => cache_store::MODE_APPLICATION,
+        'simplekeys' => true,
+        'simpledata' => true,
+        'ttl'        => 3600,
+    ],
+    'visitor_global' => [
+        'mode'       => cache_store::MODE_APPLICATION,
+        'simplekeys' => true,
+        'simpledata' => true,
+        'ttl'        => 86400,
+    ],
+
     // Hashes of the signatures of the companion web services already used, so a signed request runs only once.
     // MODE_APPLICATION so a replay is seen by every request. A timestamp is accepted from 60 seconds before to 60 seconds
     // after it, so a signature is kept a little longer than twice that margin.

@@ -249,6 +249,8 @@ final class agents_tab_test extends \advanced_testcase {
         $this->assertTrue(has_capability('local/jedomi:manageagents', \context_system::instance(), $manager));
         $this->assertFalse(has_capability('moodle/site:config', \context_system::instance(), $manager));
 
+        require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/subprocess_tables.php');
+        local_jedomi_track_subprocess_writes();
         $runner = $CFG->dirroot . '/local/jedomi/tests/fixtures/page_runner.php';
         $request = static fn(string $tab): string => (string) shell_exec(escapeshellarg(PHP_BINARY) . ' '
             . escapeshellarg($runner) . ' agentmanager admin_settings.php ' . escapeshellarg(json_encode(['tab' => $tab]))
@@ -291,7 +293,11 @@ final class agents_tab_test extends \advanced_testcase {
         $this->assertInstanceOf(\admin_externalpage::class, $page, 'Managers get a link to the Agents tab');
         $this->assertTrue($page->check_access(), 'The link is shown to managers who manage agents');
         $this->assertStringContainsString('/local/jedomi/admin_settings.php?tab=agents', (string) $page->url);
-        $this->assertSame('ai', $page->path[1] ?? '', 'The link is in the AI category of the administration menu');
+        $this->assertSame(
+            'modules',
+            $page->path[1] ?? '',
+            'The link is in the plugins category of the administration menu (Moodle 4.4 has no AI category)'
+        );
 
         $this->setUser($student);
         $page = admin_get_root(true, false)->locate('local_jedomi_agents');

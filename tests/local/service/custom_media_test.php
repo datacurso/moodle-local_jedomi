@@ -221,7 +221,7 @@ final class custom_media_test extends \advanced_testcase {
             audio_service::transcribe_upload((int) $this->user->id, $this->file('a.webm', str_repeat('x', 4096)), 'a.webm');
             $this->fail('The error must be raised');
         } catch (\moodle_exception $e) {
-            $this->assertSame(413, provider_upload_service::http_status($e));
+            $this->assertSame(413, upload_service::http_status($e));
             $this->assertSame(get_string('audio_error_too_long', 'local_jedomi'), audio_service::error_for($e)['message']);
         }
     }

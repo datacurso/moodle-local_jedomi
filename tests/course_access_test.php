@@ -163,10 +163,6 @@ final class course_access_test extends \advanced_testcase {
      */
     private function sidebar_injected_in_course(\stdClass $course): bool {
         global $PAGE;
-        // The hook reads the plugin state from aiprovider_datacurso.
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state is not available.');
-        }
         $this->setAdminUser();
         $PAGE = new \moodle_page();
         $PAGE->set_url(new \moodle_url('/course/view.php', ['id' => $course->id]));
@@ -227,24 +223,23 @@ final class course_access_test extends \advanced_testcase {
         $authrole = (int) $CFG->defaultuserroleid;
         $coursecontext = \context_course::instance($course->id);
 
-        $visible = array_diff(array_column(admin_settings_service::get_roles(), 'id'), [$authrole]);
-        admin_settings_service::save_privacy_settings('basic', $visible);
+        require_once($CFG->dirroot . '/local/jedomi/db/upgradelib.php');
+        local_jedomi_hide_roles_from_chat([$authrole]);
+        accesslib_clear_all_caches_for_unit_testing();
         $this->assertFalse(local_jedomi_is_role_allowed_for_user((int) $noroles->id, \context_system::instance()));
         $this->assertTrue(
             local_jedomi_is_role_allowed_for_user((int) $student->id, $coursecontext),
-            'A student keeps the panel while the Student role is visible'
+            'A student keeps the panel while the Student role is allowed'
         );
 
-        admin_settings_service::save_privacy_settings('basic', array_diff($visible, [$studentrole]));
+        local_jedomi_hide_roles_from_chat([$authrole, $studentrole]);
+        accesslib_clear_all_caches_for_unit_testing();
         $this->assertFalse(
             local_jedomi_is_role_allowed_for_user((int) $student->id, $coursecontext),
             'Every role of the student is hidden'
         );
 
-        $hidden = array_map('intval', explode(',', (string) get_config('local_jedomi', 'hidden_roles')));
-        $this->assertNotContains((int) $CFG->guestroleid, $hidden, 'The guest role is not offered nor stored');
-        $this->assertNotContains((int) $CFG->defaultfrontpageroleid, $hidden, 'The site home role is not offered nor stored');
-        $this->assertStringContainsString('every role', get_string('role_visibility_help', 'local_jedomi'));
+        $this->assertStringContainsString('local/jedomi:usechat', get_string('role_visibility_help', 'local_jedomi'));
     }
 
     /**

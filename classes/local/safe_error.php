@@ -61,6 +61,19 @@ final class safe_error {
     }
 
     /**
+     * Where an exception was raised, for the technical log: its file, relative to the Moodle root, and its line.
+     *
+     * @param \Throwable $e Exception.
+     * @return string Such as "local/jedomi/classes/telegram/webhook_handler.php:120".
+     */
+    public static function where(\Throwable $e): string {
+        global $CFG;
+        $root = rtrim($CFG->dirroot, '/') . '/';
+        $file = $e->getFile();
+        return (str_starts_with($file, $root) ? substr($file, strlen($root)) : basename($file)) . ':' . $e->getLine();
+    }
+
+    /**
      * Message of an exception that can be shown to the user.
      *
      * A Moodle exception gives its language string (with its parameters, never its debug information); a database
@@ -72,16 +85,29 @@ final class safe_error {
      * @return string
      */
     public static function for_user(\Throwable $e, string $where = ''): string {
-        if ($e instanceof \moodle_exception && !$e instanceof \dml_exception) {
-            $message = self::moodle_message($e);
-            if ($message !== null) {
-                return $message;
-            }
+        $message = self::user_message($e);
+        if ($message !== null) {
+            return $message;
         }
         $reference = bin2hex(random_bytes(4));
         require_once(__DIR__ . '/../../lib.php');
         \local_jedomi_log('ERROR', ['where' => $where, 'reference' => $reference] + self::log_context($e));
         return get_string('error_generic_reference', 'local_jedomi', $reference);
+    }
+
+    /**
+     * Reason of an error the user may read, or null when there is none: the language string of a Moodle exception, with
+     * its parameters and never its debug information. A database exception, a Moodle exception whose string does not
+     * exist and any other error give null.
+     *
+     * @param \Throwable $e Exception.
+     * @return string|null
+     */
+    public static function user_message(\Throwable $e): ?string {
+        if (!$e instanceof \moodle_exception || $e instanceof \dml_exception) {
+            return null;
+        }
+        return self::moodle_message($e);
     }
 
     /**

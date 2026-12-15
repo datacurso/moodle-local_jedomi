@@ -125,6 +125,11 @@ class get_conversation extends external_api {
             ]), 'Messages of the history, oldest first'),
             'pendingactions' => new external_multiple_structure(new external_single_structure([
                 'id' => new external_value(PARAM_INT, 'Id of the action waiting for confirmation'),
+                'batchid' => new external_value(
+                    PARAM_ALPHANUMEXT,
+                    'Batch of the actions of the same answer, confirmed together; empty for an action alone',
+                    VALUE_OPTIONAL
+                ),
                 'tool' => new external_value(PARAM_ALPHANUMEXT, 'Tool of the action'),
                 'severity' => new external_value(PARAM_ALPHANUMEXT, 'Severity of the action'),
                 'description' => new external_value(PARAM_RAW, 'Description of the action'),

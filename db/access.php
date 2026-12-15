@@ -25,6 +25,39 @@
 defined('MOODLE_INTERNAL') || die();
 
 $capabilities = [
+    // Use the chat panel. Moodle adds the permissions of the roles of a user, so an allow from any role keeps the chat:
+    // to take it away from a group of users in a course or on the site, set Prohibit (not Prevent) on the roles involved.
+    'local/jedomi:usechat' => [
+        'captype'      => 'read',
+        'contextlevel' => CONTEXT_COURSE,
+        'archetypes'   => [
+            'guest' => CAP_ALLOW,
+            'user' => CAP_ALLOW,
+            'student' => CAP_ALLOW,
+            'teacher' => CAP_ALLOW,
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
+    // Course catalogue tools: courses on offer, openings and enrolment mode, which are public information.
+    'local/jedomi:viewcatalogue' => [
+        'captype'      => 'read',
+        'contextlevel' => CONTEXT_SYSTEM,
+        'archetypes'   => [
+            'guest' => CAP_ALLOW,
+            'user' => CAP_ALLOW,
+        ],
+    ],
+    // Tools that read the courses, grades and assignments of the user themselves. Remove it from the authenticated user
+    // role to leave a site with the orientation chat only.
+    'local/jedomi:viewowndata' => [
+        'riskbitmask'  => RISK_PERSONAL,
+        'captype'      => 'read',
+        'contextlevel' => CONTEXT_COURSE,
+        'archetypes'   => [
+            'user' => CAP_ALLOW,
+        ],
+    ],
     // Agents run with the permissions of their creator: they read personal data, change data, send messages and run
     // site administration operations.
     'local/jedomi:manageagents' => [

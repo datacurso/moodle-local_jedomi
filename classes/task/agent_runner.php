@@ -36,7 +36,7 @@
 
 namespace local_jedomi\task;
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -280,7 +280,7 @@ class agent_runner extends \core\task\scheduled_task {
 
         require_once(__DIR__ . '/../../lib.php');
 
-        if (!plugin_settings::is_enabled('local_jedomi')) {
+        if (!plugin_state::is_enabled()) {
             mtrace(get_string('task_skipped_plugin_disabled', 'local_jedomi'));
             return;
         }

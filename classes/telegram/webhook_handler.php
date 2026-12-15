@@ -67,7 +67,7 @@ class webhook_handler {
     private const SUPPORTED_TOOLS = [
         'describe_table', 'search_tables', 'execute_sql', 'get_site_config', 'site_overview', 'ws_search', 'ws_describe',
         'ws_execute', 'admin_search', 'admin_describe', 'admin_execute', 'create_agent', 'list_agents',
-        'delete_agent', 'my_courses', 'my_grades', 'my_assignments',
+        'delete_agent', 'my_courses', 'my_grades', 'my_assignments', 'course_catalogue', 'faq_search',
     ];
 
     /** Prefix of the callback data of the confirm button of a held action. */
@@ -239,12 +239,12 @@ class webhook_handler {
     }
 
     /**
-     * Answer an update with the "not enabled" message while Jedomi is disabled in the Datacurso AI provider.
+     * Answer an update with the "not enabled" message while Jedomi is disabled.
      *
      * Nothing else runs: no AI call, no link code, no inline action.
      *
      * @param array $update Decoded JSON from Telegram webhook
-     * @param string $message The provider's "not enabled" message
+     * @param string $message The "not enabled" message
      */
     private static function reply_plugin_disabled(array $update, string $message): void {
         $client = api_client::instance();
@@ -473,12 +473,23 @@ class webhook_handler {
                 return;
             }
         } else if (pending_action_service::is_confirm_keyword($text)) {
-            // The confirmation word confirms the newest critical action of the chat that waits for it.
-            $critical = self::waiting_critical_action($chatid);
-            if ($critical !== null) {
+            // The confirmation word confirms the only critical action of the chat that waits for it. With more than one,
+            // it runs none, so an action the user did not choose never runs: the user cancels the unwanted ones with
+            // their button and sends the word again.
+            $critical = self::waiting_critical_actions($chatid);
+            if (count($critical) > 1) {
+                \local_jedomi_log('Telegram: confirmation word with several critical actions waiting, none run user='
+                    . self::userref((int) $link->userid));
                 api_client::instance()->send_message(
                     $chatid,
-                    self::resolve_held_action($chatid, $critical, self::RESOLVE_KEYWORD)
+                    get_string('confirm_keyword_several', 'local_jedomi', self::confirm_keyword())
+                );
+                return;
+            }
+            if ($critical !== []) {
+                api_client::instance()->send_message(
+                    $chatid,
+                    self::resolve_held_action($chatid, $critical[0], self::RESOLVE_KEYWORD)
                 );
                 return;
             }
@@ -596,7 +607,7 @@ class webhook_handler {
                     $client,
                     (string) ($file['file_id'] ?? ''),
                     static fn(string $path): array =>
-                        vision_service::read_upload($userid, $path, $filename, $caption, null, $anonymizer)
+                        vision_service::read_upload($userid, $path, $filename, $caption, $anonymizer)
                 );
             } catch (\Throwable $e) {
                 $client->send_message($chatid, vision_service::error_for($e)['message']);
@@ -620,12 +631,12 @@ class webhook_handler {
      * @param string $fileid Telegram file id.
      * @param callable $callback Receives the local path and returns the result.
      * @return array Result of the callback.
-     * @throws \moodle_exception emptyresponse when the file cannot be downloaded.
+     * @throws \moodle_exception telegram_file_unavailable when the file cannot be downloaded.
      */
     private static function with_download(api_client $client, string $fileid, callable $callback): array {
         $path = $fileid !== '' ? $client->download_file($fileid) : null;
         if ($path === null || !file_exists($path)) {
-            throw new \moodle_exception('emptyresponse', 'aiprovider_datacurso');
+            throw new \moodle_exception('telegram_file_unavailable', 'local_jedomi');
         }
         try {
             return $callback($path);
@@ -1098,6 +1109,10 @@ class webhook_handler {
      * Check a PIN typed in the chat and run the held action with it. The message with the PIN is deleted from the chat
      * (RISK-001); the PIN is never logged nor sent to the AI.
      *
+     * The PIN is checked first, so a wrong PIN counts toward the lock as always. A right PIN with more than one action
+     * waiting in the chat runs none, so an action the user did not choose never runs: the user cancels the unwanted
+     * ones with their button and sends the PIN again.
+     *
      * @param string $chatid Telegram chat id.
      * @param int $userid Linked Moodle user.
      * @param string $pin Typed PIN.
@@ -1114,6 +1129,11 @@ class webhook_handler {
         $check = telegram_pin_service::verify($userid, $pin);
         switch ($check['result']) {
             case telegram_pin_service::RESULT_OK:
+                if (self::count_waiting($chatid) > 1) {
+                    \local_jedomi_log('Telegram: right PIN with several actions waiting, none run user=' . self::userref($userid));
+                    $client->send_message($chatid, get_string('confirm_pin_several', 'local_jedomi'));
+                    break;
+                }
                 $client->send_message($chatid, self::resolve_held_action($chatid, $actionid, self::RESOLVE_PIN));
                 break;
             case telegram_pin_service::RESULT_WRONG:
@@ -1151,12 +1171,27 @@ class webhook_handler {
     }
 
     /**
-     * Callback id of the newest critical action of a chat that is still waiting for the confirmation word.
+     * Number of actions of a chat that are still waiting for confirmation.
      *
      * @param string $chatid Telegram chat id.
-     * @return string|null
+     * @return int
      */
-    private static function waiting_critical_action(string $chatid): ?string {
+    private static function count_waiting(string $chatid): int {
+        global $DB;
+        return $DB->count_records_select(
+            'local_jedomi_telegram_pending_actions',
+            'chatid = :chatid AND timecreated >= :cutoff',
+            ['chatid' => $chatid, 'cutoff' => time() - pending_action_service::EXPIRY]
+        );
+    }
+
+    /**
+     * Callback ids of the critical actions of a chat that are still waiting for the confirmation word, newest first.
+     *
+     * @param string $chatid Telegram chat id.
+     * @return string[]
+     */
+    private static function waiting_critical_actions(string $chatid): array {
         global $DB;
         $records = $DB->get_records_select(
             'local_jedomi_telegram_pending_actions',
@@ -1164,6 +1199,7 @@ class webhook_handler {
             ['chatid' => $chatid, 'cutoff' => time() - pending_action_service::EXPIRY],
             'timecreated DESC, id DESC'
         );
+        $ids = [];
         foreach ($records as $record) {
             $action = json_decode((string) $record->actionjson, true);
             if (
@@ -1172,10 +1208,10 @@ class webhook_handler {
                     (array) ($action['params'] ?? [])
                 ) === pending_action_service::SEVERITY_CRITICAL
             ) {
-                return (string) $record->callbackid;
+                $ids[] = (string) $record->callbackid;
             }
         }
-        return null;
+        return $ids;
     }
 
     /**
@@ -1339,8 +1375,9 @@ class webhook_handler {
 
         $disabled = \local_jedomi_plugin_disabled_error();
         if ($disabled !== null) {
-            // Disabled in the Datacurso AI provider: do not continue the tool loop with the AI.
+            // Jedomi is disabled: do not continue the tool loop with the AI, and free the chat.
             api_client::instance()->send_message($chatid, $disabled['message']);
+            session::set_context('tool_loop_' . $chatid, []);
             return;
         }
         if (!manager::is_enabled()) {
@@ -1897,6 +1934,8 @@ class webhook_handler {
                     'ws_describe'     => 'tool_webservice_lookup',
                     'get_site_config' => 'tool_get_site_config',
                     'site_overview'   => 'tool_site_overview',
+                    'course_catalogue' => 'tool_course_catalogue',
+                    'faq_search'      => 'tool_faq_search',
                     'admin_search'    => 'confirm_executing',
                     'admin_describe'  => 'confirm_executing',
                     'admin_execute'   => 'confirm_executing',
@@ -2054,6 +2093,9 @@ class webhook_handler {
                     return;
                 }
 
+                // The target is read before the placeholders are restored, so it never holds a real value.
+                $target = self::tool_target($name, $args);
+
                 // The AI only knows the placeholders of the anonymised data; the tools need the real values.
                 $unrestored = null;
                 try {
@@ -2073,12 +2115,32 @@ class webhook_handler {
                         $toolresult = self::hold_action($chatid, $userid, $name, $args)
                             ?? self::execute_tool($name, $args, $userid, $role, $userctx['course_ids_owned'], $anonymizer);
                     }
+                    $outcome = self::tool_outcome($toolresult);
                     if (mb_strlen($toolresult) > 64000) {
                         $toolresult = mb_substr($toolresult, 0, 64000) . "\n... (truncated)";
                     }
-                } catch (\Exception $e) {
+                } catch (\Throwable $e) {
+                    // The class, the tool and where it was raised; never the message, which may hold personal data.
+                    \local_jedomi_log(sprintf(
+                        '[GATELOOP] tool_exception chat=%s iter=%d tool=%s class=%s where=%s',
+                        self::chatref($chatid),
+                        $iteration,
+                        self::log_identifier(self::canonical_tool_name($name)) ?? 'invalid',
+                        get_class($e),
+                        \local_jedomi\local\safe_error::where($e)
+                    ));
                     $toolresult = 'Error executing ' . $name . ': ' . \local_jedomi\local\safe_error::for_model($e);
+                    $outcome = 'result=error code=exception';
                 }
+                // Which tool ran and how it ended; never its arguments, its result nor the text of its error.
+                \local_jedomi_log(sprintf(
+                    '[GATELOOP] tool chat=%s iter=%d name=%s %s%s',
+                    self::chatref($chatid),
+                    $iteration,
+                    self::log_identifier(self::canonical_tool_name($name)) ?? 'invalid',
+                    $outcome,
+                    $target === null ? '' : ' target=' . $target
+                ));
                 $messages[] = [
                     'role'         => 'tool',
                     'tool_call_id' => $tcid,
@@ -2697,6 +2759,13 @@ class webhook_handler {
                 // Always the data of the linked user, whatever the arguments say; no linked user reads nothing.
                 return \local_jedomi\agent\tool\own_data_tool::run($name, $args, $userid);
 
+            case \local_jedomi\agent\tool\course_catalogue_tool::NAME:
+                // Read as the linked user, the session user of the request; any other user is refused.
+                return \local_jedomi\agent\tool\course_catalogue_tool::run($args, (int) $userid);
+            case \local_jedomi\agent\tool\faq_search_tool::NAME:
+                // Read as the linked user, the session user of the request; any other user is refused.
+                return \local_jedomi\agent\tool\faq_search_tool::run($args, (int) $userid);
+
             default:
                 return "❌ Tool '" . s($name) . "' is not supported via Telegram. Try the web interface.";
         }
@@ -2877,6 +2946,58 @@ class webhook_handler {
      */
     private static function get_active_user(int $userid): ?\stdClass {
         return \local_jedomi_telegram_active_user($userid);
+    }
+
+    /**
+     * How a tool call ended, for the technical log: ok, error, held or refused, with its machine code when it has one.
+     *
+     * @param string $result Result of the tool as given to the AI.
+     * @return string The result field, with a code field when the result holds a valid machine code.
+     */
+    private static function tool_outcome(string $result): string {
+        $decoded = json_decode($result, true);
+        if (!is_array($decoded)) {
+            return 'result=ok';
+        }
+        if (!empty($decoded['error'])) {
+            $kind = 'error';
+            $code = $decoded['error'];
+        } else if (($decoded['status'] ?? null) === 'refused') {
+            $kind = 'refused';
+            $code = $decoded['reason'] ?? null;
+        } else if (($decoded['status'] ?? null) === 'awaiting_confirmation') {
+            return 'result=held';
+        } else {
+            return 'result=ok';
+        }
+        $code = is_string($code) ? self::log_identifier($code) : null;
+        return 'result=' . $kind . ($code === null ? '' : ' code=' . $code);
+    }
+
+    /**
+     * Web service function or admin setting a tool call targets, for the technical log.
+     *
+     * @param string $name Tool name.
+     * @param array $args Tool arguments as written by the AI.
+     * @return string|null The target when it is a valid identifier, or null.
+     */
+    private static function tool_target(string $name, array $args): ?string {
+        $target = match (self::canonical_tool_name($name)) {
+            'ws_describe', 'ws_execute' => $args['wsname'] ?? $args['ws_name'] ?? null,
+            'admin_describe', 'admin_execute' => $args['name'] ?? null,
+            default => null,
+        };
+        return is_string($target) ? self::log_identifier($target) : null;
+    }
+
+    /**
+     * The value when it is a code identifier, which holds no personal data and can be logged.
+     *
+     * @param string $value Value to check.
+     * @return string|null The value when it is lower case letters, digits and underscores (at most 100), or null.
+     */
+    private static function log_identifier(string $value): ?string {
+        return preg_match('/^[a-z0-9_]{1,100}$/', $value) ? $value : null;
     }
 
     /**

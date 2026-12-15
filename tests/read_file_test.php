@@ -37,9 +37,6 @@ final class read_file_test extends \advanced_testcase {
      */
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the web service checks the plugin state through it.');
-        }
         $this->resetAfterTest();
     }
 
@@ -91,7 +88,7 @@ final class read_file_test extends \advanced_testcase {
      * layer should that validation ever change.
      */
     public function test_execute_rejects_traversal_path(): void {
-        $this->expectException(\core\exception\invalid_parameter_exception::class);
+        $this->expectException(\invalid_parameter_exception::class);
         $this->execute_signed('lib/....//....//etc/passwd');
     }
 

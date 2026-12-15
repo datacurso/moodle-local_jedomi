@@ -77,6 +77,117 @@ function local_jedomi_upgrade_ai_service(): void {
 }
 
 /**
+ * Leave every site on the custom AI service: the Datacurso service is retired, so a saved "datacurso", the retired
+ * "none", an unknown value or no choice at all becomes "custom".
+ *
+ * Only the ai_service setting is written, and only when it is not "custom" already: the rows of the retired provider
+ * and the other settings of the plugin are left untouched, and a second run changes nothing. A site that used the
+ * Datacurso service has no working AI until the custom service is set up in the AI service tab.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_force_custom_service(): void {
+    if (get_config('local_jedomi', 'ai_service') !== 'custom') {
+        set_config('ai_service', 'custom', 'local_jedomi');
+    }
+}
+
+/**
+ * Copy the Enabled flag that the retired Datacurso AI provider kept for Jedomi to the local_jedomi/enabled setting.
+ *
+ * Only when local_jedomi/enabled is not set yet and the provider flag exists; an unset provider flag leaves the
+ * plugin enabled (unset means enabled). The provider setting is left untouched and a second run changes nothing.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_enabled_flag(): void {
+    if (get_config('local_jedomi', 'enabled') !== false) {
+        return;
+    }
+    $providerflag = get_config('aiprovider_datacurso', 'plugin_enabled_local_jedomi');
+    if ($providerflag === false) {
+        return;
+    }
+    \local_jedomi\plugin_state::set_enabled(!empty($providerflag));
+}
+
+/**
+ * Frozen helper of the step 2026102700: remove the legacy gateway URL and key, and replace a chat model that is not
+ * one of the five listed then with the default one.
+ *
+ * Frozen with literal values: the model catalogue it used no longer exists, and an old step must not change when the
+ * live settings class does. Every other setting is left untouched. Safe to run more than once.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_legacy_model_settings(): void {
+    foreach (['gateway_url', 'api_key'] as $name) {
+        unset_config($name, 'local_jedomi');
+    }
+    local_jedomi_upgrade_reset_unlisted_model();
+}
+
+/**
+ * Frozen helper of the step 2026102801: replace a saved chat model that is missing or not one of the five listed then
+ * with the default one (case-sensitive match). Safe to run more than once.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_reset_unlisted_model(): void {
+    $listed = [
+        'jedomi/google/gemma-4-26B-A4B-it',
+        'jedomi/deepseek-ai/DeepSeek-V4.1-Flash-1017',
+        'jedomi/zai-org/GLM-5.3-Flash',
+        'jedomi/XiaomiMiMo/MiMo-V2.6-Flash',
+        'jedomi/moonshotai/Kimi-K3.1-Pro',
+    ];
+    $model = trim((string) get_config('local_jedomi', 'model'));
+    if (!in_array($model, $listed, true)) {
+        set_config('model', 'jedomi/google/gemma-4-26B-A4B-it', 'local_jedomi');
+    }
+}
+
+/**
+ * Frozen helper of the step 2026110301: save the file and audio defaults that are not set yet and remove the address of
+ * the document-to-image service. Saved values are kept. Safe to run more than once.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_media_defaults(): void {
+    $defaults = [
+        'files_enabled' => '1',
+        'audio_enabled' => '0',
+        'vision_model' => 'jedomi/Qwen/Qwen3-VL-30B-A3B-Instruct',
+        'audio_model' => 'jedomi/openai/whisper-large-v3-turbo',
+    ];
+    foreach ($defaults as $name => $value) {
+        if (get_config('local_jedomi', $name) === false) {
+            set_config($name, $value, 'local_jedomi');
+        }
+    }
+    unset_config('docservice_url', 'local_jedomi');
+}
+
+/**
+ * Frozen helper of the step 2026111100: save the voice conversation defaults that are not set yet (off, the default
+ * speech model and its first voice). Saved values are kept. Safe to run more than once.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_voice_defaults(): void {
+    $defaults = [
+        'voice_enabled' => '0',
+        'speech_model' => 'jedomi/inworld-ai/inworld-tts-1.5-mini',
+        'speech_voice' => 'Rafael',
+    ];
+    foreach ($defaults as $name => $value) {
+        if (get_config('local_jedomi', $name) === false) {
+            set_config($name, $value, 'local_jedomi');
+        }
+    }
+}
+
+/**
  * Keep one rating for repeated clicks on the same answer, from before ratings had a message id.
  *
  * Ratings of the same user, chat session and answer excerpt are the same answer rated several times: only the newest
@@ -281,4 +392,46 @@ function local_jedomi_upgrade_encrypt_secrets(): void {
     foreach (['custom_api_key', 'hmac_secret', 'spt_secret', 'telegram_webhook_secret'] as $name) {
         \local_jedomi\local\secret_store::encrypt_legacy($name);
     }
+}
+
+/**
+ * Take the chat capability away from roles, so that their users lose the chat.
+ *
+ * Moodle adds the permissions of the roles of a user: a prevent on one role does nothing while another role of the user
+ * allows. To keep the rule of the retired "hidden roles" setting (a user is blocked only when every role they hold is hidden)
+ * the hidden roles and the authenticated user role are prevented and every other role is allowed explicitly. Guest roles
+ * are left as installed.
+ *
+ * @param int[] $roleids Roles whose users lose the chat.
+ * @return void
+ */
+function local_jedomi_hide_roles_from_chat(array $roleids): void {
+    global $CFG, $DB;
+
+    $roleids = array_values(array_unique(array_map('intval', $roleids)));
+    if (!$roleids) {
+        return;
+    }
+    $system = \context_system::instance();
+    $skip = array_filter([(int) ($CFG->guestroleid ?? 0), (int) ($CFG->defaultfrontpageroleid ?? 0)]);
+    $authenticated = (int) ($CFG->defaultuserroleid ?? 0);
+    foreach ($DB->get_records('role', null, '', 'id') as $role) {
+        $id = (int) $role->id;
+        if (in_array($id, $skip, true)) {
+            continue;
+        }
+        $permission = in_array($id, $roleids, true) || $id === $authenticated ? CAP_PREVENT : CAP_ALLOW;
+        assign_capability('local/jedomi:usechat', $permission, $id, $system->id, true);
+    }
+}
+
+/**
+ * Replace the retired "hidden roles" setting by overrides of the chat capability (local/jedomi:usechat), and remove it.
+ *
+ * @return void
+ */
+function local_jedomi_upgrade_hidden_roles_to_capability(): void {
+    $hidden = array_filter(array_map('intval', explode(',', (string) get_config('local_jedomi', 'hidden_roles'))));
+    local_jedomi_hide_roles_from_chat($hidden);
+    unset_config('hidden_roles', 'local_jedomi');
 }

@@ -72,8 +72,20 @@ Feature: The server applies the course availability and the role visibility of J
     And "#jedomi-trigger" "css_element" should not exist
 
   @MDL-INT-092
-  Scenario: A guest session gets no chat permissions and its queries and history are refused
+  Scenario: A guest session gets the visitor chat only: no image reading and no server-side history
     Given I log in as "guest"
+    And I am on site homepage
+    When I request the Jedomi panel configuration from the browser
+    Then the Jedomi server should accept the last request
+    And I request the Jedomi image reading from the browser
+    And the Jedomi server should refuse the last request
+    And I request the Jedomi conversation history from the browser
+    And the Jedomi server should refuse the last request
+
+  @MDL-INT-092
+  Scenario: A guest session gets nothing when the guest role cannot use the chat
+    Given the Jedomi chat is prevented for visitors
+    And I log in as "guest"
     And I am on site homepage
     When I request the Jedomi panel configuration from the browser
     Then the Jedomi server should refuse the last request
@@ -82,11 +94,11 @@ Feature: The server applies the course availability and the role visibility of J
     And I request the Jedomi conversation history from the browser
     And the Jedomi server should refuse the last request
 
-  # A request without a session must get the same refusal as a guest.
+  # A request without a session is a visitor: it never gets files nor a history.
   @MDL-INT-092
-  Scenario: A request without a session is refused
+  Scenario: A request without a session gets no image reading and no history
     Given I am on site homepage
-    When I request the Jedomi chat query from the browser
+    When I request the Jedomi image reading from the browser
     Then the Jedomi server should refuse the last request
     And I request the Jedomi conversation history from the browser
     And the Jedomi server should refuse the last request

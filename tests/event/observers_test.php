@@ -16,7 +16,7 @@
 
 namespace local_jedomi\event;
 
-use aiprovider_datacurso\local\plugin_settings;
+use local_jedomi\plugin_state;
 use local_jedomi\task\send_grade_notification;
 use local_jedomi\telegram\api_client;
 use local_jedomi\telegram\fake_telegram_api_client;
@@ -54,11 +54,8 @@ final class observers_test extends \advanced_testcase {
     #[\Override]
     protected function setUp(): void {
         parent::setUp();
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed; the plugin state is not available.');
-        }
         $this->resetAfterTest();
-        plugin_settings::set_enabled('local_jedomi', true);
+        plugin_state::set_enabled(true);
         set_config('telegram_enabled', 1, 'local_jedomi');
         $this->telegram = new fake_telegram_api_client();
         api_client::set_instance_for_testing($this->telegram);
@@ -647,6 +644,25 @@ final class observers_test extends \advanced_testcase {
         $DB->delete_records('assign_grades', ['id' => $grade->id]);
         $this->notification_task($student, $assign, (int) $grade->id)->execute();
         $this->assert_nothing_sent_nor_recorded($student);
+    }
+
+    /**
+     * A grade in a course excluded from Jedomi is not notified on Telegram: the queued task completes without an
+     * exception (so it is not retried), sends nothing and records nothing.
+     *
+     * @return void
+     */
+    public function test_grade_in_an_excluded_course_is_not_notified(): void {
+        [$student, $assign, $course] = $this->linked_student_with_assignment();
+        set_config('course_mode', 'exclude', 'local_jedomi');
+        set_config('course_list', (string) $course->id, 'local_jedomi');
+
+        $grade = $this->fire_graded_event($assign, $student, 64.0);
+        $this->notification_task($student, $assign, (int) $grade->id)->execute();
+        $this->runAdhocTasks(send_grade_notification::class);
+
+        $this->assert_nothing_sent_nor_recorded($student);
+        $this->assertSame([], \core\task\manager::get_adhoc_tasks(send_grade_notification::class), 'Not retried');
     }
 
     /**

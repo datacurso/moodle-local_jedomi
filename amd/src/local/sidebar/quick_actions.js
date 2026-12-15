@@ -234,7 +234,8 @@ export const loadQuickActions = async() => {
     };
     const iconName = (icon) => iconMap[icon] || (/^[a-z]+$/.test(icon) ? icon : 'chart');
     await renderInto(container, 'local_jedomi/local/sidebar/quick_actions', {
-        actions: actions.map(a => ({label: a.label, msg: a.msg, icon: {[iconName(a.icon)]: true}})),
+        // An action without a label is not offered: the server leaves out the texts of the tools the user does not have.
+        actions: actions.filter(a => a.label).map(a => ({label: a.label, msg: a.msg, icon: {[iconName(a.icon)]: true}})),
     });
 
     container.querySelectorAll('.jedomi-quick-btn').forEach(btn => {

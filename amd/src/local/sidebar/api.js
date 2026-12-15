@@ -102,6 +102,13 @@ const handleStreamChunk = (raw, {onToken, onToolEvent, onPendingAction, onHeartb
         }
         return;
     }
+    // Several actions of one answer waiting to be confirmed together ({batchid, cards, critical}).
+    if (chunk._jedomi_pending_batch) {
+        if (onPendingAction) {
+            onPendingAction(chunk._jedomi_pending_batch);
+        }
+        return;
+    }
     // Metadata at the end.
     if (chunk._meta) {
         return;

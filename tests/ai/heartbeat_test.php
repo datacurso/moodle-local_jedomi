@@ -20,7 +20,6 @@ defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
 require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
-require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/testable_provider_api.php');
 
 /**
  * Tests for the signals of life sent while an AI request waits.
@@ -155,26 +154,5 @@ final class heartbeat_test extends \advanced_testcase {
 
         $this->assertArrayHasKey('CURLOPT_PROGRESSFUNCTION', $curl->calls[0]['options']);
         $this->assertFalse($curl->calls[0]['options']['CURLOPT_NOPROGRESS']);
-    }
-
-    /**
-     * The Datacurso service request beats while it waits for the answer.
-     */
-    public function test_provider_request_carries_the_progress_callback(): void {
-        if (!class_exists(\aiprovider_datacurso\httpclient\ai_services_api::class)) {
-            $this->markTestSkipped('aiprovider_datacurso is not installed.');
-        }
-        $this->resetAfterTest();
-        $curl = new fake_curl();
-        heartbeat::start(5, static function (): void {
-        });
-
-        $api = new testable_provider_api(30, $curl);
-        $method = new \ReflectionMethod($api, 'create_curl');
-        $method->invoke($api);
-
-        $this->assertArrayHasKey('CURLOPT_PROGRESSFUNCTION', $curl->setoptions);
-        $this->assertFalse($curl->setoptions['CURLOPT_NOPROGRESS']);
-        $this->assertSame(30, $curl->setoptions['CURLOPT_TIMEOUT']);
     }
 }

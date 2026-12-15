@@ -15,10 +15,9 @@
     along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 }}
 {{!
-    @template local_jedomi/provider_settings_link
+    @template local_jedomi/admin/ai_service_tab
 
-    Note and link to the Jedomi settings page in the Datacurso AI provider, shown in the AI service
-    card of the General tab of the Jedomi settings.
+    AI service tab of the Jedomi settings: a card with the Enabled switch and the custom AI service form.
 
     Classes required for JS:
     * none
@@ -27,14 +26,19 @@
     * none
 
     Context variables required for this template:
-    * url string - URL of the Jedomi settings page in the Datacurso AI provider
+    * form string - HTML of the settings form, rendered by moodleform
 
     Example context (json):
     {
-        "url": "https://example.com/ai/provider/datacurso/admin/plugin_settings.php?component=local_jedomi"
+        "form": "<form></form>"
     }
 }}
-<div class="local_jedomi-provider_settings_link">
-    <p class="mb-2">{{#str}} provider_settings_info, local_jedomi {{/str}}</p>
-    <a class="btn btn-secondary" href="{{url}}">{{#str}} provider_settings_link, local_jedomi {{/str}}</a>
+<div class="local_jedomi-admin local_jedomi-admin-ai_service_tab">
+    {{< local_jedomi/admin/card }}
+        {{$icon}}{{#pix}} i/settings, core {{/pix}}{{/icon}}
+        {{$color}}violet{{/color}}
+        {{$title}}{{#str}} ai_heading, local_jedomi {{/str}}{{/title}}
+        {{$subtitle}}{{#str}} ai_heading_help, local_jedomi {{/str}}{{/subtitle}}
+        {{$body}}{{{form}}}{{/body}}
+    {{/ local_jedomi/admin/card }}
 </div>

@@ -39,6 +39,10 @@ final class capabilities_test extends \advanced_testcase {
                 RISK_CONFIG | RISK_DATALOSS | RISK_PERSONAL | RISK_SPAM],
             // The companion API runs database queries, web services and writes site configuration.
             'local/jedomi:companion_api' => ['local/jedomi:companion_api', RISK_CONFIG | RISK_DATALOSS | RISK_PERSONAL],
+            // The own data tools read personal data of the user.
+            'local/jedomi:viewowndata' => ['local/jedomi:viewowndata', RISK_PERSONAL],
+            'local/jedomi:usechat' => ['local/jedomi:usechat', 0],
+            'local/jedomi:viewcatalogue' => ['local/jedomi:viewcatalogue', 0],
         ];
     }
 

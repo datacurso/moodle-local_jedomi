@@ -23,7 +23,7 @@
 
 import {call as fetchMany} from 'core/ajax';
 import {ensureFreshPermissions, pageCourseId, signedPermissions} from './permissions';
-import {state} from './state';
+import {cfg, state} from './state';
 
 // Signed permissions of the panel and course of the page, sent with every call of the history web services.
 const panelArgs = () => ({spt: signedPermissions(), courseid: pageCourseId()});
@@ -31,6 +31,11 @@ const panelArgs = () => ({spt: signedPermissions(), courseid: pageCourseId()});
 // Load the conversation of the session (local_jedomi_get_conversation). Resolves to the actions still waiting for
 // confirmation.
 export const loadConversationFromServer = async() => {
+    // Visitors (not logged in, or the guest user) have no server-side history, and the history web services require a
+    // login: calling them would make core/ajax send the page to the login page, again and again.
+    if (cfg.is_visitor) {
+        return [];
+    }
     try {
         await ensureFreshPermissions();
         const d = await fetchMany([{methodname: 'local_jedomi_get_conversation', args: panelArgs()}])[0];
@@ -48,6 +53,9 @@ export const loadConversationFromServer = async() => {
 // after the other, so a removal never reaches the server before the message it removes. The permissions are renewed
 // first when they are about to expire; the arguments are built with the renewed ones.
 export const historyRequest = (fields) => {
+    if (cfg.is_visitor) {
+        return state.historyQueue;
+    }
     state.historyQueue = state.historyQueue.then(() => ensureFreshPermissions()).then(() => fetchMany([{
         methodname: 'local_jedomi_update_conversation',
         args: {...fields, ...panelArgs()},

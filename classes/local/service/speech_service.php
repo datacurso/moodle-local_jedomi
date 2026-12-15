@@ -28,13 +28,13 @@ defined('MOODLE_INTERNAL') || die();
 require_once(__DIR__ . '/../../../lib.php');
 
 /**
- * Reads a sentence of an answer aloud for the voice conversation, through POST /jedomi/v1/audio/speech of the
- * Datacurso service, or POST {url}/v1/audio/speech of the custom service.
+ * Reads a sentence of an answer aloud for the voice conversation, through POST /jedomi/v1/audio/speech of the Datacurso
+ * service, or POST {url}/v1/audio/speech of the custom service.
  *
  * Every request to speech.php goes through {@see handle_request()}, which applies the same protections
  * as the chat proxy (session, session key, signed permissions, plugin and chat access) plus the voice
- * conversation switch, a length limit and a per-user rate limit, and calls the AI service through the
- * Datacurso provider only when all of them pass.
+ * conversation switch, a length limit and a per-user rate limit, and calls the custom service only when all of them
+ * pass.
  *
  * The text the browser sends is the answer shown in the chat, which carries the real personal data. Before it
  * leaves the site it is anonymised on the server with the level of the Privacy tab, as the data the chat sends to
@@ -49,10 +49,10 @@ require_once(__DIR__ . '/../../../lib.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class speech_service {
-    /** @var string AI service endpoint. */
+    /** @var string Datacurso service endpoint. */
     public const ENDPOINT = '/jedomi/v1/audio/speech';
 
-    /** @var int Longest text read aloud in one request, in characters; the AI service has the same limit. */
+    /** @var int Longest text read aloud in one request, in characters. */
     public const MAX_CHARS = 1000;
 
     /** @var int Requests a user can make in one minute. The sidebar asks for one per sentence. */
@@ -70,14 +70,11 @@ class speech_service {
     /** @var string[] Kinds of placeholder of the anonymiser, each spoken with a string "speech_placeholder_<kind>". */
     private const PLACEHOLDER_KINDS = ['person', 'email', 'id', 'text'];
 
-    /** @var provider_api|null Provider client used instead of Jedomi's own in PHPUnit tests. */
+    /** @var provider_api|null Datacurso client used instead of Jedomi's own in PHPUnit tests. */
     private static ?provider_api $testapi = null;
 
-    /** @var \core\lock\lock_factory|null Lock factory of the rate limit used instead of Moodle's own in PHPUnit tests. */
-    private static ?\core\lock\lock_factory $testlockfactory = null;
-
     /**
-     * Replace the provider client used when a caller passes none. Only for PHPUnit tests.
+     * Replace the Datacurso client. Only for PHPUnit tests.
      *
      * @param provider_api|null $api Client to use; null to restore Jedomi's own.
      * @return void
@@ -88,6 +85,9 @@ class speech_service {
         }
         self::$testapi = $api;
     }
+
+    /** @var \core\lock\lock_factory|null Lock factory of the rate limit used instead of Moodle's own in PHPUnit tests. */
+    private static ?\core\lock\lock_factory $testlockfactory = null;
 
     /**
      * Replace the lock factory of the rate limit. Only for PHPUnit tests.
@@ -116,10 +116,9 @@ class speech_service {
      * Answer a request of speech.php: the audio of the text, or a JSON error without calling the AI.
      *
      * @param array $input Decoded request: text, sesskey and spt (the signed permissions of the sidebar).
-     * @param provider_api|null $api Provider client; null for Jedomi's own.
      * @return array Keys status (HTTP status), contenttype and body.
      */
-    public static function handle_request(array $input, ?provider_api $api = null): array {
+    public static function handle_request(array $input): array {
         global $USER;
 
         if (!isloggedin() || isguestuser()) {
@@ -166,7 +165,7 @@ class speech_service {
         }
 
         try {
-            $audio = self::synthesise((int) $USER->id, $text, $api);
+            $audio = self::synthesise((int) $USER->id, $text);
         } catch (\Throwable $e) {
             $error = error_message::from_exception($e);
             return self::error(502, $error['code'], $error['message']);
@@ -202,12 +201,11 @@ class speech_service {
      *
      * @param int $userid User the answer is read for.
      * @param string $text Text to read, already checked.
-     * @param provider_api|null $api Provider client of the Datacurso service; null for Jedomi's own.
      * @return string MP3 audio.
-     * @throws \moodle_exception Any provider or custom service error, or ai_error_invalidanswer when the answer has no
+     * @throws \moodle_exception Any custom service error, or ai_error_invalidanswer when the answer has no
      *         audio.
      */
-    public static function synthesise(int $userid, string $text, ?provider_api $api = null): string {
+    public static function synthesise(int $userid, string $text): string {
         $model = model_settings::get_speech_model();
         $text = self::anonymise_for_speech($text);
         $start = microtime(true);
@@ -216,7 +214,7 @@ class speech_service {
             if (ai_service::is_custom()) {
                 $audio = custom_api::from_settings()->speech($body, self::TIMEOUT);
             } else {
-                $audio = ($api ?? self::$testapi ?? new provider_api(self::TIMEOUT))->request_audio(
+                $audio = (self::$testapi ?? new provider_api(self::TIMEOUT))->request_audio(
                     self::ENDPOINT,
                     $body + ['userid' => $userid]
                 );
