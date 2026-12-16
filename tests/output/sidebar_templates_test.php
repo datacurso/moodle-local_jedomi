@@ -134,11 +134,13 @@ final class sidebar_templates_test extends \advanced_testcase {
         $this->assertStringContainsString('data-toggle="dropdown"', $toggle[0]);
         $this->assertStringContainsString('data-bs-toggle="dropdown"', $toggle[0]);
         $this->assertMatchesRegularExpression(
-            '~<button\b[^>]*data-action="local_jedomi/sidebar/new-conversation"[^>]*>\s*New conversation\s*</button>~',
+            '~<button\b[^>]*data-action="local_jedomi/sidebar/new-conversation"[^>]*>\s*<svg\b[^>]*aria-hidden="true"[^>]*>.*?</svg>' .
+                '\s*New conversation\s*</button>~s',
             $html
         );
         $this->assertMatchesRegularExpression(
-            '~<button\b[^>]*data-action="local_jedomi/sidebar/download-conversation"[^>]*>\s*Download conversation\s*</button>~',
+            '~<button\b[^>]*data-action="local_jedomi/sidebar/download-conversation"[^>]*>\s*<svg\b[^>]*aria-hidden="true"[^>]*>' .
+                '.*?</svg>\s*Download conversation\s*</button>~s',
             $html
         );
         $this->assertSame(2, preg_match_all('~<button\b[^>]*class="[^"]*\bdropdown-item\b[^"]*"[^>]*role="menuitem"~', $html));
@@ -491,7 +493,7 @@ final class sidebar_templates_test extends \advanced_testcase {
         );
         $this->assertStringNotContainsString('jedomi-overlay', $html, 'No backdrop that never appears');
         $this->assertMatchesRegularExpression(
-            '~data-action="local_jedomi/sidebar/new-conversation"[^>]*aria-keyshortcuts="Alt\+Shift\+N"[^>]*>\s*New conversation~',
+            '~data-action="local_jedomi/sidebar/new-conversation"[^>]*aria-keyshortcuts="Alt\+Shift\+N"[^>]*>.*?</svg>\s*New conversation~s',
             $html,
             'The new conversation item has a text and its shortcut'
         );

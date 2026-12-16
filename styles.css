@@ -290,12 +290,18 @@
     font-size: 13px;
 }
 .jedomi-options-menu .dropdown-item {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 10px;
     width: 100%;
     padding: 8px 14px;
     text-align: start;
     font-family: inherit;
     cursor: pointer;
+}
+.jedomi-options-menu .dropdown-item svg {
+    flex-shrink: 0;
+    opacity: 0.75;
 }
 
 /* ── Icon buttons ──────────────────────────────────────────────────────────── */
