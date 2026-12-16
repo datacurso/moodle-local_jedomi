@@ -163,6 +163,26 @@ final class sidebar_templates_test extends \advanced_testcase {
     }
 
     /**
+     * Quick actions end with a hidden button that shows the ones that do not fit in two rows.
+     *
+     * @return void
+     */
+    public function test_quick_actions_have_a_hidden_show_more_button(): void {
+        $this->resetAfterTest();
+
+        $html = $this->render('local/sidebar/quick_actions', ['actions' => [
+            ['label' => 'Overview', 'msg' => 'Hi', 'icon' => ['users' => true]],
+        ]]);
+
+        $pattern = '~<button\b[^>]*data-action="local_jedomi/sidebar/quick-actions-more"[^>]*>~';
+        $this->assertSame(1, preg_match($pattern, $html, $more));
+        $this->assertStringContainsString('type="button"', $more[0]);
+        $this->assertStringContainsString('aria-expanded="false"', $more[0]);
+        $this->assertStringContainsString('aria-controls="jedomi-quick-actions"', $more[0]);
+        $this->assertMatchesRegularExpression('~\bhidden\b~', $more[0]);
+    }
+
+    /**
      * MDL-UNIT-070: critical actions ask for the keyword and sending messages shows the count, the preview and send.
      * The confirmation card has the buttons, the keyword input of critical actions and escapes the details.
      *

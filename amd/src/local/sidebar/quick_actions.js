@@ -45,12 +45,85 @@ const applyCollapsed = (panel, collapsed) => {
     const container = g('jedomi-quick-actions');
     if (container) {
         container.hidden = collapsed;
+        layoutQuickActions(container);
     }
     const toggle = panel.querySelector(Selectors.actions.quickActionsToggle);
     if (toggle) {
         toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
         toggle.textContent = collapsed ? (S.quick_actions_show || '') : (S.quick_actions_hide || '');
     }
+};
+
+// Whether the user asked to see every quick action instead of two rows; kept while the page is open.
+let showAll = false;
+
+// Top of the second row of buttons, or null while every button fits in one row.
+const secondRowTop = (buttons) => {
+    const first = buttons.find(b => !b.hidden);
+    const next = first ? buttons.find(b => !b.hidden && b.offsetTop > first.offsetTop) : null;
+    return next ? next.offsetTop : null;
+};
+
+/**
+ * Keep the quick actions in two rows: the ones that do not fit are hidden behind a "+N more" button, which shows them all
+ * and then becomes "Show less". Nothing is done while the actions are folded (they have no size then).
+ *
+ * @param {HTMLElement} container Container of the quick actions.
+ */
+export const layoutQuickActions = (container) => {
+    const more = container.querySelector(Selectors.actions.quickActionsMore);
+    if (!more || container.hidden) {
+        return;
+    }
+    const S = cfg.strings || {};
+    const buttons = Array.from(container.querySelectorAll('.jedomi-quick-btn'));
+    buttons.forEach(b => {
+        b.hidden = false;
+    });
+    more.hidden = true;
+    const rowtwo = secondRowTop(buttons);
+    const last = buttons[buttons.length - 1];
+    if (!last || rowtwo === null || last.offsetTop <= rowtwo) {
+        more.setAttribute('aria-expanded', 'false');
+        return;
+    }
+    more.hidden = false;
+    more.setAttribute('aria-expanded', showAll ? 'true' : 'false');
+    if (showAll) {
+        more.textContent = S.quick_actions_less || '';
+        return;
+    }
+    let hidden = 0;
+    const label = () => (S.quick_actions_more || '+{$a}').replace('{$a}', hidden);
+    more.textContent = label();
+    for (let i = buttons.length - 1; i > 0 && more.offsetTop > rowtwo; i--) {
+        buttons[i].hidden = true;
+        hidden++;
+        more.textContent = label();
+    }
+};
+
+// Show every quick action or only two rows again.
+const toggleShowAll = (container) => {
+    showAll = !showAll;
+    layoutQuickActions(container);
+    container.querySelector(Selectors.actions.quickActionsMore)?.focus();
+};
+
+// Lay the quick actions out again when the width of the panel changes, or when they are shown after being folded.
+let observer = null;
+const watchWidth = (container) => {
+    if (observer || typeof ResizeObserver === 'undefined') {
+        return;
+    }
+    let width = -1;
+    observer = new ResizeObserver(() => {
+        if (container.clientWidth !== width) {
+            width = container.clientWidth;
+            layoutQuickActions(container);
+        }
+    });
+    observer.observe(container);
 };
 
 // Fold or open the quick actions, and remember the choice as a preference of the user.
@@ -313,6 +386,10 @@ export const loadQuickActions = async() => {
     await renderInto(container, 'local_jedomi/local/sidebar/quick_actions', {
         actions: actions.map(a => ({label: a.label, msg: a.msg, icon: {[iconName(a.icon)]: true}})),
     });
+
+    container.querySelector(Selectors.actions.quickActionsMore)?.addEventListener('click', () => toggleShowAll(container));
+    layoutQuickActions(container);
+    watchWidth(container);
 
     container.querySelectorAll('.jedomi-quick-btn').forEach(btn => {
         btn.addEventListener('click', () => {

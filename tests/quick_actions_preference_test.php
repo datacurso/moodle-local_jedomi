@@ -111,6 +111,23 @@ final class quick_actions_preference_test extends \advanced_testcase {
     }
 
     /**
+     * The configuration has the strings of the button that shows the quick actions that do not fit.
+     *
+     * @return void
+     */
+    public function test_sidebar_config_has_the_show_more_strings(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
+        $this->setUser($this->getDataGenerator()->create_user());
+
+        $strings = local_jedomi_get_sidebar_config()['strings'];
+
+        $this->assertSame('+{$a} more', $strings['quick_actions_more']);
+        $this->assertSame('Show less', $strings['quick_actions_less']);
+    }
+
+    /**
      * The panel renders the title, the toggle and the initial state from the preference.
      *
      * @return void
