@@ -42,6 +42,7 @@ export default {
         confirmNo: '[data-action="local_jedomi/sidebar/confirm-no"]',
         csvDownload: '[data-csv-download]',
         quickActionsToggle: '[data-action="local_jedomi/sidebar/quick-actions-toggle"]',
+        quickActionsMore: '[data-action="local_jedomi/sidebar/quick-actions-more"]',
         newConversation: '[data-action="local_jedomi/sidebar/new-conversation"]',
         downloadConversation: '[data-action="local_jedomi/sidebar/download-conversation"]',
     },

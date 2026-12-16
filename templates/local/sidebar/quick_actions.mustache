@@ -24,6 +24,8 @@
 
     Data attributes required for JS:
     * data-msg on each button: the message sent when it is clicked
+    * data-action="local_jedomi/sidebar/quick-actions-more" on the last button, hidden until the actions need more than
+      two rows; JS shows it with the count of hidden actions and toggles between showing all and two rows
 
     Context variables required for this template:
     * actions array - Buttons: label string, msg string, icon object (see local_jedomi/local/sidebar/icon)
@@ -36,3 +38,5 @@
 {{#actions}}
 <button class="jedomi-quick-btn" data-msg="{{msg}}">{{> local_jedomi/local/sidebar/icon }} {{label}}</button>
 {{/actions}}
+<button type="button" class="jedomi-quick-more" data-action="local_jedomi/sidebar/quick-actions-more"
+    aria-controls="jedomi-quick-actions" aria-expanded="false" hidden></button>

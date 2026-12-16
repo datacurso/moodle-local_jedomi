@@ -601,18 +601,37 @@
     outline: 2px solid var(--j-accent);
     outline-offset: 2px;
 }
-/* One row that scrolls sideways. */
+/* Buttons wrap to the next row, without a sideways scroll; JS keeps two rows and a show more button. */
 .jedomi-quick-actions {
     padding: 8px var(--j-pad) 12px;
     display: flex;
     gap: 6px;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: thin;
+    flex-wrap: wrap;
 }
-.jedomi-quick-actions[hidden] {
+.jedomi-quick-actions[hidden],
+.jedomi-quick-actions > [hidden] {
     display: none;
+}
+.jedomi-quick-more {
+    background: transparent;
+    border: 1px dashed var(--j-border);
+    border-radius: 20px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--j-accent);
+    cursor: pointer;
+    white-space: nowrap;
+    flex: 0 0 auto;
+    font-family: inherit;
+}
+.jedomi-quick-more:hover {
+    border-style: solid;
+    border-color: var(--j-accent);
+}
+.jedomi-quick-more:focus-visible {
+    outline: 2px solid var(--j-accent);
+    outline-offset: 2px;
 }
 .jedomi-quick-btn {
     background: var(--j-surface);

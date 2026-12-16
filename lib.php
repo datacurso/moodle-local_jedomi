@@ -163,6 +163,8 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             'quick_actions_title' => get_string('quick_actions_title', 'local_jedomi'),
             'quick_actions_hide' => get_string('quick_actions_hide', 'local_jedomi'),
             'quick_actions_show' => get_string('quick_actions_show', 'local_jedomi'),
+            'quick_actions_more' => get_string('quick_actions_more', 'local_jedomi'),
+            'quick_actions_less' => get_string('quick_actions_less', 'local_jedomi'),
             // Input.
             'attach'            => get_string('attach', 'local_jedomi'),
             'attach_audio'      => get_string('attach_audio', 'local_jedomi'),
