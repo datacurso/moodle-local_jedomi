@@ -96,7 +96,11 @@ class error_message {
             // The provider's own message says where an administrator enables it.
             return [self::CODE_PROVIDER_DISABLED, 'providerdisabled', null, 'aiprovider_datacurso'];
         }
-        if ($e instanceof \moodle_exception && $e->module === 'aiprovider_datacurso' && $e->errorcode === 'error_request_in_progress') {
+        if (
+            $e instanceof \moodle_exception
+            && $e->module === 'aiprovider_datacurso'
+            && $e->errorcode === 'error_request_in_progress'
+        ) {
             // The user already has a request running: the provider's own message says to wait for it.
             return [self::CODE_RATE_LIMITED, 'error_request_in_progress', null, 'aiprovider_datacurso'];
         }
