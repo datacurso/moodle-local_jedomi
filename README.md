@@ -1,6 +1,6 @@
-# Jedomi AI Sidebar
+# Jedomi AI
 
-**Jedomi AI Sidebar** (`local_jedomi`) adds an AI assistant to Moodle as a side panel available on every page. Administrators, managers, teachers and students ask questions in natural language and Jedomi answers with real data from the site, according to the role and permissions of each user. It can also run actions that change data after the user confirms them, read attached files, images and audio, answer from Telegram, and run scheduled AI agents that send their results to Telegram.
+**Jedomi AI** (`local_jedomi`) adds an AI assistant to Moodle as a side panel available on every page. Administrators, managers, teachers and students ask questions in natural language and Jedomi answers with real data from the site, according to the role and permissions of each user. It can also run actions that change data after the user confirms them, read attached files, images and audio, answer from Telegram, and run scheduled AI agents that send their results to Telegram.
 
 The AI requests go to one of two AI services, chosen by the administrator:
 
@@ -158,12 +158,36 @@ About the custom service:
 - When a request fails, the user sees the same message as with the Datacurso service, and the technical log keeps the
   HTTP status, cURL error number or refusal reason, never the key or the answer.
 
+## Where Jedomi works
+
+Jedomi works at three levels, and each level is set in the Course availability section of the settings:
+
+![Course availability and Answers inside a course](docs/images/course-availability.png)
+
+- **Whole site**: with "All courses" (the default) the panel appears on every page of the site to logged-in users whose
+  role is allowed: site home, Dashboard, profile, calendar, site administration, every course and every activity.
+- **Only some courses**: "All courses except the selected ones" or "Only the selected courses" take courses out of
+  Jedomi. An excluded course has no panel and gives no data to Jedomi in any channel (see
+  [Course exclusion](#course-exclusion)). The pages that do not belong to a course keep the panel.
+- **Inside a course and its activities**: the panel sends the course and the activity of the page, and the server checks
+  them again before using them. The header shows the course ("About: <course>"). "Answers inside a course" sets how
+  strictly Jedomi answers students there: only with the course content, course first, or open (see
+  [Answers inside a course](#answers-inside-a-course)).
+
+The panel never appears to guests or users who are not logged in, while a quiz attempt is in progress (attempt and
+summary pages), or in pop-up, embedded and secure (exam) windows. The per-role visibility (Privacy section) hides it from
+roles that are turned off, and switching Jedomi off in the Datacurso AI provider hides it everywhere.
+
 ## Web chat
+
+![Chat panel with the course badge and the quick actions](docs/images/chat-panel.png)
 
 - The header shows where the user is ("About: <course>", with the full name in a tooltip), an options menu with "New
   conversation" (asks for confirmation only when the conversation has messages) and "Download conversation" (a plain
   text file with the date, the site, the course and the time of every message), each with its icon, the half and full
   width buttons and a close button that looks the same in every theme.
+
+  ![Conversation options menu](docs/images/chat-options-menu.png)
 - The quick actions take at most two rows, with no sideways scroll. When they do not fit, the last ones are hidden
   behind a "+N more" button, which shows them all and then becomes "Show less". The rows adapt when the panel changes
   width. The quick actions can be hidden and shown; the choice is kept for the user.
@@ -334,6 +358,8 @@ turned into SQL `IN` lists of function names; the list of database tables is not
 reads one constant row per table through a `UNION ALL`, which MySQL, MariaDB and PostgreSQL accept. The selection acts on the
 rows of the page shown.
 
+![Drop-down menu of the settings sections](docs/images/settings-menu.png)
+
 The sections of the settings are chosen from the drop-down menu at the top of the page. On screens narrower than
 1400 px the cards use less space; the Agents and Query profiler tabs keep their summary above the table, and the
 Feedback tab shows its figures after the table.
@@ -349,6 +375,10 @@ An agent is created ("Create agent" above the agents report) and edited ("Edit" 
 panel on the right: 560 px wide, from the top to the bottom of the screen, with "Save changes", "Preview" and "Cancel"
 always visible at the bottom. It closes with the X, Cancel or Escape, and saving reloads the report in place, keeping its
 filters and page.
+
+![Agent panel with its buttons always visible](docs/images/agent-panel.png)
+
+The "Agents by role" chart of the summary lists each role with its number of agents ("Manager: 2") in its legend.
 
 Row locking clauses (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`, `NOWAIT`, `SKIP LOCKED`) are rejected for every
 user, site administrators included. A user who does not manage every course writes a single `SELECT` with `FROM`,
