@@ -162,9 +162,15 @@ About the custom service:
 
 - The header shows where the user is ("About: <course>", with the full name in a tooltip), an options menu with "New
   conversation" (asks for confirmation only when the conversation has messages) and "Download conversation" (a plain
-  text file with the date, the site, the course and the time of every message), the half and full width buttons and a
-  close button that looks the same in every theme.
-- The quick actions row can be hidden and shown; the choice is kept for the user.
+  text file with the date, the site, the course and the time of every message), each with its icon, the half and full
+  width buttons and a close button that looks the same in every theme.
+- The quick actions take at most two rows, with no sideways scroll. When they do not fit, the last ones are hidden
+  behind a "+N more" button, which shows them all and then becomes "Show less". The rows adapt when the panel changes
+  width. The quick actions can be hidden and shown; the choice is kept for the user.
+- The microphone, the voice message bar and the audio attach option appear only while audio processing is on for the
+  AI service in use ("Audio processing" with the Datacurso service, or the audio switch and model of the custom
+  service). The voice conversation button also needs "Voice conversation" on. With audio off the message field shows
+  only the attach and send buttons, so two sites can show a different message field with the same version of Jedomi.
 - Each answer can be rated as helpful or as needing improvement, with an optional comment; the ratings are listed in
   the Feedback tab.
 
@@ -328,14 +334,21 @@ turned into SQL `IN` lists of function names; the list of database tables is not
 reads one constant row per table through a `UNION ALL`, which MySQL, MariaDB and PostgreSQL accept. The selection acts on the
 rows of the page shown.
 
-On screens narrower than 1400 px the settings keep the table first: the tabs stay on one line and scroll sideways, the
-cards use less space, and in the Agents, Feedback and Query profiler tabs the figures and charts come after the table.
+The sections of the settings are chosen from the drop-down menu at the top of the page. On screens narrower than
+1400 px the cards use less space; the Agents and Query profiler tabs keep their summary above the table, and the
+Feedback tab shows its figures after the table.
 
 The Feedback tab (site configuration permission) lists every answer users rated as helpful or as needing improvement,
 with the user, the date, the rating, the optional comment and the rated answer, plus the totals of the filtered rows.
 
 The details of an agent are the one exception: they are a sheet of one record (its name, creator, status, schedule, context,
-instruction, last result and approved writes) opened in a modal, not a list of rows, so Report Builder, which lists rows, does not apply to it.
+figures, a chart of its runs, instruction, last result and approved writes) opened in a panel on the right, not a list of
+rows, so Report Builder, which lists rows, does not apply to it.
+
+An agent is created ("Create agent" above the agents report) and edited ("Edit" in its row or in its details) in the same
+panel on the right: 560 px wide, from the top to the bottom of the screen, with "Save changes", "Preview" and "Cancel"
+always visible at the bottom. It closes with the X, Cancel or Escape, and saving reloads the report in place, keeping its
+filters and page.
 
 Row locking clauses (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`, `NOWAIT`, `SKIP LOCKED`) are rejected for every
 user, site administrators included. A user who does not manage every course writes a single `SELECT` with `FROM`,
