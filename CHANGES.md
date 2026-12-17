@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Changed: the visible name of the plugin is only "Jedomi AI" in English and Spanish ("Jedomi AI Sidebar" and "Panel lateral de IA Jedomi" before)
+- Fixed: the legend of the "Agents by role" chart showed "undefined: undefined" instead of each role with its number of agents
+- Changed: the README explains where Jedomi works (whole site, only some courses, inside a course and its activities) and shows annotated screenshots of the chat panel, the options menu, the settings menu, the course availability section and the agent panel
 - Changed: the quick actions of the web chat take at most two rows instead of one row that scrolled sideways. The actions that do not fit are hidden behind a "+N more" button that shows them all and becomes "Show less"; the rows adapt when the panel changes width
 - Changed: "New conversation" and "Download conversation" in the options menu of the web chat show a plus and a download icon
 - Changed: the agent panel of the Agents tab goes from the top to the bottom of the screen, with a thin grey border and no blue frame, and its "Preview" button is grey like "Cancel". The Agents and Query profiler tabs keep their summary above the table on small screens

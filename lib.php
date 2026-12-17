@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * local_jedomi — AI Sidebar for Moodle
+ * local_jedomi — Jedomi AI for Moodle
  * Theme-proof injection strategy:
  *
  *  1. before_footer() → tries to inject through the standard hook

@@ -124,6 +124,18 @@ final class language_test extends \basic_testcase {
     }
 
     /**
+     * NAME-001: the visible name of the plugin is only "Jedomi AI" in both languages, with no other words added.
+     *
+     * @return void
+     */
+    public function test_plugin_name_is_only_jedomi_ai(): void {
+        $en = get_string_manager()->load_component_strings('local_jedomi', 'en', true);
+
+        $this->assertSame('Jedomi AI', $en['pluginname']);
+        $this->assertSame('Jedomi AI', self::plugin_spanish_strings()['pluginname']);
+    }
+
+    /**
      * READ-001: the signal of a slow answer names Jedomi and reads naturally in both languages.
      *
      * @return void

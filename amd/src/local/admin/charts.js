@@ -143,7 +143,7 @@ export const drawRoles = (canvas, pairs) => {
                     position: 'right',
                     labels: {
                         font,
-                        generateLabels: (chart) => Chart.defaults.plugins.legend.labels.generateLabels(chart)
+                        generateLabels: (chart) => Chart.overrides.doughnut.plugins.legend.labels.generateLabels(chart)
                             .map((item) => ({...item, text: item.text + ': ' + chart.data.datasets[0].data[item.index]})),
                     },
                 },
