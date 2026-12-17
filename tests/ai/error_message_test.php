@@ -149,6 +149,62 @@ final class error_message_test extends \advanced_testcase {
     }
 
     /**
+     * Refusals of the request limit that the provider raises and the code and message each one gets.
+     *
+     * @return array<string, array{0: \Throwable, 1: string, 2: string}>
+     */
+    public static function provider_refusal_provider(): array {
+        $unavailable = class_exists(\aiprovider_datacurso\local\request_limit_unavailable::class)
+            ? new \aiprovider_datacurso\local\request_limit_unavailable()
+            : new \moodle_exception('httperror', 'aiprovider_datacurso', '', 503);
+        return [
+            'license over its site limit' => [
+                new \moodle_exception('request_site_limit_reached', 'aiprovider_datacurso'),
+                'license',
+                'request_site_limit_reached',
+            ],
+            'request counter unavailable' => [$unavailable, 'unavailable', 'request_limit_unavailable'],
+            'signature not accepted' => [
+                new \moodle_exception('request_signature_invalid', 'aiprovider_datacurso'),
+                'unavailable',
+                'request_signature_invalid',
+            ],
+        ];
+    }
+
+    /**
+     * The refusals of the request limit that are not a rate limit give the provider's own message, in English and
+     * Spanish, instead of the generic error.
+     *
+     * @dataProvider provider_refusal_provider
+     * @param \Throwable $e Refusal raised by the provider.
+     * @param string $expectedcode Expected stable error code.
+     * @param string $providerstring String of the provider that carries the message.
+     */
+    public function test_request_limit_refusals_give_the_provider_message_in_english_and_spanish(
+        \Throwable $e,
+        string $expectedcode,
+        string $providerstring
+    ): void {
+        if (!class_exists(\aiprovider_datacurso\local\service_refusal::class)) {
+            $this->markTestSkipped('aiprovider_datacurso is not installed; its language strings are not available.');
+        }
+        $this->resetAfterTest();
+        $this->install_spanish_language();
+        $sm = get_string_manager();
+
+        $en = error_message::from_exception($e, 'en');
+        $es = error_message::from_exception($e, 'es');
+
+        $this->assertSame($expectedcode, $en['code']);
+        $this->assertSame($sm->get_string($providerstring, 'aiprovider_datacurso', null, 'en'), $en['message']);
+        $this->assertSame($sm->get_string($providerstring, 'aiprovider_datacurso', null, 'es'), $es['message']);
+        $this->assertNotSame($sm->get_string('ai_error_generic', 'local_jedomi', null, 'en'), $en['message']);
+        $this->assertNotSame($en['message'], $es['message']);
+        $this->assertSame(0, error_message::retry_time($e));
+    }
+
+    /**
      * MDL-UNIT-039: an unknown failure gives the generic message, never internal details.
      */
     public function test_unknown_exception_gives_generic_message_without_details(): void {

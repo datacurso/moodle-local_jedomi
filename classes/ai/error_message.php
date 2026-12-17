@@ -55,6 +55,19 @@ class error_message {
     public const CODE_GENERIC = 'generic';
 
     /**
+     * Refusals of the request limit whose message the provider writes for the user, by error code.
+     *
+     * Each entry is the stable code the refusal is reported under; the message is the string of the provider with the
+     * same name as the error code, so it is shown in the language of the user as it comes.
+     */
+    private const PROVIDER_MESSAGE_REFUSALS = [
+        'error_request_in_progress' => self::CODE_RATE_LIMITED,
+        'request_site_limit_reached' => self::CODE_LICENSE,
+        'request_limit_unavailable' => self::CODE_UNAVAILABLE,
+        'request_signature_invalid' => self::CODE_UNAVAILABLE,
+    ];
+
+    /**
      * Moment a refused question may be asked again, when the failure is a refusal of the request limit.
      *
      * @param \Throwable $e Failure raised by the AI client.
@@ -96,15 +109,32 @@ class error_message {
             // The provider's own message says where an administrator enables it.
             return [self::CODE_PROVIDER_DISABLED, 'providerdisabled', null, 'aiprovider_datacurso'];
         }
-        if (
-            $e instanceof \moodle_exception
-            && $e->module === 'aiprovider_datacurso'
-            && $e->errorcode === 'error_request_in_progress'
-        ) {
-            // The user already has a request running: the provider's own message says to wait for it.
-            return [self::CODE_RATE_LIMITED, 'error_request_in_progress', null, 'aiprovider_datacurso'];
+        $refusal = self::provider_message_refusal($e);
+        if ($refusal !== null) {
+            // The provider's own message says what happened: wait for the running request, contact support, or try again.
+            return [$refusal[0], $refusal[1], null, 'aiprovider_datacurso'];
         }
         return array_merge(self::classify_jedomi($e), ['local_jedomi']);
+    }
+
+    /**
+     * The stable code and provider string of a refusal whose message the provider writes for the user.
+     *
+     * @param \Throwable $e Failure raised by the AI client.
+     * @return array{0: string, 1: string}|null Code and string key, null for any other failure.
+     */
+    private static function provider_message_refusal(\Throwable $e): ?array {
+        if (!$e instanceof \moodle_exception || $e->module !== 'aiprovider_datacurso') {
+            return null;
+        }
+        $errorcode = $e->errorcode;
+        if ($e instanceof \aiprovider_datacurso\local\request_limit_unavailable) {
+            // The provider raises this refusal under the code of the generic HTTP error of a 503.
+            $errorcode = 'request_limit_unavailable';
+        }
+        return isset(self::PROVIDER_MESSAGE_REFUSALS[$errorcode])
+            ? [self::PROVIDER_MESSAGE_REFUSALS[$errorcode], $errorcode]
+            : null;
     }
 
     /**

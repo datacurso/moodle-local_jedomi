@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changed: the refusals of the request limit that the provider words for the user and Jedomi did not list (license over its site limit, request counter unavailable, signature not accepted) show the provider's message, in the language of the user, instead of the generic error; they are reported as `license` and `unavailable` and never as a usage limit (`error_message_test`)
 - Changed: a question refused because the user already has one running (`error_request_in_progress` of the provider) shows the
   provider's message, in the language of the user, instead of the generic error, and the end to end check reports it as a
   usage limit failure
