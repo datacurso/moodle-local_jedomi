@@ -675,15 +675,16 @@
     background: var(--j-bg);
     flex-shrink: 0;
 }
-/* Rounded capsule that lights up on focus */
+/* Rounded capsule that lights up on focus: the text uses the full width and the buttons sit on a row below it. */
 .jedomi-input-row {
     display: flex;
-    align-items: flex-end;
-    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
     background: var(--j-surface);
     border: 1.5px solid var(--j-border);
     border-radius: 16px;
-    padding: 10px 10px 10px 16px;
+    padding: 10px 10px 8px 16px;
     transition: border-color 0.2s, box-shadow 0.2s;
     cursor: text;
 }
@@ -694,13 +695,17 @@
 }
 /* The visible focus ring is drawn on the row (:focus-within); the outline below only shows in forced-colors mode. */
 .jedomi-input {
-    flex: 1;
+    flex: 1 1 100%;
+    width: 100%;
     border: none;
     background: transparent;
     font-size: 14px;
     color: var(--j-text);
     resize: none;
-    max-height: 120px;
+    max-height: 168px;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: var(--j-border) transparent;
     outline: 2px solid transparent;
     font-family: inherit;
     line-height: 1.5;
@@ -710,11 +715,29 @@
 .jedomi-input::placeholder {
     color: var(--j-muted-2);
 }
+/* Past eight lines the text scrolls inside the capsule with a thin grey bar. */
+.jedomi-input.jedomi-input-scroll {
+    overflow-y: auto;
+}
+.jedomi-input::-webkit-scrollbar {
+    width: 6px;
+}
+.jedomi-input::-webkit-scrollbar-thumb {
+    background: var(--j-border);
+    border-radius: 3px;
+}
+.jedomi-input::-webkit-scrollbar-track {
+    background: transparent;
+}
 .jedomi-input-actions {
     display: flex;
+    flex: 1 1 100%;
     align-items: center;
+    justify-content: flex-end;
     gap: 2px;
-    flex-shrink: 0;
+}
+.jedomi-input-actions .jedomi-attach-wrap {
+    margin-right: auto;
 }
 .jedomi-input-icon {
     background: none;

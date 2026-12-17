@@ -160,6 +160,7 @@ export const sendMessage = async() => {
     if (input) {
         input.value = '';
         input.style.height = '';
+        input.classList.remove('jedomi-input-scroll');
     }
     clearImage();
     clearFile();

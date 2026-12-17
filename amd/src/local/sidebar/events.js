@@ -40,6 +40,20 @@ import {exitVoiceMode, startVoiceMode} from './voice_mode';
 let optionsMenuWasOpen = false;
 
 // Wire the events of the panel, once it is in the page.
+/** Tallest the message field grows before its text scrolls: eight lines. */
+const INPUT_MAX_HEIGHT = 168;
+
+/**
+ * Grow the message field with its text up to eight lines; past that its text scrolls inside it.
+ *
+ * @param {HTMLTextAreaElement} input The message field.
+ */
+const fitInput = (input) => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, INPUT_MAX_HEIGHT) + 'px';
+    input.classList.toggle('jedomi-input-scroll', input.scrollHeight > INPUT_MAX_HEIGHT);
+};
+
 export const wireUp = () => {
     on('jedomi-trigger', 'click', openSidebar);
     g('jedomi-input')?.closest(Selectors.actions.focusInput)
@@ -135,10 +149,7 @@ export const wireUp = () => {
                 sendMessage();
             }
         });
-        input.addEventListener('input', function() {
-            this.style.height = 'auto';
-            this.style.height = Math.min(this.scrollHeight, 120) + 'px';
-        });
+        input.addEventListener('input', () => fitInput(input));
     }
 
     // While the panel is open the focus stays in it: Tab and Shift+Tab go round its controls.
