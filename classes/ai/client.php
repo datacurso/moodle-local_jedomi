@@ -29,7 +29,7 @@ require_once(__DIR__ . '/../../lib.php');
  * POST {url}/v1/chat/completions directly ({@see custom_api}), without the user id and outside the Datacurso credits,
  * consumption history and rate limit.
  * The messages are anonymised by the callers in the same way for both services.
- * The request limit of the provider counts one question: the first round is counted and the following rounds of the
+ * The request limit of the services counts one question: the first round is counted and the following rounds of the
  * same question are marked as follow-ups ({@see self::complete()}). A refusal is a \moodle_exception of the provider
  * with the time to try again, which {@see error_message} turns into the message of the user.
  * Calls are not streamed: the client reads the whole answer.
@@ -56,6 +56,9 @@ class client {
 
     /** @var \Closure Builds the provider client for a given timeout: fn(int $timeout): provider_api. */
     private \Closure $apifactory;
+
+    /** @var array|null First request of the question in progress, for its tool rounds to follow (see complete()). */
+    private ?array $firstrequest = null;
 
     /** @var \Closure Builds the custom service client: fn(): custom_api. */
     private \Closure $customfactory;
@@ -103,7 +106,7 @@ class client {
      * @param float|null $temperature Sampling temperature; null for the model default.
      * @param bool $followup True when this call is a further round of a question whose first round was already sent
      *        (after a tool result, or the retry of an empty answer). It must come from the loop of the caller, never
-     *        from the browser. The provider no longer counts requests (the services do), so it is only recorded.
+     *        from the browser. The services count one question: the first round counts and each later round names it in X-Follow-Up-Of.
      * @return array{content: string, tool_calls: array, finish_reason: string, reasoning: string}
      * @throws \moodle_exception Provider errors (component aiprovider_datacurso), custom service errors (custom_error_*,
      *         ai_error_tools_unsupported), or an answer without choices.
@@ -148,7 +151,17 @@ class client {
                 $response = ($this->customfactory)()->chat($payload, $timeout);
             } else {
                 $api = ($this->apifactory)($timeout);
-                $response = $api->request('POST', self::PATH, $payload);
+                if ($followup && method_exists($api, 'mark_follow_up_of')) {
+                    // The services count the first round of a question; the next ones say which request they follow.
+                    $api->mark_follow_up_of($this->firstrequest);
+                }
+                try {
+                    $response = $api->request('POST', self::PATH, $payload);
+                } finally {
+                    if (!$followup) {
+                        $this->firstrequest = method_exists($api, 'get_last_request') ? $api->get_last_request() : null;
+                    }
+                }
             }
         } catch (\moodle_exception $e) {
             \local_jedomi_log('AI_ERROR', [
