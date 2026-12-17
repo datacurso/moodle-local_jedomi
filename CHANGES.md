@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Changed: a question refused because the user already has one running (`error_request_in_progress` of the provider) shows the
+  provider's message, in the language of the user, instead of the generic error, and the end to end check reports it as a
+  usage limit failure
+- Changed: the request limit is counted by the Datacurso services, not by the provider in Moodle: the plugin no longer marks the
+  rounds of a question as follow-ups for a counter in Moodle, and the test of that counter is removed
 - Changed: the request limit of the Datacurso AI provider counts one question, not each round: the first call of a question is
   counted and the following rounds (after a tool result) are marked as follow-ups in the web chat, Telegram, the agent
   preview and the scheduled agents. The provider enables the limit by default (100 questions per user per day for

@@ -125,6 +125,30 @@ final class error_message_test extends \advanced_testcase {
     }
 
     /**
+     * A request refused because the user already has one running gives the provider's own message, in English and
+     * Spanish, and is reported as the usage limit; it is not the generic error.
+     */
+    public function test_request_in_progress_gives_the_provider_message_in_english_and_spanish(): void {
+        if (!class_exists(\aiprovider_datacurso\local\request_in_progress::class)) {
+            $this->markTestSkipped('aiprovider_datacurso is not installed; its language strings are not available.');
+        }
+        $this->resetAfterTest();
+        $this->install_spanish_language();
+        $e = new \aiprovider_datacurso\local\request_in_progress(time() + 5);
+        $sm = get_string_manager();
+
+        $en = error_message::from_exception($e, 'en');
+        $es = error_message::from_exception($e, 'es');
+
+        $this->assertSame(error_message::CODE_RATE_LIMITED, $en['code']);
+        $this->assertSame($sm->get_string('error_request_in_progress', 'aiprovider_datacurso', null, 'en'), $en['message']);
+        $this->assertSame($sm->get_string('error_request_in_progress', 'aiprovider_datacurso', null, 'es'), $es['message']);
+        $this->assertNotSame($sm->get_string('ai_error_generic', 'local_jedomi', null, 'en'), $en['message']);
+        $this->assertNotSame($en['message'], $es['message']);
+        $this->assertSame(0, error_message::retry_time($e), 'The question is not put off for the window of the limit.');
+    }
+
+    /**
      * MDL-UNIT-039: an unknown failure gives the generic message, never internal details.
      */
     public function test_unknown_exception_gives_generic_message_without_details(): void {

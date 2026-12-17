@@ -225,6 +225,7 @@ class e2e_check {
         switch ($e->errorcode) {
             case 'notenoughtokens':
             case 'error_ratelimit_exceeded':
+            case 'error_request_in_progress':
             case 'license_not_allowed':
             case 'forbidden':
                 return self::LAYER_BILLING;

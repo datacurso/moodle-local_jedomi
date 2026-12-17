@@ -103,7 +103,7 @@ class client {
      * @param float|null $temperature Sampling temperature; null for the model default.
      * @param bool $followup True when this call is a further round of a question whose first round was already sent
      *        (after a tool result, or the retry of an empty answer). It must come from the loop of the caller, never
-     *        from the browser: the request limit of the provider counts one question, not each round.
+     *        from the browser. The provider no longer counts requests (the services do), so it is only recorded.
      * @return array{content: string, tool_calls: array, finish_reason: string, reasoning: string}
      * @throws \moodle_exception Provider errors (component aiprovider_datacurso), custom service errors (custom_error_*,
      *         ai_error_tools_unsupported), or an answer without choices.
@@ -148,10 +148,6 @@ class client {
                 $response = ($this->customfactory)()->chat($payload, $timeout);
             } else {
                 $api = ($this->apifactory)($timeout);
-                if ($followup && method_exists($api, 'mark_follow_up_of_counted_flow')) {
-                    // Provider 1.10.x and later: the server counts the first round of a question and not the others.
-                    $api->mark_follow_up_of_counted_flow();
-                }
                 $response = $api->request('POST', self::PATH, $payload);
             }
         } catch (\moodle_exception $e) {
