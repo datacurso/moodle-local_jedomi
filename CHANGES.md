@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+
+## 1.0.2 (2026-12-18)
+
+Request limit v2, privacy fixes and clearer messages when the AI usage limit is reached. The AI provider now words the refusals in plain language and tells the moment to try again as "today at 9:03 PM", "tomorrow at 8:00 AM" or "on Monday 21 December at 8:00 AM", in the time zone and language of the user, without the year.
+
+The usage limit message uses the provider helper for the moment to try again, in the language of the user or of the Telegram chat (requires the provider 2026121800). It no longer says "after 18 December" without the article.
+
 - Changed: the refusals of the request limit that the provider words for the user and Jedomi did not list (license over its site limit, request counter unavailable, signature not accepted) show the provider's message, in the language of the user, instead of the generic error; they are reported as `license` and `unavailable` and never as a usage limit (`error_message_test`)
 - Changed: a question refused because the user already has one running (`error_request_in_progress` of the provider) shows the
   provider's message, in the language of the user, instead of the generic error, and the end to end check reports it as a
