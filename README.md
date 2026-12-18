@@ -472,19 +472,21 @@ These limits are applied in Moodle, so they hold with the Datacurso AI service a
 
 ## Request limit of the Datacurso AI provider
 
-With the Datacurso AI service, the AI provider counts the requests of each user before anything leaves Moodle. The limit
+With the Datacurso AI service, the requests of each user are counted by the AI service itself, in a single counter
+per site, user and plugin, so the count holds whatever the number of Moodle servers or simultaneous requests. The limit
 is **on by default: 100 questions per user per day** for Jedomi, so a site that configures nothing is protected and
 nothing fails. The administrator can change the value or turn it off on purpose in the settings of the Datacurso AI
-provider (Site administration > AI > AI providers); a value that was already saved there is respected. It does not apply
-to the custom AI service.
+provider (Site administration > AI > AI providers); the provider sends that configuration to the service signed, and
+each request also travels signed, so the service only accepts requests that come from the Moodle site. It does not
+apply to the custom AI service.
 
 - **One question counts one**, not each round. A question with tools makes several calls to the AI service (one after
   each tool result); the first one is counted and the following ones are sent marked as follow-ups of the same question,
-  which the provider honours only while the user already has a counted request in the window. The mark comes from the
-  loop of Jedomi (never from the browser), in the web chat, Telegram, the agent preview and the scheduled agents.
-- Audio transcription, speech, and file reading calls count one each.
+  which the service honours only while that question is still open. The mark comes from the loop of Jedomi (never from
+  the browser), in the web chat, Telegram, the agent preview and the scheduled agents.
+- Audio transcription, speech, and file reading calls are not counted.
 - A refused question shows, in the chat and in Telegram, "You have reached the AI usage limit for now. You can try again
-  after <date and time>." and nothing is sent to the AI service. It is never dropped silently.
+  after <date and time>." and the AI model is not called. It is never dropped silently.
 - A scheduled agent refused by the limit is not a failure: it keeps its failure count (so it is never disabled by the
   limit), waits for the time the limit reopens, and shows the message as its last error.
 
