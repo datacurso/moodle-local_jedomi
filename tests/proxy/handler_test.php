@@ -160,7 +160,7 @@ final class handler_test extends \advanced_testcase {
         $this->assertCount(1, $events);
         $this->assertSame('rate_limited', $events[0]['error']['code']);
         $this->assertSame(
-            get_string('ai_error_ratelimit', 'local_jedomi', userdate($resetat, get_string('strftimedatetime', 'langconfig'))),
+            get_string('ai_error_ratelimit', 'local_jedomi', \aiprovider_datacurso\local\reset_time::format($resetat)),
             $events[0]['error']['message']
         );
         $this->assertCount(1, $fake->calls);

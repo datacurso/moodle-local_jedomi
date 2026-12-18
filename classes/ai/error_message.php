@@ -93,8 +93,9 @@ class error_message {
      * @return array{code: string, message: string}
      */
     public static function from_exception(\Throwable $e, ?string $lang = null): array {
-        [$code, $key, $a, $component] = self::classify($e);
-        $message = get_string_manager()->get_string($key, $component, $a, $lang ?? current_language());
+        $lang = $lang ?? current_language();
+        [$code, $key, $a, $component] = self::classify($e, $lang);
+        $message = get_string_manager()->get_string($key, $component, $a, $lang);
         return ['code' => $code, 'message' => $message];
     }
 
@@ -102,9 +103,10 @@ class error_message {
      * Map a failure to its code, language string key, string parameter and string component.
      *
      * @param \Throwable $e Failure raised by the AI client.
+     * @param string $lang Language of the message, which words the moment to try again.
      * @return array{0: string, 1: string, 2: mixed, 3: string}
      */
-    private static function classify(\Throwable $e): array {
+    private static function classify(\Throwable $e, string $lang): array {
         if ($e instanceof \moodle_exception && $e->module === 'aiprovider_datacurso' && $e->errorcode === 'providerdisabled') {
             // The provider's own message says where an administrator enables it.
             return [self::CODE_PROVIDER_DISABLED, 'providerdisabled', null, 'aiprovider_datacurso'];
@@ -114,7 +116,7 @@ class error_message {
             // The provider's own message says what happened: wait for the running request, contact support, or try again.
             return [$refusal[0], $refusal[1], null, 'aiprovider_datacurso'];
         }
-        return array_merge(self::classify_jedomi($e), ['local_jedomi']);
+        return array_merge(self::classify_jedomi($e, $lang), ['local_jedomi']);
     }
 
     /**
@@ -141,9 +143,10 @@ class error_message {
      * Map a failure shown with a Jedomi string to its code, language string key and string parameter.
      *
      * @param \Throwable $e Failure raised by the AI client.
+     * @param string $lang Language of the message.
      * @return array{0: string, 1: string, 2: mixed}
      */
-    private static function classify_jedomi(\Throwable $e): array {
+    private static function classify_jedomi(\Throwable $e, string $lang): array {
         if ($e instanceof \moodle_exception && $e->module === 'local_jedomi') {
             return self::classify_custom_service($e);
         }
@@ -155,7 +158,7 @@ class error_message {
             case 'notenoughtokens':
                 return [self::CODE_NO_CREDIT, 'ai_error_nocredit', null];
             case 'error_ratelimit_exceeded':
-                $retryat = is_scalar($e->a) ? trim((string) $e->a) : '';
+                $retryat = self::retry_text($e, $lang);
                 return $retryat !== ''
                     ? [self::CODE_RATE_LIMITED, 'ai_error_ratelimit', $retryat]
                     : [self::CODE_RATE_LIMITED, 'ai_error_ratelimit_noretry', null];
@@ -179,6 +182,21 @@ class error_message {
             default:
                 return [self::CODE_GENERIC, 'ai_error_generic', null];
         }
+    }
+
+    /**
+     * The moment a refused question may be asked again, worded for the user by the provider helper.
+     *
+     * @param \moodle_exception $e Request limit refusal of the provider.
+     * @param string $lang Language of the message.
+     * @return string Empty when the refusal carries no moment.
+     */
+    private static function retry_text(\moodle_exception $e, string $lang): string {
+        $resetat = self::retry_time($e);
+        if ($resetat > 0) {
+            return \aiprovider_datacurso\local\reset_time::format($resetat, $lang);
+        }
+        return is_scalar($e->a) ? trim((string) $e->a) : '';
     }
 
     /**

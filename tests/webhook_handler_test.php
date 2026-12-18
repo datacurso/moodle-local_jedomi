@@ -1152,7 +1152,7 @@ final class webhook_handler_test extends \advanced_testcase {
         $this->assertCount(1, $fake->calls);
         $this->assertFalse($fake->calls[0]['followup'], 'The first round of a question is counted by the limit');
         $this->assertEmpty(\local_jedomi\telegram\session::get_context($statekey));
-        $when = userdate($resetat, get_string('strftimedatetime', 'langconfig'));
+        $when = \aiprovider_datacurso\local\reset_time::format($resetat);
         $expected = get_string('ai_error_ratelimit', 'local_jedomi', $when);
         $this->assertContains($expected, array_column($telegram->sent, 'text'), 'The refusal is never dropped silently');
     }

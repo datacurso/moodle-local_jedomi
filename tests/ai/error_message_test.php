@@ -102,6 +102,41 @@ final class error_message_test extends \advanced_testcase {
     }
 
     /**
+     * The limit message tells the moment relative to now, in the language asked and the time zone of the user, with
+     * the wording of the provider helper and never the year; the texts are the approved ones.
+     */
+    public function test_limit_message_uses_the_provider_helper_in_the_language_asked(): void {
+        if (!class_exists(\aiprovider_datacurso\local\reset_time::class)) {
+            $this->markTestSkipped('aiprovider_datacurso is not installed; its helper is not available.');
+        }
+        $this->resetAfterTest();
+        $this->install_spanish_language();
+        $this->setUser($this->getDataGenerator()->create_user(['timezone' => 'Asia/Tokyo']));
+        $resetat = time() + 1800;
+        $e = new \aiprovider_datacurso\local\request_limit_exceeded($resetat);
+
+        $en = error_message::from_exception($e, 'en');
+        $es = error_message::from_exception($e, 'es');
+
+        $whenen = \aiprovider_datacurso\local\reset_time::format($resetat, 'en');
+        $whenes = \aiprovider_datacurso\local\reset_time::format($resetat, 'es');
+        $this->assertSame('You have reached the AI usage limit. You can use it again ' . $whenen . '.', $en['message']);
+        $this->assertSame('Alcanzó el límite de uso de IA. Podrá volver a usarla ' . $whenes, $es['message']);
+        $this->assertMatchesRegularExpression('/(hoy|mañana) a (las|la) /', $es['message']);
+        $this->assertStringNotContainsString(date('Y'), $es['message']);
+        $this->assertSame(error_message::CODE_RATE_LIMITED, $es['code']);
+
+        $this->assertSame(
+            'You have reached the AI usage limit. Please try again later.',
+            get_string_manager()->get_string('ai_error_ratelimit_noretry', 'local_jedomi', null, 'en')
+        );
+        $this->assertSame(
+            'Alcanzó el límite de uso de IA. Inténtelo de nuevo más tarde.',
+            get_string_manager()->get_string('ai_error_ratelimit_noretry', 'local_jedomi', null, 'es')
+        );
+    }
+
+    /**
      * MDL-INT-003: the provider message is shown in the language of the user.
      * MDL-UNIT-039: a disabled provider gives the provider's own message, in English and Spanish.
      */
