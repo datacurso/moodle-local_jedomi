@@ -54,6 +54,9 @@ class client {
     /** @var client|null Replacement used by tests. */
     private static ?client $testinstance = null;
 
+    /** @var client|null Client shared by the callers of a request, so a question keeps its first call between rounds. */
+    private static ?client $shared = null;
+
     /** @var \Closure Builds the provider client for a given timeout: fn(int $timeout): provider_api. */
     private \Closure $apifactory;
 
@@ -75,12 +78,15 @@ class client {
     }
 
     /**
-     * Client to use: the test replacement when one is set, otherwise a default client.
+     * Client to use: the test replacement when one is set, otherwise the default client of this request.
+     *
+     * It is one object per request on purpose: the client remembers the first call of the question in progress, and the
+     * later rounds name it in X-Follow-Up-Of so the services count the question once. A new client per call forgot it.
      *
      * @return client
      */
     public static function instance(): client {
-        return self::$testinstance ?? new client();
+        return self::$testinstance ?? (self::$shared ??= new client());
     }
 
     /**
@@ -93,6 +99,7 @@ class client {
             throw new \coding_exception('client::set_instance_for_testing() is only for PHPUnit tests');
         }
         self::$testinstance = $client;
+        self::$shared = null;
     }
 
     /**

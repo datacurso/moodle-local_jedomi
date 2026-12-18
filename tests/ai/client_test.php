@@ -262,4 +262,22 @@ final class client_test extends \advanced_testcase {
         $this->assertNotSame($firstid, $header($calls[1], 'X-Request-Id'));
         $this->assertNull($header($calls[3], 'X-Follow-Up-Of'), 'A new question follows nothing.');
     }
+
+    /**
+     * The chat handler asks for the client on every round of a question ({@see client::instance()}), so the client has to
+     * be the same object each time: it is the one that remembers the first call the later rounds follow. A new client per
+     * call forgets it, no round names X-Follow-Up-Of and the services count every round as a new question.
+     */
+    public function test_instance_is_shared_so_the_rounds_of_a_question_follow_its_first_call(): void {
+        $this->assertSame(client::instance(), client::instance());
+    }
+
+    /**
+     * Replacing the client for a test, and restoring it, also drops the shared one: no question state leaks between tests.
+     */
+    public function test_restoring_the_instance_drops_the_shared_client(): void {
+        $first = client::instance();
+        client::set_instance_for_testing(null);
+        $this->assertNotSame($first, client::instance());
+    }
 }
