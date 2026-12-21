@@ -171,7 +171,7 @@ final class agent_runner_test extends \advanced_testcase {
         $this->assertSame(1, (int) $after->enabled, 'The limit never disables an agent');
         $this->assertGreaterThanOrEqual($resetat, (int) $after->nextrun);
         $this->assertStringContainsString(
-            userdate($resetat, get_string('strftimedatetime', 'langconfig')),
+            userdate($resetat, get_string('strftimetime12', 'langconfig')),
             $after->lasterror
         );
     }
