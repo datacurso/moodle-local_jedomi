@@ -162,6 +162,9 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - A user who is not a site administrator reads the names of users only through the course membership or the rows of
   each student (grades, submissions, attempts, completion), never through the logs or the calendar events, and in
   separate groups mode without access to all groups no longer reads the calendar events of the course
+- Web service functions declared as reading that change state are held for confirmation too: those that log a view
+  (a name that starts with view or has viewed, such as core_blog_view_entries or mod_lti_view_lti) and those that start
+  or trigger something
 
 ### Upgrade notes
 

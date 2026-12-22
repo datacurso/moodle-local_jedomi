@@ -89,6 +89,13 @@ final class pending_action_service_test extends \advanced_testcase {
             'role unassignment' => ['core_role_unassign_roles', 'critical'],
             'user creation' => ['core_user_create_users', 'critical'],
             'user update' => ['core_user_update_users', 'critical'],
+            'read that logs a blog view' => ['core_blog_view_entries', 'high'],
+            'read that logs an activity view' => ['mod_lti_view_lti', 'high'],
+            'read that logs a competency view' => ['core_competency_competency_viewed', 'high'],
+            'read that starts a user tour' => ['tool_usertours_fetch_and_start_tour', 'high'],
+            'read of a calendar view' => ['core_calendar_get_calendar_monthly_view', null],
+            'read of the viewed pages' => ['mod_lesson_get_content_pages_viewed', null],
+            'read that checks a view permission' => ['core_reportbuilder_can_view_system_report', null],
         ];
     }
 
