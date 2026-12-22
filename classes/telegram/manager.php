@@ -610,6 +610,21 @@ class manager {
     }
 
     /**
+     * Invalidate the link code a user still has, if any, such as after a password change (JEDOMI404-SEC-008).
+     *
+     * @param int $userid User.
+     * @return void
+     */
+    public static function invalidate_link_codes_of_user(int $userid): void {
+        $cache = \cache::make('local_jedomi', 'telegram_link_codes');
+        $code = $cache->get('userid_' . $userid);
+        if (is_string($code) && $code !== '') {
+            $cache->delete('code_' . strtoupper($code));
+        }
+        $cache->delete('userid_' . $userid);
+    }
+
+    /**
      * Generate a random 6-char code.
      *
      * @return string Random code.

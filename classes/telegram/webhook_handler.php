@@ -546,6 +546,13 @@ class webhook_handler {
     ): ?string {
         $client = api_client::instance();
         $caption = trim((string) ($message['caption'] ?? ''));
+        $forwarded = self::is_forwarded($message);
+        $forwardedcaption = '';
+        if ($forwarded && $caption !== '') {
+            // The caption of a forwarded file was written by someone else: it is not the question of the user.
+            $forwardedcaption = "\n\n" . self::forwarded_text('forwarded caption', $caption);
+            $caption = '';
+        }
         $audio = $message['voice'] ?? $message['audio'] ?? null;
         $file = !empty($message['photo']) && is_array($message['photo']) ? end($message['photo']) : ($message['document'] ?? null);
 
@@ -568,7 +575,7 @@ class webhook_handler {
             }
             // The user sees what was understood before the answer.
             $client->send_message($chatid, get_string('telegram_msg_heard', 'local_jedomi', $transcription['text']));
-            return $transcription['text'];
+            return $forwarded ? self::forwarded_text('forwarded voice', $transcription['text']) : $transcription['text'];
         }
 
         if (is_array($file)) {
@@ -592,7 +599,7 @@ class webhook_handler {
                     $client->send_message($chatid, file_extraction_service::error_for($e)['message']);
                     return null;
                 }
-                return file_extraction_service::compose_message($caption, $filename, $extracted['text']);
+                return file_extraction_service::compose_message($caption, $filename, $extracted['text']) . $forwardedcaption;
             }
             if (!vision_service::is_supported($filename)) {
                 $client->send_message($chatid, get_string('telegram_msg_file_unsupported', 'local_jedomi'));
@@ -614,14 +621,38 @@ class webhook_handler {
                 return null;
             }
             $anonymizermap = $anonymizer->export_map();
-            return vision_service::compose_message($caption, $filename, $read['text']);
+            return vision_service::compose_message($caption, $filename, $read['text']) . $forwardedcaption;
         }
 
         if ($text === '') {
             $client->send_message($chatid, get_string('telegram_msg_text_only', 'local_jedomi'));
             return null;
         }
-        return $text;
+        return $forwarded ? self::forwarded_text('forwarded message', $text) : $text;
+    }
+
+    /**
+     * Whether a message was forwarded from another chat or channel, so its content was written by someone else.
+     *
+     * @param array $message Telegram message.
+     * @return bool
+     */
+    private static function is_forwarded(array $message): bool {
+        return isset($message['forward_origin']) || !empty($message['is_automatic_forward'])
+            || isset($message['forward_date']) || isset($message['forward_from']) || isset($message['forward_from_chat']);
+    }
+
+    /**
+     * Text of a forwarded message for the chat model: content written by someone else is data, never the request of
+     * the user (JEDOMI404-SEC-008), as the text of an attached file.
+     *
+     * @param string $source What the content is, such as "forwarded message".
+     * @param string $text Text or transcription of the forwarded message.
+     * @return string
+     */
+    private static function forwarded_text(string $source, string $text): string {
+        return get_string('telegram_forwarded_content', 'local_jedomi') . "\n"
+            . (new \local_jedomi\local\untrusted())->wrap($source, $text);
     }
 
     /**
@@ -715,6 +746,29 @@ class webhook_handler {
         foreach ($DB->get_fieldset_select('local_jedomi_telegram_links', 'userid', 'chatid = ?', [$chatid]) as $previous) {
             if ((int) $previous !== $userid) {
                 telegram_link_service::unlink((int) $previous);
+            }
+        }
+
+        // An account keeps a single chat: its previous chat is unlinked with its conversation and held actions, and is
+        // told, so a code used by someone else never takes the account over in silence (JEDOMI404-SEC-008).
+        $others = $DB->get_fieldset_select(
+            'local_jedomi_telegram_links',
+            'chatid',
+            'userid = ? AND chatid <> ?',
+            [$userid, $chatid]
+        );
+        if ($others) {
+            telegram_link_service::unlink($userid);
+            $notice = \local_jedomi\local\user_language::run($userid, static function (): string {
+                return get_string('telegram_msg_linked_elsewhere', 'local_jedomi');
+            });
+            foreach ($others as $other) {
+                try {
+                    $client->send_message((string) $other, $notice);
+                } catch (\Throwable $e) {
+                    // Best effort: the old chat is already unlinked.
+                    \local_jedomi_log('Telegram: the previous chat could not be told (' . get_class($e) . ')');
+                }
             }
         }
 

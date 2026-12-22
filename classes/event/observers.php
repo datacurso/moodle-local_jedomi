@@ -149,13 +149,14 @@ class observers {
 
     /**
      * Revoke the Telegram link of a user whose password changed (Decision 7): whoever had the old password cannot keep
-     * acting through the chat.
+     * acting through the chat, nor link a new chat with a code created before the change (JEDOMI404-SEC-008).
      *
      * @param \core\event\user_password_updated $event
      * @return void
      */
     public static function user_password_updated(\core\event\user_password_updated $event): void {
         \local_jedomi\local\service\telegram_link_service::unlink((int) $event->relateduserid);
+        \local_jedomi\telegram\manager::invalidate_link_codes_of_user((int) $event->relateduserid);
     }
 
     // ... ── Cooldown helpers ─────────────────────────────────────────────────────

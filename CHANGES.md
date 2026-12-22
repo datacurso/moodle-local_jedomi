@@ -152,6 +152,9 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
   the real values back
 - Two confirmations of one held action at the same time, in the web chat or in Telegram, run it only once: the
   action is claimed under a lock and read again before it runs, and the second confirmation gets the not found message
+- Linking a Moodle account to a new Telegram chat unlinks its previous chat, with its conversation and held actions,
+  and tells that chat; forwarded messages, their captions and forwarded voice messages reach the AI as untrusted data;
+  a password change also invalidates the link code the user still had
 
 ### Upgrade notes
 

@@ -385,4 +385,20 @@ final class manager_test extends \advanced_testcase {
         $this->assertFalse(get_config('local_jedomi', 'secret_unreadable_telegram_bot_token'));
         $this->assertSame('123:new', manager::get_bot_token());
     }
+
+    /**
+     * JEDOMI404-SEC-008: a password change makes the link code the user still had unusable.
+     *
+     * @return void
+     */
+    public function test_password_change_invalidates_the_link_code(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $code = manager::generate_link_code((int) $user->id);
+
+        update_internal_user_password($user, 'N3w-password!');
+
+        $this->assertFalse(manager::validate_link_code((int) $user->id, $code));
+        $this->assertNull(manager::resolve_link_code($code));
+    }
 }
