@@ -97,6 +97,33 @@ class preview_runner {
     }
 
     /**
+     * Refusal of a preview in a context its user cannot access, or for an agent they cannot manage.
+     *
+     * @param int $userid User the preview runs for.
+     * @param int|null $contextid Context instance of the agent; null or 0 for none.
+     * @param int $agentid Agent being edited; 0 for a new agent.
+     * @return array|null The error response, or null when the preview may run.
+     */
+    private static function denied(int $userid, ?int $contextid, int $agentid): ?array {
+        $user = \core_user::get_user($userid);
+        if (!$user) {
+            return ['ok' => false, 'error' => get_string('agent_preview_context_denied', 'local_jedomi'),
+                'error_code' => 'context_denied'];
+        }
+        if ((int) $contextid > 0 && !agent_runner::creator_can_access_context($user, (int) $contextid)) {
+            return ['ok' => false, 'error' => get_string('agent_preview_context_denied', 'local_jedomi'),
+                'error_code' => 'context_denied'];
+        }
+        if ($agentid > 0) {
+            $agent = agent_manager::get_agent($agentid);
+            if (!$agent || !agent_manager::can_manage_agent($agent, $userid)) {
+                return ['ok' => false, 'error' => get_string('agent_not_found', 'local_jedomi'), 'error_code' => 'agent_denied'];
+            }
+        }
+        return null;
+    }
+
+    /**
      * Run a preview: the response of {@see run} before it is prepared for the page.
      *
      * @param string $prompt Agent prompt.
@@ -119,6 +146,11 @@ class preview_runner {
             // An excluded course is outside Jedomi: its agents never run, so there is nothing to preview.
             return ['ok' => false, 'error' => get_string('agent_invalid_context_excluded', 'local_jedomi'),
                 'error_code' => 'course_excluded'];
+        }
+        // The preview runs only in a context its user can access and for an agent they can manage (JEDOMI404-SEC-009).
+        $denied = self::denied($userid, $contextid, $agentid);
+        if ($denied !== null) {
+            return $denied;
         }
         // As in the scheduled run, personal data reaches the AI anonymised with the level of the Privacy tab: the
         // instruction, the course name and the tool results get the placeholders of this anonymiser, and the arguments

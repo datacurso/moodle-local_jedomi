@@ -104,4 +104,27 @@ final class agent_management_tools_test extends \advanced_testcase {
             $this->assertCount(2, array_filter(array_column($agents, 'prompt_hidden')), "{$channel}: two hidden");
         }
     }
+
+    /**
+     * JEDOMI404-SEC-009: a user with the role of a manager but without the capability to manage agents cannot list or
+     * delete agents through the tools, as they cannot create them.
+     */
+    public function test_list_and_delete_need_the_capability_to_manage_agents(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $user = $generator->create_user();
+        $roleid = create_role('User editor', 'jedomiusereditor', '');
+        assign_capability('moodle/user:update', CAP_ALLOW, $roleid, \context_system::instance()->id);
+        role_assign($roleid, $user->id, \context_system::instance()->id);
+        $own = agent_manager::create_agent((object) ['userid' => (int) $user->id, 'prompt' => 'Mine',
+            'schedule_cron' => '0 8 * * *']);
+        $this->assertSame('manager', \local_jedomi_get_user_role_for_user((int) $user->id));
+
+        $listed = json_decode((new list_agents_tool((int) $user->id))->execute((object) []), true);
+        $deleted = json_decode((new delete_agent_tool((int) $user->id))->execute((object) ['id' => $own]), true);
+
+        $this->assertSame('permission_denied', $listed['error'] ?? null);
+        $this->assertSame('permission_denied', $deleted['error'] ?? null);
+        $this->assertNotNull(agent_manager::get_agent($own));
+    }
 }

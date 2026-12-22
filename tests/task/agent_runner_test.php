@@ -70,7 +70,31 @@ final class agent_runner_test extends \advanced_testcase {
             'timemodified' => $now,
         ];
         $record->id = $DB->insert_record('local_jedomi_agents', $record);
+        $this->allow_agents($userid);
         return $record;
+    }
+
+    /**
+     * Give a user the capability to manage agents, which the creator of an agent needs for it to run, through a role
+     * that changes nothing else (the Jedomi role of the user stays the same).
+     *
+     * @param int $userid User; nothing is done for a user who already has it or does not exist.
+     * @return void
+     */
+    private function allow_agents(int $userid): void {
+        global $DB;
+        if (
+            !$DB->record_exists('user', ['id' => $userid, 'deleted' => 0])
+                || has_capability('local/jedomi:manageagents', \context_system::instance(), $userid)
+        ) {
+            return;
+        }
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'jedomiagentcreator']);
+        if ($roleid === 0) {
+            $roleid = create_role('Agent creator', 'jedomiagentcreator', '');
+            assign_capability('local/jedomi:manageagents', CAP_ALLOW, $roleid, \context_system::instance()->id);
+        }
+        role_assign($roleid, $userid, \context_system::instance()->id);
     }
 
     /**
@@ -1839,5 +1863,30 @@ final class agent_runner_test extends \advanced_testcase {
         $ran = $DB->get_record('local_jedomi_agents', ['id' => $healthy->id]);
         $this->assertSame('There are 3 users.', $ran->lastresult);
         $this->assertStringContainsString('1 ok, 1 fail', $output);
+    }
+
+    /**
+     * JEDOMI404-SEC-009: an agent whose creator no longer has the capability to manage agents does not run; it stays
+     * enabled and says why, so it runs again if the capability comes back.
+     */
+    public function test_agent_of_a_creator_without_the_agent_capability_does_not_run(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $creator = $this->getDataGenerator()->create_user();
+        $agent = $this->create_due_agent((int) $creator->id);
+        role_unassign_all(['userid' => $creator->id, 'contextid' => \context_system::instance()->id]);
+        $fake = new fake_ai_client();
+        client::set_instance_for_testing($fake);
+
+        $output = $this->run_task();
+
+        $this->assertSame([], $fake->calls);
+        $this->assertStringContainsString('SKIPPED', $output);
+        $this->assertSame(1, (int) $DB->get_field('local_jedomi_agents', 'enabled', ['id' => $agent->id]));
+        $this->assertSame(
+            get_string('agent_skipped_capability', 'local_jedomi'),
+            $DB->get_field('local_jedomi_agents', 'lasterror', ['id' => $agent->id])
+        );
+        $this->assertGreaterThan(time(), (int) $DB->get_field('local_jedomi_agents', 'nextrun', ['id' => $agent->id]));
     }
 }

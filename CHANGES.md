@@ -155,6 +155,10 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - Linking a Moodle account to a new Telegram chat unlinks its previous chat, with its conversation and held actions,
   and tells that chat; forwarded messages, their captions and forwarded voice messages reach the AI as untrusted data;
   a password change also invalidates the link code the user still had
+- A scheduled agent whose creator no longer has the capability to manage agents is skipped; the agent preview refuses
+  a context its user cannot access and an agent they cannot manage; the list and delete agent tools need that
+  capability; a course backup of the companion runs as the requesting user with the backup capability of the course;
+  the synchronous task run accepts scheduled tasks only and returns a safe message for any error
 
 ### Upgrade notes
 

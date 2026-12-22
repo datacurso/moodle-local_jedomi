@@ -364,6 +364,17 @@ class agent_runner extends \core\task\scheduled_task {
                     continue;
                 }
 
+                // ... ── 1b) Does the creator still have the capability to manage agents? ──
+                // A creator who lost it cannot create or edit agents any more, so their agents do not run either
+                // (JEDOMI404-SEC-009). The run is skipped until the next scheduled hour and the agent stays enabled.
+                if (!has_capability('local/jedomi:manageagents', \context_system::instance(), $creator)) {
+                    mtrace("[AGENT] {$agentlabel} — creator {$creatorref} cannot manage agents — SKIPPED");
+                    \local_jedomi_log("[AGENT] {$agentlabel} — creator {$creatorref} cannot manage agents — SKIPPED");
+                    self::skip_until_next_run($agent, 'agent_skipped_capability');
+                    $fail++;
+                    continue;
+                }
+
                 // ... ── 2) Does the creator still have access to the agent context? ──
                 if (
                     !empty($agent->context_type) && $agent->context_type !== 'site'

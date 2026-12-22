@@ -154,8 +154,12 @@ class run_task extends external_api {
         );
 
         if (!$exists) {
-            // Also accept if the class itself is a loadable adhoc task class.
-            if (!class_exists($normalizedclass) || !is_subclass_of($normalizedclass, \core\task\adhoc_task::class)) {
+            // Also accept if the class itself is a loadable adhoc task class, only to queue it: the synchronous mode runs
+            // scheduled tasks only (JEDOMI404-SEC-009).
+            if (
+                $sync || !class_exists($normalizedclass)
+                    || !is_subclass_of($normalizedclass, \core\task\adhoc_task::class)
+            ) {
                 $executionms = (int) ((microtime(true) - $start) * 1000);
                 return [
                     'task_class'   => $taskclass,
@@ -223,14 +227,8 @@ class run_task extends external_api {
      * @return array Task class, success/error status, captured output and execution time.
      */
     private static function run_sync(string $taskclass, string $normalizedclass, float $start): array {
-        // Resolve instance — scheduled or adhoc.
+        // Only a scheduled task runs synchronously; execute() refuses any other class before this point.
         $task = task_manager::get_scheduled_task($normalizedclass);
-        if (!$task) {
-            // Try instantiating as adhoc.
-            if (class_exists($normalizedclass)) {
-                $task = new $normalizedclass();
-            }
-        }
 
         if (!$task) {
             $executionms = (int) ((microtime(true) - $start) * 1000);
@@ -252,9 +250,10 @@ class run_task extends external_api {
 
         try {
             $task->execute();
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // Any error, also a PHP one, gives the caller a safe message, never its raw text (JEDOMI404-SEC-009).
             $status  = 'error';
-            $output .= "\nException: " . $e->getMessage();
+            $output .= "\nException: " . \local_jedomi\local\safe_error::for_model($e);
         } finally {
             @set_time_limit((int) $oldlimit);
             $output .= ob_get_clean();

@@ -703,4 +703,33 @@ final class preview_runner_test extends \advanced_testcase {
         $this->assertStringContainsString('Tutoring with [person_', (string) $fake->calls[0]['messages'][0]['content']);
         $this->assertStringContainsString('Summary for Wilfrido', $preview['answer']);
     }
+
+    /**
+     * JEDOMI404-SEC-009: the preview refuses a context its user cannot access and an agent they cannot manage, before
+     * calling the AI.
+     */
+    public function test_preview_refuses_an_inaccessible_context_or_an_agent_of_another_user(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $manager = $generator->create_user();
+        $generator->role_assign('manager', $manager->id);
+        $course = $generator->create_course();
+        $student = $generator->create_and_enrol($course, 'student');
+        $foreign = \local_jedomi\agent\agent_manager::create_agent((object) ['userid' => (int) get_admin()->id,
+            'prompt' => 'Admin report', 'schedule_cron' => '0 8 * * *']);
+        $fake = new fake_ai_client();
+        client::set_instance_for_testing($fake);
+        $this->setUser($student);
+
+        $admincontext = (int) \context_user::instance((int) get_admin()->id)->id;
+        $context = preview_runner::run('Course report', (int) $student->id, 'user', $admincontext);
+        $this->setUser($manager);
+        $agent = preview_runner::run('Report', (int) $manager->id, 'site', null, $foreign);
+
+        $this->assertFalse($context['ok']);
+        $this->assertSame('context_denied', $context['error_code']);
+        $this->assertFalse($agent['ok']);
+        $this->assertSame('agent_denied', $agent['error_code']);
+        $this->assertSame([], $fake->calls);
+    }
 }
