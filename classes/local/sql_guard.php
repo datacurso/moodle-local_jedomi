@@ -178,6 +178,20 @@ class sql_guard {
         'user_enrolments', 'role_assignments', 'groups_members', 'course_modules_completion', 'course_completions',
         'grade_grades', 'grade_grades_history', 'logstore_standard_log', 'assign_submission', 'assign_grades',
         'assign_user_flags', 'assign_user_mapping', 'quiz_attempts', 'quiz_grades', 'forum_posts', 'forum_discussions',
+        'event',
+    ];
+
+    /**
+     * @var string[] Course tables whose user column a user who is not a site administrator may join to the user table
+     *      (JEDOMI404-SEC-010): the course membership (enrolments, role assignments, group members) and the rows each
+     *      student has in the course (completion, grades, submissions, attempts). Tables that also hold users who are
+     *      not in the course, such as the logs or the calendar events (an administrator who visited or edited the course),
+     *      give no names: their users are joined through the membership instead.
+     */
+    private const USER_TIE_TABLES = [
+        'user_enrolments', 'role_assignments', 'groups_members', 'course_modules_completion', 'course_completions',
+        'grade_grades', 'grade_grades_history', 'assign_submission', 'assign_grades', 'assign_user_flags',
+        'assign_user_mapping', 'quiz_attempts', 'quiz_grades',
     ];
 
     /**
@@ -1078,7 +1092,8 @@ class sql_guard {
 
     /**
      * Reason to reject a query of a user who is not a site administrator that reads the user table, or null when it
-     * reads only identity columns of users tied to a course table limited to the managed courses.
+     * reads only identity columns of users tied to a membership or student table (USER_TIE_TABLES) limited to the
+     * managed courses.
      *
      * @param array $query Parsed query.
      * @param array[] $instances Table instances with their scope and columns.
@@ -1119,7 +1134,8 @@ class sql_guard {
                 foreach ([[$condition['left'], $condition['right']], [$condition['right'], $condition['left']]] as [$own, $other]) {
                     $linked = self::owner($other, $instances);
                     $tied = $tied || (self::is_column($own, $index, 'id', $instances) && $linked !== null
-                        && isset($restricted[$linked]) && $other['column'] === 'userid');
+                        && isset($restricted[$linked]) && $other['column'] === 'userid'
+                        && in_array($instances[$linked]['table'], self::USER_TIE_TABLES, true));
                 }
             }
             if (!$tied) {

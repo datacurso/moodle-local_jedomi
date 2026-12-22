@@ -159,6 +159,9 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
   a context its user cannot access and an agent they cannot manage; the list and delete agent tools need that
   capability; a course backup of the companion runs as the requesting user with the backup capability of the course;
   the synchronous task run accepts scheduled tasks only and returns a safe message for any error
+- A user who is not a site administrator reads the names of users only through the course membership or the rows of
+  each student (grades, submissions, attempts, completion), never through the logs or the calendar events, and in
+  separate groups mode without access to all groups no longer reads the calendar events of the course
 
 ### Upgrade notes
 
