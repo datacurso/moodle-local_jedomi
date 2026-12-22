@@ -137,6 +137,9 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
   exports of rows, tables or queries, a table alias used alone as a value and `ROW(u.*)`
 - The chat of a visitor keeps only the latest 12 messages and refuses a history, questions and answers together,
   longer than 10 times the maximum length of a visitor message, so forged long answers no longer reach the AI
+- An approved write of a scheduled agent that carries in its text the personal data the run read (a name, an e-mail or
+  an identifier) is held for the creator instead of running without confirmation, so content the agent reads cannot make
+  it send other people's data
 
 ### Upgrade notes
 

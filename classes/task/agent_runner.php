@@ -667,7 +667,9 @@ class agent_runner extends \core\task\scheduled_task {
                                         static fn(?array $checked = null): string => $executor->execute(
                                             $funcname,
                                             $checked === null ? $funcargs : json_encode($checked, JSON_UNESCAPED_UNICODE)
-                                        )
+                                        ),
+                                        // The arguments as the AI wrote them tell the personal data it puts in the write.
+                                        $anonymizer->carries_personal_data($realargs)
                                     );
                                 } else {
                                     // A tool that is not offered to the role of the creator is rejected, never held.

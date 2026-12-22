@@ -696,6 +696,36 @@ class anonymizer {
     }
 
     /**
+     * Whether tool arguments proposed by the AI carry, in any string, a placeholder of the personal data of this
+     * anonymiser (a name, an e-mail, an identifier or a free text) that {@see self::restore_value()} would put back.
+     *
+     * Targets of a write are given as integer ids, so a placeholder in a string is personal data the write would carry
+     * (JEDOMI404-SEC-004).
+     *
+     * @param mixed $value Arguments as proposed by the AI (array, string or scalar).
+     * @return bool
+     */
+    public function carries_personal_data($value): bool {
+        if (is_array($value)) {
+            foreach ($value as $item) {
+                if ($this->carries_personal_data($item)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (!is_string($value) || empty($this->originals) || strpos($value, '[') === false) {
+            return false;
+        }
+        foreach ($this->placeholders_written_in($value) as $placeholder) {
+            if (in_array(substr($placeholder, 1, strrpos($placeholder, '_') - 1), self::RESTORED_KINDS, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Put the real values back in tool arguments proposed by the AI from anonymised data.
      *
      * @param mixed $value Arguments (array, string or scalar).
