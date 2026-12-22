@@ -172,6 +172,8 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
   line of a fatal error of the webhook and the file name of a missing document; the database errors sent to the AI
   replace the quoted values with ?; database queries are refused on databases whose query time cannot be limited; the
   schema of the companion is read with the database API on every database and leaves out the sensitive tables
+- A graded assignment is notified on Telegram, and its grade listed to the student, only while the student is still
+  actively enrolled in the course and can see the assignment
 
 ### Upgrade notes
 

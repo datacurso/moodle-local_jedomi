@@ -259,10 +259,28 @@ class student_data_service {
     }
 
     /**
+     * Whether a student is actively enrolled in the course of an assignment and can see the assignment itself.
+     *
+     * @param int $assignid Assignment instance id.
+     * @param int $courseid Course of the assignment.
+     * @param int $studentid Student.
+     * @return bool
+     */
+    private static function student_sees_assignment(int $assignid, int $courseid, int $studentid): bool {
+        $context = \context_course::instance($courseid, IGNORE_MISSING);
+        if (!$context || !is_enrolled($context, $studentid, '', true)) {
+            return false;
+        }
+        $cm = get_fast_modinfo($courseid, $studentid)->get_instances_of('assign')[$assignid] ?? null;
+        return $cm !== null && $cm->uservisible;
+    }
+
+    /**
      * Whether a student can see their grade of an assignment now.
      *
-     * A grade is not visible while its grade item or the grade itself is hidden, while the marking workflow
-     * has not released it, or while the identities of an anonymous assignment are not revealed.
+     * A grade is not visible while the student is not actively enrolled in the course or cannot see the assignment
+     * (JEDOMI404-SEC-016), while its grade item or the grade itself is hidden, while the marking workflow has not
+     * released it, or while the identities of an anonymous assignment are not revealed.
      *
      * @param int $assignid Assignment instance id.
      * @param int $courseid Course of the assignment.
@@ -279,6 +297,9 @@ class student_data_service {
             return false;
         }
         if (!empty($assign->blindmarking) && empty($assign->revealidentities)) {
+            return false;
+        }
+        if (!self::student_sees_assignment((int) $assign->id, $courseid, $studentid)) {
             return false;
         }
         if (!empty($assign->markingworkflow)) {

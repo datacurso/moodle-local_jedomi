@@ -704,4 +704,29 @@ final class observers_test extends \advanced_testcase {
         $task->execute();
         $this->assertSame([], $this->telegram->sent);
     }
+
+    /**
+     * JEDOMI404-SEC-016: a grade is not notified to a student no longer enrolled in the course, nor when the assignment
+     * is hidden from the student, when the task runs.
+     *
+     * @return void
+     */
+    public function test_grade_is_not_notified_without_enrolment_or_a_visible_assignment(): void {
+        global $DB;
+        [$student, $assign, $course] = $this->linked_student_with_assignment();
+        $grade = $assign->get_user_grade((int) $student->id, true);
+        $DB->set_field('assign_grades', 'grade', 64.0, ['id' => $grade->id]);
+        $task = $this->notification_task($student, $assign, (int) $grade->id);
+
+        set_coursemodule_visible((int) $assign->get_course_module()->id, 0);
+        $task->execute();
+        $this->assert_nothing_sent_nor_recorded($student);
+
+        set_coursemodule_visible((int) $assign->get_course_module()->id, 1);
+        $enrol = enrol_get_plugin('manual');
+        $instance = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        $enrol->unenrol_user($instance, (int) $student->id);
+        $task->execute();
+        $this->assert_nothing_sent_nor_recorded($student);
+    }
 }
