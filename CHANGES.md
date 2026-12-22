@@ -126,6 +126,13 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - The agent preview no longer shows the system prompt, shows the results of the tools in the collapsed details of each
   call and shows the answer formatted (Markdown) instead of raw text
 
+### Security
+
+- The SQL tool of the agents accepts only `SELECT`, like every other channel, and the query guard refuses, for every
+  user including site administrators, any query that changes data or the database structure (`INSERT`, `UPDATE`,
+  `DELETE`, `CREATE`, `DROP`, `SELECT INTO` and similar, also inside a CTE) and the PostgreSQL functions with side
+  effects (`pg_terminate_backend`, `setval`, `set_config`, `lo_*` and similar)
+
 ### Upgrade notes
 
 - Upgrade step `2026120401` forces the AI service to the custom service. Sites that used the Datacurso service, or never

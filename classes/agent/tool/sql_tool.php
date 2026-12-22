@@ -102,8 +102,8 @@ class sql_tool implements agent_tool {
     /**
      * Validate and run a read-only query, logging duration and row count to the profiler.
      *
-     * Allowed roles: admin, manager, teacher. Only SELECT/WITH statements pass validation (SHOW, DESCRIBE
-     * and EXPLAIN cannot carry the per-query time limit and row cap), the shared query guard rejects sensitive
+     * Allowed roles: admin, manager, teacher. Only SELECT statements pass validation (SHOW, DESCRIBE
+     * and EXPLAIN cannot carry the per-query time limit and row cap, and a WITH query can hold a data-modifying CTE), the shared query guard rejects sensitive
      * data, and the shared runner caps the results at 1000 rows and the time at 30 seconds.
      *
      * @param \stdClass $params Decoded tool arguments; expects 'query' (or legacy 'sql') with the SQL text.
@@ -123,12 +123,11 @@ class sql_tool implements agent_tool {
             return json_encode(['error' => get_string('agent_tool_empty_query', 'local_jedomi')]);
         }
 
-        // ... ── Validate read-only ────────────────────────────────────────────────
-        $firstword = strtoupper(strtok($query, " \t\n\r\0\x0B"));
-        $allowed = ['SELECT', 'WITH'];
-        if (!in_array($firstword, $allowed, true)) {
+        // ... ── Validate read-only: SELECT only, the same rule as every other channel (JEDOMI404-SEC-001) ──
+        $firstword = strtoupper((string) strtok($query, " \t\n\r\0\x0B"));
+        if ($firstword !== 'SELECT') {
             return json_encode([
-                'error' => get_string('agent_tool_select_only', 'local_jedomi'),
+                'error' => get_string('non_select_rejected', 'local_jedomi'),
             ]);
         }
 

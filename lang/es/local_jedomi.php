@@ -173,7 +173,6 @@ $string['agent_tool_no_ws_for_role'] = 'No se permite ningún servicio web para 
 $string['agent_tool_no_ws_found'] = 'No se encontraron servicios web que coincidan con: {$a}';
 $string['agent_tool_prompt_schedule_required'] = 'Se requieren tanto prompt como schedule_cron.';
 $string['agent_tool_search_tables_failed'] = 'search_tables falló: {$a}';
-$string['agent_tool_select_only'] = 'Solo se permiten consultas SELECT y WITH.';
 $string['agent_tool_unknown_tool'] = 'Herramienta desconocida: {$a}';
 $string['agent_tool_ws_describe_failed'] = 'ws_describe falló: {$a}';
 $string['agent_tool_ws_name_required'] = 'Se requiere el nombre del servicio web.';
@@ -961,6 +960,7 @@ $string['sql_separate_groups_rejected'] = 'La consulta lee estudiantes, califica
 $string['sql_table_not_allowed'] = 'La consulta lee una tabla que no está disponible para los cursos que usted gestiona (como mensajes, notificaciones, preferencias de usuario o la lista completa de usuarios), por lo que no se ejecutó. Lea tablas de cursos limitadas a sus cursos, y lea nombres de usuarios solo uniendo {user} a las matriculaciones, roles o calificaciones de uno de sus cursos (por ejemplo JOIN {user_enrolments} ue ON ue.userid = u.id JOIN {enrol} e ON e.id = ue.enrolid WHERE e.courseid = 12).';
 $string['sql_too_long_rejected'] = 'La consulta tiene más de 8000 caracteres, por lo que no se ejecutó. Escriba una consulta más corta.';
 $string['sql_user_column_rejected'] = 'La consulta lee columnas de usuario distintas del id y los nombres (como el correo, el teléfono, la dirección o la última IP), o todas las columnas con *, por lo que no se ejecutó. Indique solo u.id, u.firstname, u.lastname, u.middlename, u.alternatename, u.firstnamephonetic o u.lastnamephonetic.';
+$string['sql_write_rejected'] = 'La consulta modifica datos o la estructura de la base de datos (como INSERT, UPDATE, DELETE, CREATE, DROP o SELECT INTO), por lo que no se ejecutó. Solo se permiten consultas de lectura.';
 $string['still_working'] = 'Jedomi sigue trabajando en su respuesta…';
 $string['stop_answer'] = 'Detener la respuesta';
 $string['summary_config_data'] = 'datos de configuración recuperados';

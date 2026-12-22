@@ -195,11 +195,24 @@ class sql_guard {
 
     /**
      * @var string[] Patterns of the functions and clauses rejected for every user: they read or write server files,
-     *      pause or lock the database, reach other databases or reveal server variables.
+     *      pause or lock the database, reach other databases, reveal server variables or, on PostgreSQL, have side
+     *      effects (stop other sessions, move sequences, change settings, write large objects or list server files).
      */
     private const BLOCKED_FUNCTIONS = ['load_file', 'sleep', 'benchmark', 'get_lock', 'release_lock', 'release_all_locks',
         'pg_sleep\w*', 'pg_read_file', 'pg_read_binary_file', 'lo_import', 'lo_export', 'dblink\w*',
-        'current_user', 'session_user', 'system_user'];
+        'current_user', 'session_user', 'system_user', 'pg_terminate_backend', 'pg_cancel_backend', 'pg_advisory\w*',
+        'pg_try_advisory\w*', 'setval', 'nextval', 'set_config', 'lo_\w+', 'pg_ls_\w+', 'pg_stat_file', 'pg_notify',
+        'pg_reload_conf'];
+
+    /**
+     * @var string[] Words of the statements that change data or the database structure, rejected for every user, site
+     *      administrators included (JEDOMI404-SEC-001), wherever they are written: a CTE, a subquery or a second
+     *      statement. INTO covers INSERT INTO, REPLACE INTO and SELECT INTO a new table; replace() alone is a string
+     *      function and stays allowed. Compared with the whole words of the query without its literals and comments, so
+     *      columns such as timemodified or deleted are not affected.
+     */
+    private const WRITE_KEYWORDS = ['insert', 'update', 'delete', 'merge', 'truncate', 'alter', 'drop', 'create', 'grant',
+        'revoke', 'copy', 'call', 'vacuum', 'reindex', 'cluster', 'refresh', 'into'];
 
     /**
      * @var string[] Functions rejected for every user when called (followed by "("), because they reveal the database
@@ -260,6 +273,9 @@ class sql_guard {
         $code = strtolower($code);
         if (self::has_executable_comment($sql) || self::calls_blocked_function($code)) {
             return 'sql_function_rejected';
+        }
+        if (array_intersect(self::identifiers($code), self::WRITE_KEYWORDS) !== []) {
+            return 'sql_write_rejected';
         }
         $syntax = self::syntax_rejection($sql, $family);
         if ($syntax !== null) {

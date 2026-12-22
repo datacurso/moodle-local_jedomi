@@ -128,6 +128,59 @@ final class sql_tool_test extends \advanced_testcase {
     }
 
     /**
+     * JEDOMI404-SEC-001: a WITH query is refused, as on every other channel, before it reaches the database.
+     */
+    public function test_with_query_is_refused(): void {
+        $this->resetAfterTest();
+
+        [$answer, $db] = $this->run_with_database('mysql', 'WITH c AS (SELECT id FROM {course}) SELECT id FROM c');
+
+        $this->assertSame(get_string('non_select_rejected', 'local_jedomi'), $answer['error']);
+        $this->assertSame([], $db->queries);
+    }
+
+    /**
+     * JEDOMI404-SEC-001: a CTE that updates or deletes a course is refused for an administrator, and on the real database
+     * the course stays as it was.
+     */
+    public function test_writing_cte_does_not_change_the_course(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['fullname' => 'Victim course']);
+        $tool = new sql_tool(0, (int) get_admin()->id, 'agent');
+
+        $queries = [
+            "WITH d AS (UPDATE {course} SET fullname = 'Overwritten' WHERE id = {$course->id} RETURNING id) "
+                . 'SELECT count(*) AS n FROM d',
+            "WITH d AS (DELETE FROM {course} WHERE id = {$course->id} RETURNING id) SELECT count(*) AS n FROM d",
+            "SELECT n FROM (WITH d AS (UPDATE {course} SET fullname = 'Overwritten' WHERE id = {$course->id} "
+                . 'RETURNING id) SELECT count(*) AS n FROM d) t',
+        ];
+        foreach ($queries as $sql) {
+            $answer = json_decode($tool->execute((object) ['query' => $sql]), true);
+            $this->assertArrayHasKey('error', $answer, $sql);
+            $this->assertArrayNotHasKey('success', $answer, $sql);
+        }
+
+        $this->assertSame('Victim course', $DB->get_field('course', 'fullname', ['id' => $course->id]));
+    }
+
+    /**
+     * JEDOMI404-SEC-001: the functions of PostgreSQL with side effects are refused for an administrator.
+     */
+    public function test_side_effect_functions_are_refused(): void {
+        $this->resetAfterTest();
+        $tool = new sql_tool(0, (int) get_admin()->id, 'agent');
+
+        foreach (['SELECT pg_terminate_backend(1) AS t', "SELECT setval('x', 1) AS s"] as $sql) {
+            $answer = json_decode($tool->execute((object) ['query' => $sql]), true);
+            $this->assertSame(get_string('sql_function_rejected', 'local_jedomi'), $answer['error'], $sql);
+        }
+    }
+
+    /**
      * MDL-INT-043: On the real database the tool returns the rows and tells whether the cap truncated them.
      */
     public function test_real_database_returns_the_rows(): void {

@@ -250,7 +250,84 @@ final class sql_guard_test extends \advanced_testcase {
             'PostgreSQL database name' => ['SELECT current_database()'],
             'PostgreSQL server setting' => ["SELECT current_setting('data_directory')"],
             'PostgreSQL server address' => ['SELECT inet_server_addr()'],
+            'PostgreSQL backend termination' => ['SELECT pg_terminate_backend(1)'],
+            'PostgreSQL query cancellation' => ['SELECT pg_cancel_backend(1)'],
+            'PostgreSQL advisory lock' => ['SELECT pg_advisory_lock(1)'],
+            'PostgreSQL advisory lock try' => ['SELECT pg_try_advisory_lock(1)'],
+            'PostgreSQL sequence reset' => ["SELECT setval('mdl_course_id_seq', 1)"],
+            'PostgreSQL sequence advance' => ["SELECT nextval('mdl_course_id_seq')"],
+            'PostgreSQL setting change' => ["SELECT set_config('statement_timeout', '0', false)"],
+            'PostgreSQL large object removal' => ['SELECT lo_unlink(1)'],
+            'PostgreSQL large object creation' => ["SELECT lo_from_bytea(0, 'x')"],
+            'PostgreSQL large object creation with spaces' => ['SELECT LO_CREATE (0)'],
+            'PostgreSQL directory listing' => ["SELECT pg_ls_dir('.')"],
+            'PostgreSQL file status' => ["SELECT pg_stat_file('postgresql.conf')"],
         ];
+    }
+
+    /**
+     * Queries that change data or the schema, written as a read query or hidden in a CTE, a subquery or a clause.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function write_statement_provider(): array {
+        return [
+            'update in a CTE' => ["WITH d AS (UPDATE {course} SET fullname = 'x' WHERE id = 1 RETURNING id) SELECT count(*) FROM d"],
+            'delete in a CTE' => ['WITH d AS (DELETE FROM {course} WHERE id = 1 RETURNING id) SELECT count(*) FROM d'],
+            'insert in a CTE' => ["WITH d AS (INSERT INTO {course} (fullname) VALUES ('x') RETURNING id) SELECT * FROM d"],
+            'update after a select' => ["SELECT 1; UPDATE {course} SET fullname = 'x'"],
+            'update with comments and mixed case' => ["SELECT 1 FROM (/* x */ UpDaTe {course} SET fullname = 'x') t"],
+            'merge' => ['SELECT 1 FROM {course} c WHERE c.id IN (MERGE INTO {course} USING {course} s ON true)'],
+            'truncate' => ['SELECT 1; TRUNCATE {course}'],
+            'alter' => ['SELECT 1; ALTER TABLE {course} ADD x int'],
+            'drop' => ['SELECT 1; DROP TABLE {course}'],
+            'create' => ['SELECT 1; CREATE TABLE x (id int)'],
+            'grant' => ['SELECT 1; GRANT ALL ON {course} TO public'],
+            'revoke' => ['SELECT 1; REVOKE ALL ON {course} FROM public'],
+            'call' => ['SELECT 1; CALL x()'],
+            'vacuum' => ['SELECT 1; VACUUM {course}'],
+            'reindex' => ['SELECT 1; REINDEX TABLE {course}'],
+            'cluster' => ['SELECT 1; CLUSTER {course}'],
+            'refresh' => ['SELECT 1; REFRESH MATERIALIZED VIEW x'],
+            'replace into' => ["SELECT 1; REPLACE INTO {course} (id) VALUES (1)"],
+            'select into a new table' => ['SELECT id INTO x FROM {course}'],
+            'upsert clause' => ['SELECT 1 FROM {course} ON DUPLICATE KEY UPDATE id = 1'],
+        ];
+    }
+
+    /**
+     * JEDOMI404-SEC-001: a query that changes data or the schema is rejected for every user, site administrators
+     * included, wherever the statement is written in the query.
+     *
+     * @dataProvider write_statement_provider
+     * @param string $sql Query.
+     */
+    public function test_write_statements_are_rejected_for_every_user(string $sql): void {
+        [$teacher] = $this->teacher();
+
+        foreach ([(int) get_admin()->id, $teacher, 0] as $userid) {
+            $this->assertSame('sql_write_rejected', sql_guard::rejection_reason($sql, $userid), "User {$userid}");
+        }
+    }
+
+    /**
+     * JEDOMI404-SEC-001: read queries of an administrator with columns, functions and texts named like the write
+     * statements still pass.
+     */
+    public function test_read_queries_with_words_like_write_statements_pass(): void {
+        $this->resetAfterTest();
+        $admin = (int) get_admin()->id;
+
+        $queries = [
+            'SELECT id, timemodified, timecreated FROM {course}',
+            'SELECT id, deleted, suspended FROM {user} WHERE deleted = 0',
+            "SELECT replace(fullname, 'a', 'b') AS name FROM {course}",
+            "SELECT id FROM {course} WHERE fullname = 'update, delete or drop'",
+            'SELECT u.id AS created, u.timemodified AS updated FROM {user} u',
+        ];
+        foreach ($queries as $sql) {
+            $this->assertNull(sql_guard::rejection_reason($sql, $admin), $sql);
+        }
     }
 
     /**
