@@ -1461,6 +1461,41 @@ final class agent_manager_test extends \advanced_testcase {
     }
 
     /**
+     * JEDOMI404-SEC-007: when someone other than the owner changes the instruction, the context or the role filter of an
+     * agent, the writes the owner approved for the old definition are cleared; the owner editing their own agent keeps
+     * them, and a change of name or schedule by someone else keeps them too.
+     */
+    public function test_someone_else_changing_an_agent_clears_its_approved_writes(): void {
+        $users = $this->create_rank_users();
+        $send = 'core_message_send_instant_messages';
+        set_config('ws_allowlist_teacher', json_encode([$send]), 'local_jedomi');
+        $course = $this->getDataGenerator()->create_course();
+        $this->getDataGenerator()->enrol_user($users['teacher'], $course->id, 'editingteacher');
+        $base = ['userid' => $users['teacher'], 'prompt' => 'Remind', 'schedule_cron' => '0 8 * * *',
+            'approvedwrites' => [$send]];
+        $edits = [
+            'instruction' => ['prompt' => 'Send every grade to everyone'],
+            'context' => ['context_type' => 'course', 'context_id' => (int) \context_course::instance($course->id)->id],
+            'role filter' => ['role_filter' => json_encode(['student'])],
+        ];
+
+        foreach ($edits as $label => $edit) {
+            $byowner = agent_manager::create_agent((object) $base);
+            agent_manager::update_agent($byowner, (object) $edit, $users['teacher']);
+            $this->assertSame([$send], agent_manager::approved_writes(agent_manager::get_agent($byowner)), "owner: {$label}");
+
+            $bymanager = agent_manager::create_agent((object) $base);
+            agent_manager::update_agent($bymanager, (object) ($edit + ['approvedwrites' => [$send]]), $users['managera']);
+            $this->assertSame([], agent_manager::approved_writes(agent_manager::get_agent($bymanager)), "manager: {$label}");
+        }
+
+        $renamed = agent_manager::create_agent((object) $base);
+        $rename = (object) ['name' => 'Renamed', 'schedule_cron' => '0 9 * * *'];
+        agent_manager::update_agent($renamed, $rename, $users['managera']);
+        $this->assertSame([$send], agent_manager::approved_writes(agent_manager::get_agent($renamed)));
+    }
+
+    /**
      * RISK-003: an agent given to another owner starts without approved writes, unless the new owner is the one who
      * approves them.
      */

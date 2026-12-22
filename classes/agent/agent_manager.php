@@ -681,10 +681,17 @@ class agent_manager {
                 // The writes were approved for the permissions of the previous owner, and only the new owner approves
                 // writes for themselves.
                 $record->approvedwrites = null;
-            } else if ($actorid > 0 && $actorid !== $owner && property_exists($record, 'approvedwrites')) {
-                $added = array_diff(self::approved_writes($record), self::approved_writes($current));
+            } else if ($actorid > 0 && $actorid !== $owner) {
+                $added = property_exists($record, 'approvedwrites')
+                    ? array_diff(self::approved_writes($record), self::approved_writes($current))
+                    : [];
                 if (!empty($added)) {
                     throw new \moodle_exception('agent_approve_writes_owner_only', 'local_jedomi');
+                }
+                if (self::target_changed($current, $record)) {
+                    // The owner approved the writes for what the agent did and whom it reached, not for what someone
+                    // else makes it do now (JEDOMI404-SEC-007).
+                    $record->approvedwrites = null;
                 }
             }
             if ($enabling) {
@@ -715,6 +722,23 @@ class agent_manager {
                 'name' => $record->name ?? $current->name]);
         }
         return $dropped;
+    }
+
+    /**
+     * Whether an update changes what the agent is asked to do or whom it reaches: its instruction, its context or its
+     * role filter.
+     *
+     * @param \stdClass $current Agent record before the update.
+     * @param \stdClass $record Fields of the update.
+     * @return bool
+     */
+    private static function target_changed(\stdClass $current, \stdClass $record): bool {
+        foreach (['prompt', 'context_type', 'context_id', 'role_filter'] as $field) {
+            if (property_exists($record, $field) && (string) $record->$field !== (string) ($current->$field ?? '')) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

