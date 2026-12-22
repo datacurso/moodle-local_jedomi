@@ -547,6 +547,7 @@ $string['event_chat_answered'] = 'Respuesta del asistente enviada';
 $string['event_settings_updated'] = 'Configuración de Jedomi actualizada';
 $string['event_telegram_linked'] = 'Cuenta de Telegram vinculada';
 $string['event_telegram_unlinked'] = 'Cuenta de Telegram desvinculada';
+$string['event_visitor_quota_reached'] = 'Cuota diaria de los visitantes alcanzada';
 $string['execute_sql_error'] = 'Error de base de datos al ejecutar la consulta.';
 $string['export_conversation'] = 'Exportar conversación';
 $string['export_csv_filename'] = 'jedomi_datos';

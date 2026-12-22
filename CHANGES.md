@@ -165,6 +165,9 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - Web service functions declared as reading that change state are held for confirmation too: those that log a view
   (a name that starts with view or has viewed, such as core_blog_view_entries or mod_lti_view_lti) and those that start
   or trigger something
+- One address of the anonymous visitors may send at most three times its hourly limit per UTC day, so it cannot use
+  the whole daily quota of the site, and the first time in a day the shared quota runs out the event
+  visitor_quota_reached is logged, without personal data
 
 ### Upgrade notes
 
