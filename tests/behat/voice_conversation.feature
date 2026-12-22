@@ -11,7 +11,10 @@ Feature: Voice conversation with Jedomi in the web chat
   # aloud is covered by speech_service_test and the AI instructions of the voice mode by system_message_test.
 
   Background:
-    Given the following "users" exist:
+    # The privacy notice (on by default) is covered by privacy_notice.feature.
+    Given the following config values are set as admin:
+      | privacy_notice_enabled | 0 | local_jedomi |
+    And the following "users" exist:
       | username | firstname | lastname | email                |
       | student1 | Sam       | Student  | student1@example.com |
     And the following config values are set as admin:

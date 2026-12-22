@@ -174,6 +174,10 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
   schema of the companion is read with the database API on every database and leaves out the sensitive tables
 - A graded assignment is notified on Telegram, and its grade listed to the student, only while the student is still
   actively enrolled in the course and can see the assignment
+- The web chat shows a privacy notice that every user, including visitors and site administrators, must accept before
+  anything they write or attach is sent to the AI service; the server refuses the chat, the file and the speech
+  requests until then, a changed notice must be accepted again, and the Privacy tab sets its switch (on by default),
+  its text and the address of the data processing policy
 
 ### Upgrade notes
 

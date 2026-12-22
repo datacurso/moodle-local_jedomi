@@ -19,6 +19,8 @@
  *
  * Called from local_jedomi/sidebar AMD module at init time.
  * Replaces inline js_call_amd data to avoid >1024 char warning.
+ * With action=accept_privacy (POST and session key) it records instead that the user accepted the privacy notice of the
+ * chat, and answers {accepted: true, version}.
  *
  * @package    local_jedomi
  * @copyright  2026 Datacurso <developer@datacurso.com>
@@ -42,6 +44,20 @@ try {
 
     // Set page URL to prevent a Moodle debugging notice; the page context comes from the parameters below.
     $PAGE->set_url('/local/jedomi/ajax/sidebar_config.php');
+
+    // The panel records that the user accepted the privacy notice (JEDOMI404-SEC-015): only by POST with the session
+    // key. Visitors keep it in their session, everybody else in a user preference.
+    if (optional_param('action', '', PARAM_ALPHANUMEXT) === 'accept_privacy') {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['error' => true, 'message' => 'Method Not Allowed']);
+            die();
+        }
+        require_sesskey();
+        $version = \local_jedomi\local\service\privacy_notice_service::accept((int) $USER->id);
+        echo json_encode(['accepted' => true, 'version' => $version]);
+        die();
+    }
 
     // The course of the page the panel is on: the chat permissions are bound to it. It comes from the browser, so
     // it must be a course the user can enter; otherwise no permissions are signed for it.

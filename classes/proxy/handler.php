@@ -35,6 +35,7 @@ require_once(__DIR__ . '/../../lib.php');
 use local_jedomi\local\service\chat_rate_limit_service;
 use local_jedomi\local\service\message_service;
 use local_jedomi\local\service\pending_action_service;
+use local_jedomi\local\service\privacy_notice_service;
 use local_jedomi\local\service\visitor_rate_limit_service;
 
 /**
@@ -101,6 +102,13 @@ class handler {
         $disabled = \local_jedomi_plugin_disabled_error();
         if ($disabled !== null) {
             self::send_error($disabled);
+            return;
+        }
+
+        // Nothing the user writes reaches the AI before they accept the current privacy notice (JEDOMI404-SEC-015).
+        $notice = privacy_notice_service::refusal($userid);
+        if ($notice !== null) {
+            self::send_error($notice);
             return;
         }
 

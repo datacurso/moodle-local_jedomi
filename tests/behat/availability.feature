@@ -5,7 +5,10 @@ Feature: Availability of the Jedomi panel by course and visibility by role
   I need the Courses and Privacy tabs to decide in which courses and for which roles the panel appears
 
   Background:
-    Given the following "users" exist:
+    # The privacy notice (on by default) is covered by privacy_notice.feature.
+    Given the following config values are set as admin:
+      | privacy_notice_enabled | 0 | local_jedomi |
+    And the following "users" exist:
       | username | firstname | lastname |
       | student1 | Sam       | Student  |
       | teacher1 | Tina      | Teacher  |

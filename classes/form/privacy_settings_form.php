@@ -22,9 +22,11 @@ global $CFG;
 require_once($CFG->libdir . '/formslib.php');
 
 use local_jedomi\local\service\admin_settings_service;
+use local_jedomi\local\service\privacy_notice_service;
 
 /**
- * Form of the Privacy tab of the Jedomi settings: who can use the chat and how data is anonymised.
+ * Form of the Privacy tab of the Jedomi settings: who can use the chat, how data is anonymised and the privacy notice
+ * accepted before the chat.
  *
  * Custom data: roles (array of ['id' => int, 'shortname' => string, 'name' => string]).
  *
@@ -89,6 +91,31 @@ class privacy_settings_form extends \moodleform {
         $mform->setDefault('anonymization_level', 'basic');
         $this->add_card_end();
 
+        // Privacy notice accepted in the chat before anything is sent to the AI (JEDOMI404-SEC-015).
+        $this->add_card_start(
+            'noticeheader',
+            get_string('privacy_notice_heading', 'local_jedomi'),
+            get_string('privacy_notice_heading_help', 'local_jedomi'),
+            'i/info',
+            'sky'
+        );
+        $mform->addElement('advcheckbox', 'privacy_notice_enabled', get_string('privacy_notice_enabled', 'local_jedomi'));
+        $mform->addHelpButton('privacy_notice_enabled', 'privacy_notice_enabled', 'local_jedomi');
+        $mform->setType('privacy_notice_enabled', PARAM_INT);
+        $mform->setDefault('privacy_notice_enabled', 1);
+        $mform->addElement(
+            'textarea',
+            'privacy_notice_text',
+            get_string('privacy_notice_text', 'local_jedomi'),
+            ['rows' => 6, 'cols' => 60, 'placeholder' => get_string('privacy_notice_default', 'local_jedomi')]
+        );
+        $mform->addHelpButton('privacy_notice_text', 'privacy_notice_text', 'local_jedomi');
+        $mform->setType('privacy_notice_text', PARAM_TEXT);
+        $mform->addElement('text', 'privacy_policy_url', get_string('privacy_policy_url', 'local_jedomi'), ['size' => 60]);
+        $mform->addHelpButton('privacy_policy_url', 'privacy_policy_url', 'local_jedomi');
+        $mform->setType('privacy_policy_url', PARAM_URL);
+        $this->add_card_end();
+
         $this->add_action_buttons(false);
     }
 
@@ -103,6 +130,10 @@ class privacy_settings_form extends \moodleform {
         $errors = parent::validation($data, $files);
         if (!in_array($data['anonymization_level'] ?? '', admin_settings_service::ANONYMIZATION_LEVELS, true)) {
             $errors['anonymization_level'] = get_string('required');
+        }
+        $url = trim((string) ($data['privacy_policy_url'] ?? ''));
+        if ($url !== '' && privacy_notice_service::clean_url($url) === '') {
+            $errors['privacy_policy_url'] = get_string('privacy_policy_url_invalid', 'local_jedomi');
         }
         return $errors;
     }

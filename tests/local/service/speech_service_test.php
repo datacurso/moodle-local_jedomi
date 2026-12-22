@@ -74,6 +74,8 @@ final class speech_service_test extends \advanced_testcase {
         }
         $user = $this->getDataGenerator()->create_user();
         $this->setUser($user);
+        // The user has accepted the privacy notice of the chat (JEDOMI404-SEC-015).
+        privacy_notice_service::accept((int) $user->id);
         return $user;
     }
 
@@ -247,6 +249,18 @@ final class speech_service_test extends \advanced_testcase {
     }
 
     /**
+     * JEDOMI404-SEC-015: a user who has not accepted the privacy notice is refused without calling the AI.
+     *
+     * @return void
+     */
+    public function test_not_accepted_privacy_notice_is_refused(): void {
+        $user = $this->setup_user();
+        unset_user_preference(privacy_notice_service::PREFERENCE, $user);
+
+        $this->assert_refused_without_a_call($this->request(), 403, 'privacy_notice_required');
+    }
+
+    /**
      * MDL-INT-110: with Jedomi disabled the speech is refused without calling the AI.
      * V7: with Jedomi disabled on the site the request is refused without calling the AI.
      *
@@ -333,7 +347,9 @@ final class speech_service_test extends \advanced_testcase {
             $this->request();
         }
 
-        $this->setUser($this->getDataGenerator()->create_user());
+        $other = $this->getDataGenerator()->create_user();
+        $this->setUser($other);
+        privacy_notice_service::accept((int) $other->id);
         $this->curl->enqueue(self::MP3);
         $this->assertSame(200, $this->request()['status']);
     }

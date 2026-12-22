@@ -226,6 +226,8 @@ final class visitor_access_test extends \advanced_testcase {
     private function visitor_chat(array $messages, fake_ai_client $fake): array {
         global $USER;
         client::set_instance_for_testing($fake);
+        // The visitor accepted the privacy notice of the chat: it is kept in the session (JEDOMI404-SEC-015).
+        \local_jedomi\local\service\privacy_notice_service::accept((int) $USER->id);
         $captured = '';
         ob_start(static function (string $buffer) use (&$captured): string {
             $captured .= $buffer;

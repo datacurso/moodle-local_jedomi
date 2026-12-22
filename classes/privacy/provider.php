@@ -128,6 +128,10 @@ class provider implements
             'local_jedomi_grade_notifications',
             'privacy:metadata:preference:local_jedomi_grade_notifications'
         );
+        $collection->add_user_preference(
+            'local_jedomi_privacy_accepted',
+            'privacy:metadata:preference:local_jedomi_privacy_accepted'
+        );
 
         // The AI service set by the administrator (OpenAI-compatible) receives the conversations, the text read aloud and
         // the images, audio and files to read. No user id, site id or site address is sent.
@@ -297,6 +301,15 @@ class provider implements
                 'local_jedomi_grade_notifications',
                 $notified,
                 get_string('privacy:metadata:preference:local_jedomi_grade_notifications', 'local_jedomi')
+            );
+        }
+        $accepted = get_user_preferences('local_jedomi_privacy_accepted', null, $userid);
+        if ($accepted !== null) {
+            writer::export_user_preference(
+                'local_jedomi',
+                'local_jedomi_privacy_accepted',
+                $accepted,
+                get_string('privacy:metadata:preference:local_jedomi_privacy_accepted', 'local_jedomi')
             );
         }
     }

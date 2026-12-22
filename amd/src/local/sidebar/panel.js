@@ -75,7 +75,8 @@ export const openSidebar = () => {
     g('jedomi-trigger')?.setAttribute('aria-expanded', 'true');
     // Moodle's layout is NOT touched.
     setExpandMode(state.expandMode);
-    g('jedomi-input')?.focus();
+    // While the privacy notice is pending, its accept button gets the focus: the message field is disabled.
+    (state.privacyPending ? g('jedomi-privacy-accept') : g('jedomi-input'))?.focus();
 };
 
 // Whether an element is inside a core modal (Bootstrap .modal), which sits above the panel.

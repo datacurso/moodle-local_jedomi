@@ -119,11 +119,17 @@ switch ($tab) {
         $form = new privacy_settings_form($pageurl);
         if ($data = $form->get_data()) {
             require_sesskey();
+            admin_settings_service::save_privacy_notice_settings(
+                !empty($data->privacy_notice_enabled),
+                (string) ($data->privacy_notice_text ?? ''),
+                (string) ($data->privacy_policy_url ?? '')
+            );
             admin_settings_service::save_privacy_settings($data->anonymization_level);
             redirect($pageurl, $saved, null, notification::NOTIFY_SUCCESS);
         }
         $privacy = admin_settings_service::get_privacy_settings();
-        $form->set_data(['anonymization_level' => $privacy['anonymization_level']]);
+        $form->set_data(['anonymization_level' => $privacy['anonymization_level']]
+            + admin_settings_service::get_privacy_notice_settings());
         $content = new privacy_tab($form->render());
         break;
 

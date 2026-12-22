@@ -5,7 +5,10 @@ Feature: Location of the page sent to the Jedomi AI
   I need the Jedomi panel to tell the AI which kind of page I am on
 
   Background:
-    Given the following "courses" exist:
+    # The privacy notice (on by default) is covered by privacy_notice.feature.
+    Given the following config values are set as admin:
+      | privacy_notice_enabled | 0 | local_jedomi |
+    And the following "courses" exist:
       | fullname | shortname |
       | Course 1 | C1        |
     And the following "activities" exist:

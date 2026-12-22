@@ -5,7 +5,10 @@ Feature: Opening, closing, keyboard and accessibility of the Jedomi panel
   I need the Jedomi panel to open and close in every expected way, keep its state while navigating and be accessible
 
   Background:
-    Given the following "users" exist:
+    # The privacy notice (on by default) is covered by privacy_notice.feature.
+    Given the following config values are set as admin:
+      | privacy_notice_enabled | 0 | local_jedomi |
+    And the following "users" exist:
       | username | firstname | lastname |
       | student1 | Sam       | Student  |
     And the following "courses" exist:

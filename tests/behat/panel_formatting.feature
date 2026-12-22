@@ -5,7 +5,10 @@ Feature: Formatting, links and tables of the Jedomi answers
   I need the answers formatted, with only safe links, no code from the AI run in the page and tables exported as CSV
 
   Background:
-    Given the following "users" exist:
+    # The privacy notice (on by default) is covered by privacy_notice.feature.
+    Given the following config values are set as admin:
+      | privacy_notice_enabled | 0 | local_jedomi |
+    And the following "users" exist:
       | username | firstname | lastname |
       | student1 | Sam       | Student  |
     And I log in as "student1"

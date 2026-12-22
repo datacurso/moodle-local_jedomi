@@ -64,6 +64,8 @@ final class upload_rate_limit_test extends \advanced_testcase {
     public function test_second_upload_within_a_minute_is_refused(string $script): void {
         $this->resetAfterTest();
         set_config('enabled', 1, 'local_jedomi');
+        // The privacy notice is covered by privacy_notice_endpoints_test.
+        set_config('privacy_notice_enabled', 0, 'local_jedomi');
         set_config('chat_rate_limit', 1, 'local_jedomi');
         $username = 'uploader' . random_string(8);
         $user = $this->getDataGenerator()->create_user(['username' => strtolower($username)]);

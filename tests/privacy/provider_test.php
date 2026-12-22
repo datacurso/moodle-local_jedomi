@@ -553,4 +553,29 @@ final class provider_test extends provider_testcase {
         provider::delete_data_for_user(new approved_contextlist($user, 'local_jedomi', [$context->id]));
         $this->assertFalse($DB->record_exists('local_jedomi_telegram_links', ['userid' => $user->id]));
     }
+
+    /**
+     * JEDOMI404-SEC-015: the accepted version of the privacy notice is declared and exported as a user preference.
+     *
+     * @return void
+     */
+    public function test_privacy_notice_preference_is_declared_and_exported(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $names = [];
+        foreach (provider::get_metadata(new collection('local_jedomi'))->get_collection() as $item) {
+            $names[] = $item->get_name();
+        }
+        $this->assertContains('local_jedomi_privacy_accepted', $names);
+
+        $version = \local_jedomi\local\service\privacy_notice_service::accept((int) $user->id);
+        provider::export_user_preferences((int) $user->id);
+
+        $preferences = writer::with_context(\context_system::instance())->get_user_preferences('local_jedomi');
+        $this->assertSame($version, $preferences->local_jedomi_privacy_accepted->value);
+        $this->assertSame(
+            get_string('privacy:metadata:preference:local_jedomi_privacy_accepted', 'local_jedomi'),
+            $preferences->local_jedomi_privacy_accepted->description
+        );
+    }
 }

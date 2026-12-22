@@ -64,6 +64,12 @@ if ($disabled !== null) {
     local_jedomi_extract_file_error(403, $disabled);
 }
 
+// Nothing the user attaches reaches the AI before they accept the current privacy notice (JEDOMI404-SEC-015).
+$notice = \local_jedomi\local\service\privacy_notice_service::refusal((int) $USER->id);
+if ($notice !== null) {
+    local_jedomi_extract_file_error(403, $notice);
+}
+
 // Same access rules as the panel: guests, an unavailable course or a user without the chat capability are refused. The course is the one
 // signed in the permissions of the panel, never the course the browser names (a different one is refused).
 $signed = local_jedomi_request_signed_course();

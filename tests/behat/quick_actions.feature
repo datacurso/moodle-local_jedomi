@@ -5,7 +5,10 @@ Feature: Quick actions of the Jedomi panel by role and page
   I need the Jedomi panel to offer the quick actions of my role on the current page
 
   Background:
-    Given the following "users" exist:
+    # The privacy notice (on by default) is covered by privacy_notice.feature.
+    Given the following config values are set as admin:
+      | privacy_notice_enabled | 0 | local_jedomi |
+    And the following "users" exist:
       | username | firstname | lastname |
       | student1 | Sam       | Student  |
     And the following "courses" exist:

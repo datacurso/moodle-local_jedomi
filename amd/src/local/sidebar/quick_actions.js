@@ -23,6 +23,7 @@
 
 import {sendMessage} from './composer';
 import {g, renderInto} from './dom';
+import {lockQuickActions, privacyPending} from './privacy_notice';
 import {cfg} from './state';
 
 // Show the location of the page (course, activity, grades...) at the top of the panel.
@@ -240,6 +241,9 @@ export const loadQuickActions = async() => {
 
     container.querySelectorAll('.jedomi-quick-btn').forEach(btn => {
         btn.addEventListener('click', () => {
+            if (privacyPending()) {
+                return;
+            }
             const input = g('jedomi-input');
             if (input) {
                 input.value = btn.dataset.msg;
@@ -248,4 +252,6 @@ export const loadQuickActions = async() => {
             sendMessage();
         });
     });
+    // Locked until the privacy notice is accepted.
+    lockQuickActions();
 };

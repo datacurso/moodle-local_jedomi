@@ -40,6 +40,14 @@ require_once($CFG->dirroot . '/local/jedomi/tests/fixtures/fake_curl.php');
  */
 final class handler_test extends \advanced_testcase {
     #[\Override]
+    protected function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+        // These tests are about the chat itself: the privacy notice is covered by handler_privacy_notice_test.
+        set_config('privacy_notice_enabled', 0, 'local_jedomi');
+    }
+
+    #[\Override]
     protected function tearDown(): void {
         client::set_instance_for_testing(null);
         custom_api::set_curl_factory_for_testing(null);
