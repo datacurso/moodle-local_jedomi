@@ -150,6 +150,8 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - The instruction of a scheduled agent and the name of its course reach the AI anonymised with the placeholders of the
   run, in the scheduled run and in the agent preview, as the help of the anonymisation level says; the answer still gets
   the real values back
+- Two confirmations of one held action at the same time, in the web chat or in Telegram, run it only once: the
+  action is claimed under a lock and read again before it runs, and the second confirmation gets the not found message
 
 ### Upgrade notes
 

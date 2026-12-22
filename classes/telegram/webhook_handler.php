@@ -1228,12 +1228,37 @@ class webhook_handler {
      * @return string Message for the user.
      */
     private static function resolve_held_action(string $chatid, string $actionid, string $mode): string {
-        global $DB, $USER;
+        global $DB;
 
         $pending = $DB->get_record('local_jedomi_telegram_pending_actions', ['callbackid' => $actionid, 'chatid' => $chatid]);
-        if (!$pending) {
+        // Two answers to one action at once (a double tap, a button and the word) run it only once (JEDOMI404-SEC-006):
+        // the action is claimed under a lock and read again inside it, so the second answer finds it busy or gone.
+        $lock = $pending ? pending_action_service::claim('tpa_' . $pending->id) : false;
+        if ($lock === false) {
             return get_string('pending_action_not_found', 'local_jedomi');
         }
+        try {
+            $pending = $DB->get_record('local_jedomi_telegram_pending_actions', ['id' => $pending->id]);
+            if (!$pending) {
+                return get_string('pending_action_not_found', 'local_jedomi');
+            }
+            return self::resolve_claimed_action($chatid, $pending, $mode);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Confirm or cancel a held action of a chat once its lock is held: see resolve_held_action().
+     *
+     * @param string $chatid Telegram chat id.
+     * @param \stdClass $pending Held action, read inside the lock.
+     * @param string $mode How the user answered: one of the RESOLVE_* constants.
+     * @return string Message for the user.
+     */
+    private static function resolve_claimed_action(string $chatid, \stdClass $pending, string $mode): string {
+        global $DB, $USER;
+
         if ((int) $pending->timecreated < time() - pending_action_service::EXPIRY) {
             $DB->delete_records('local_jedomi_telegram_pending_actions', ['id' => $pending->id]);
             return get_string('pending_action_expired', 'local_jedomi');

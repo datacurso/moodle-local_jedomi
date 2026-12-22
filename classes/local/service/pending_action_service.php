@@ -525,6 +525,40 @@ class pending_action_service {
      *     pending_action_too_long or confirm_keyword_required.
      */
     public static function resolve(int $id, int $userid, bool $confirm, string $keyword = ''): array {
+        // Two confirmations of one action at once (two tabs, a double click) run it only once (JEDOMI404-SEC-006): the
+        // action is claimed under a lock and read again inside it, so the second request finds it busy or gone.
+        $lock = self::claim('pa_' . $id);
+        if ($lock === false) {
+            throw new \moodle_exception('pending_action_not_found', 'local_jedomi');
+        }
+        try {
+            return self::resolve_claimed($id, $userid, $confirm, $keyword);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Take the lock of one held action without waiting, so only one request resolves it.
+     *
+     * @param string $resource Lock resource of the action: 'pa_' or 'tpa_' followed by its id.
+     * @return \core\lock\lock|false The lock, or false when another request holds it.
+     */
+    public static function claim(string $resource) {
+        return \core\lock\lock_config::get_lock_factory('local_jedomi')->get_lock($resource, 0);
+    }
+
+    /**
+     * Resolve a held action once its lock is held: see resolve().
+     *
+     * @param int $id Pending action id.
+     * @param int $userid User resolving it.
+     * @param bool $confirm True to run it, false to cancel it.
+     * @param string $keyword Confirmation keyword typed by the user (critical actions).
+     * @return array{status: string, message: string, sent: int, failed: int, result: string}
+     * @throws \moodle_exception See resolve().
+     */
+    private static function resolve_claimed(int $id, int $userid, bool $confirm, string $keyword): array {
         global $DB;
 
         $record = $DB->get_record(self::TABLE, ['id' => $id]);

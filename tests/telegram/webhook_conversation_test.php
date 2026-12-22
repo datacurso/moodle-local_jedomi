@@ -1275,4 +1275,30 @@ final class webhook_conversation_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('local_jedomi_agents', ['id' => $second]), 'The one left runs');
         $this->assertSame(0, $DB->count_records('local_jedomi_telegram_pending_actions'));
     }
+
+    /**
+     * JEDOMI404-SEC-006: a held action another request is already confirming is not run a second time.
+     */
+    public function test_action_claimed_by_another_request_does_not_run_again(): void {
+        global $CFG, $DB;
+        // A lock factory whose locks also hold inside one PHP process, as two workers see them.
+        $CFG->lock_factory = '\\core\\lock\\db_record_lock_factory';
+        [, $course, , $callbackid] = $this->held_rename_by_category_teacher('779000095');
+        $pending = $DB->get_record('local_jedomi_telegram_pending_actions', ['callbackid' => $callbackid], '*', MUST_EXIST);
+        $other = \core\lock\lock_config::get_lock_factory('local_jedomi')->get_lock('tpa_' . $pending->id, 0);
+        $this->assertNotFalse($other);
+
+        try {
+            $confirm = new \ReflectionMethod(webhook_handler::class, 'resolve_held_action');
+            $confirm->setAccessible(true);
+            $mode = new \ReflectionClassConstant(webhook_handler::class, 'RESOLVE_KEYWORD');
+            $message = $confirm->invoke(null, '779000095', $callbackid, $mode->getValue());
+        } finally {
+            $other->release();
+        }
+
+        $this->assertSame(get_string('pending_action_not_found', 'local_jedomi'), $message);
+        $this->assertSame('Original name', $DB->get_field('course', 'fullname', ['id' => $course->id]));
+        $this->assertTrue($DB->record_exists('local_jedomi_telegram_pending_actions', ['id' => $pending->id]));
+    }
 }

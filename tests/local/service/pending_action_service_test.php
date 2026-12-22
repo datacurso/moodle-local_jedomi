@@ -857,4 +857,33 @@ final class pending_action_service_test extends \advanced_testcase {
             $this->assertTrue($dbman->field_exists(new \xmldb_table($table), new \xmldb_field('courseid')), $table);
         }
     }
+
+    /**
+     * JEDOMI404-SEC-006: a held action another request is already confirming is not run a second time, and an action
+     * that request already removed is not found.
+     */
+    public function test_action_claimed_by_another_request_does_not_run_again(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+        // A lock factory whose locks also hold inside one PHP process, as two web requests see them.
+        $CFG->lock_factory = '\\core\\lock\\db_record_lock_factory';
+        $id = $this->hold_course_creation('claimed1');
+        $other = \core\lock\lock_config::get_lock_factory('local_jedomi')->get_lock('pa_' . $id, 0);
+        $this->assertNotFalse($other);
+
+        try {
+            $this->confirm_as_admin($id);
+            $this->fail('An action another request holds must not run');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('pending_action_not_found', $e->errorcode);
+        } finally {
+            $other->release();
+        }
+        $this->assertFalse($DB->record_exists('course', ['shortname' => 'claimed1']));
+        $this->assertTrue($DB->record_exists(pending_action_service::TABLE, ['id' => $id]));
+
+        $this->assertSame('executed', $this->confirm_as_admin($id)['status']);
+        $this->expectException(\moodle_exception::class);
+        $this->confirm_as_admin($id);
+    }
 }
