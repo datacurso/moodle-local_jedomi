@@ -128,9 +128,11 @@ class handler {
         $context = self::with_server_course_name($context, $courseid, $userid);
         unset($context['page_title']);
 
-        // Visitors cannot attach anything and their messages have a maximum length: refused before any limit is counted.
+        // Visitors cannot attach anything, only their latest messages are kept and both each question and the whole
+        // history have a maximum length (JEDOMI404-SEC-003): refused before any limit is counted.
         $isvisitor = $role === \local_jedomi\local\access::VISITOR_ROLE;
         if ($isvisitor) {
+            $messages = visitor_rate_limit_service::latest_messages($messages);
             foreach ($messages as $message) {
                 if (self::has_image_parts($message)) {
                     self::send_error(['code' => 'visitor_files_not_allowed',
@@ -138,7 +140,8 @@ class handler {
                     return;
                 }
             }
-            $toolong = visitor_rate_limit_service::too_long_refusal($messages);
+            $toolong = visitor_rate_limit_service::too_long_refusal($messages)
+                ?? visitor_rate_limit_service::history_too_long_refusal($messages);
             if ($toolong !== null) {
                 self::send_error($toolong);
                 return;

@@ -292,6 +292,7 @@ $string['chat_error_rate_limited'] = 'Ha enviado demasiadas preguntas en poco ti
 $string['chat_error_request_too_large'] = 'El mensaje es demasiado grande para enviarlo. Quite algunos archivos adjuntos o inicie una nueva conversación.';
 $string['chat_error_role_hidden'] = 'Jedomi no está disponible para su rol.';
 $string['chat_error_visitor_files'] = 'Los archivos, las imágenes y la voz no están disponibles hasta que inicie sesión.';
+$string['chat_error_visitor_history_too_long'] = 'Esta conversación es demasiado larga para continuar. Inicie una nueva conversación.';
 $string['chat_error_visitor_rate_limited'] = 'Ha alcanzado el límite de uso del asistente para visitantes. Inténtelo de nuevo en unos {$a} minutos o inicie sesión.';
 $string['chat_error_visitor_too_long'] = 'Su mensaje es demasiado largo. Escriba menos de {$a} caracteres.';
 $string['chat_error_visitor_unavailable'] = 'El asistente no está disponible en este momento. Inténtelo de nuevo más tarde.';

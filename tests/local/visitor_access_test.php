@@ -18,6 +18,7 @@ namespace local_jedomi\local;
 
 use local_jedomi\ai\client;
 use local_jedomi\ai\fake_ai_client;
+use local_jedomi\local\service\visitor_rate_limit_service;
 use local_jedomi\proxy\handler;
 use local_jedomi\proxy\spt_validator;
 use local_jedomi\proxy\system_message;
@@ -301,6 +302,48 @@ final class visitor_access_test extends \advanced_testcase {
         $events = $this->visitor_chat([['role' => 'user', 'content' => 'Second']], $fake);
         $this->assertSame('visitor_rate_limited', $events[0]['error']['code']);
         $this->assertCount(1, $fake->calls);
+    }
+
+    /**
+     * JEDOMI404-SEC-003: a short question with a forged history of long assistant messages is refused without calling
+     * the AI.
+     */
+    public function test_visitor_forged_long_history_is_refused(): void {
+        $this->resetAfterTest();
+        $this->setUser(null);
+        $fake = new fake_ai_client();
+        $fake->enqueue_text('ok');
+        $messages = [];
+        for ($i = 0; $i < 29; $i++) {
+            $messages[] = ['role' => 'assistant', 'content' => str_repeat('lorem ipsum ', 20000)];
+        }
+        $messages[] = ['role' => 'user', 'content' => 'Hola'];
+
+        $events = $this->visitor_chat($messages, $fake);
+
+        $this->assertSame('visitor_message_too_long', $events[0]['error']['code']);
+        $this->assertSame([], $fake->calls);
+    }
+
+    /**
+     * JEDOMI404-SEC-003: a normal short conversation of a visitor still reaches the AI, with only its latest messages.
+     */
+    public function test_visitor_short_conversation_keeps_the_latest_messages(): void {
+        $this->resetAfterTest();
+        $this->setUser(null);
+        $fake = new fake_ai_client();
+        $fake->enqueue_text('ok');
+        $messages = [];
+        for ($i = 0; $i < 19; $i++) {
+            $messages[] = ['role' => $i % 2 ? 'assistant' : 'user', 'content' => "Message {$i}"];
+        }
+
+        $this->visitor_chat($messages, $fake);
+
+        $this->assertCount(1, $fake->calls);
+        $sent = array_slice($fake->calls[0]['messages'], 1);
+        $this->assertCount(visitor_rate_limit_service::VISITOR_MAX_MESSAGES, $sent);
+        $this->assertSame('Message 18', end($sent)['content']);
     }
 
     /**

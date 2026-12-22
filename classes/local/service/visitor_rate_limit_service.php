@@ -54,6 +54,15 @@ final class visitor_rate_limit_service {
     /** @var int Highest message length accepted. */
     public const MAX_CHARS_CEILING = 4000;
 
+    /**
+     * @var int Characters of the whole history a visitor sends, questions and answers together, as a multiple of the
+     *      characters of a message (JEDOMI404-SEC-003): the browser sends the answers back, so they are bounded too.
+     */
+    public const VISITOR_HISTORY_FACTOR = 10;
+
+    /** @var int Latest messages of a visitor kept for the AI (JEDOMI404-SEC-003). */
+    public const VISITOR_MAX_MESSAGES = 12;
+
     /** @var int Window of the session and address limits, in seconds. */
     public const WINDOW_SECONDS = 3600;
 
@@ -150,21 +159,62 @@ final class visitor_rate_limit_service {
             if (!is_array($message) || ($message['role'] ?? '') !== 'user') {
                 continue;
             }
-            $content = $message['content'] ?? '';
-            $text = '';
-            if (is_string($content)) {
-                $text = $content;
-            } else if (is_array($content)) {
-                foreach ($content as $part) {
-                    $text .= is_array($part) && is_string($part['text'] ?? null) ? $part['text'] : '';
-                }
-            }
-            if (\core_text::strlen($text) > $max) {
+            if (\core_text::strlen(self::text_of($message)) > $max) {
                 return ['code' => 'visitor_message_too_long',
                     'message' => get_string('chat_error_visitor_too_long', 'local_jedomi', $max)];
             }
         }
         return null;
+    }
+
+    /**
+     * Refusal for a conversation whose messages, questions and answers together, are longer than VISITOR_HISTORY_FACTOR
+     * times the maximum of a message (JEDOMI404-SEC-003): the browser sends the history back, so forged long answers
+     * would otherwise reach the AI.
+     *
+     * @param array $messages Messages of the browser: role and content (text or list of parts).
+     * @return array|null Null when the history fits; otherwise ['code' => 'visitor_message_too_long', 'message' => string].
+     */
+    public static function history_too_long_refusal(array $messages): ?array {
+        $total = 0;
+        foreach ($messages as $message) {
+            $total += is_array($message) ? \core_text::strlen(self::text_of($message)) : 0;
+        }
+        if ($total <= self::max_chars() * self::VISITOR_HISTORY_FACTOR) {
+            return null;
+        }
+        return ['code' => 'visitor_message_too_long',
+            'message' => get_string('chat_error_visitor_history_too_long', 'local_jedomi')];
+    }
+
+    /**
+     * Latest VISITOR_MAX_MESSAGES messages of a visitor (JEDOMI404-SEC-003).
+     *
+     * @param array $messages Messages of the browser, oldest first.
+     * @return array
+     */
+    public static function latest_messages(array $messages): array {
+        return array_slice($messages, -self::VISITOR_MAX_MESSAGES);
+    }
+
+    /**
+     * Text of a message: its content, or the texts of its parts.
+     *
+     * @param array $message Message with a role and a content.
+     * @return string
+     */
+    private static function text_of(array $message): string {
+        $content = $message['content'] ?? '';
+        if (is_string($content)) {
+            return $content;
+        }
+        $text = '';
+        if (is_array($content)) {
+            foreach ($content as $part) {
+                $text .= is_array($part) && is_string($part['text'] ?? null) ? $part['text'] : '';
+            }
+        }
+        return $text;
     }
 
     /**

@@ -135,6 +135,8 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - The query guard refuses, for every user including site administrators, a query that reads whole rows of a table,
   which carried the columns it refuses by name such as the password hash: `row_to_json` and the other JSON and XML
   exports of rows, tables or queries, a table alias used alone as a value and `ROW(u.*)`
+- The chat of a visitor keeps only the latest 12 messages and refuses a history, questions and answers together,
+  longer than 10 times the maximum length of a visitor message, so forged long answers no longer reach the AI
 
 ### Upgrade notes
 

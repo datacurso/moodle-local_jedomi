@@ -131,4 +131,42 @@ final class visitor_rate_limit_service_test extends \advanced_testcase {
         $this->assertSame('visitor_message_too_long', visitor_rate_limit_service::too_long_refusal($parts)['code']);
         $this->assertNull(visitor_rate_limit_service::too_long_refusal([['role' => 'user', 'content' => 'éééééééééé']]));
     }
+
+    /**
+     * JEDOMI404-SEC-003: the whole history a visitor sends, questions and answers, is bounded by a multiple of the
+     * maximum length of a question.
+     */
+    public function test_history_length(): void {
+        set_config('visitor_max_chars', '10', 'local_jedomi');
+        $bound = 10 * visitor_rate_limit_service::VISITOR_HISTORY_FACTOR;
+        $fits = [
+            ['role' => 'assistant', 'content' => str_repeat('a', $bound - 10)],
+            ['role' => 'user', 'content' => [['type' => 'text', 'text' => '0123456789']]],
+        ];
+        $this->assertNull(visitor_rate_limit_service::history_too_long_refusal($fits));
+
+        $over = [
+            ['role' => 'assistant', 'content' => str_repeat('a', $bound - 9)],
+            ['role' => 'user', 'content' => '0123456789'],
+        ];
+        $refusal = visitor_rate_limit_service::history_too_long_refusal($over);
+        $this->assertSame('visitor_message_too_long', $refusal['code']);
+        $this->assertSame(get_string('chat_error_visitor_history_too_long', 'local_jedomi'), $refusal['message']);
+    }
+
+    /**
+     * JEDOMI404-SEC-003: only the latest messages of a visitor are kept.
+     */
+    public function test_latest_messages(): void {
+        $messages = [];
+        for ($i = 0; $i < 30; $i++) {
+            $messages[] = ['role' => $i % 2 ? 'assistant' : 'user', 'content' => "m{$i}"];
+        }
+
+        $kept = visitor_rate_limit_service::latest_messages($messages);
+
+        $this->assertCount(visitor_rate_limit_service::VISITOR_MAX_MESSAGES, $kept);
+        $this->assertSame(array_slice($messages, -visitor_rate_limit_service::VISITOR_MAX_MESSAGES), $kept);
+        $this->assertSame($messages[29], end($kept));
+    }
 }
