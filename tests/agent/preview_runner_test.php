@@ -673,4 +673,34 @@ final class preview_runner_test extends \advanced_testcase {
         $this->assertTrue($DB->record_exists('local_jedomi_agent_cache', ['id' => $recent]));
         $this->assertTrue($DB->record_exists('local_jedomi_agent_cache', ['id' => $agentresult]));
     }
+
+    /**
+     * JEDOMI404-SEC-014: in the preview, the instruction and the name of the course reach the AI anonymised with the
+     * placeholders of the run, and the answer shown gets the real name back.
+     */
+    public function test_preview_instruction_and_course_name_reach_the_ai_anonymised(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('anonymization_level', 'basic', 'local_jedomi');
+        $this->getDataGenerator()->create_user(['firstname' => 'Wilfrido', 'lastname' => 'Bustamante']);
+        $course = $this->getDataGenerator()->create_course(['fullname' => 'Tutoring with Wilfrido Bustamante']);
+        $fake = new fake_ai_client();
+        $fake->enqueue_text('Summary for [person_1].');
+        client::set_instance_for_testing($fake);
+
+        $preview = preview_runner::run(
+            'Write a summary about Wilfrido Bustamante',
+            (int) get_admin()->id,
+            'course',
+            (int) \context_course::instance($course->id)->id
+        );
+
+        $this->assertTrue($preview['ok']);
+        $sent = json_encode($fake->calls[0]['messages'], JSON_UNESCAPED_UNICODE);
+        $this->assertStringNotContainsString('Wilfrido', $sent);
+        $this->assertStringNotContainsString('Bustamante', $sent);
+        $this->assertStringContainsString('[person_1]', (string) $fake->calls[0]['messages'][1]['content']);
+        $this->assertStringContainsString('Tutoring with [person_', (string) $fake->calls[0]['messages'][0]['content']);
+        $this->assertStringContainsString('Summary for Wilfrido', $preview['answer']);
+    }
 }

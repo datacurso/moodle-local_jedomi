@@ -120,7 +120,11 @@ class preview_runner {
             return ['ok' => false, 'error' => get_string('agent_invalid_context_excluded', 'local_jedomi'),
                 'error_code' => 'course_excluded'];
         }
-        [, $system, $tools] = agent_runner::run_conditions($userid, $contexttype, $contextid);
+        // As in the scheduled run, personal data reaches the AI anonymised with the level of the Privacy tab: the
+        // instruction, the course name and the tool results get the placeholders of this anonymiser, and the arguments
+        // the AI proposes and what the preview shows get the real values back (JEDOMI404-SEC-014).
+        $anonymizer = new anonymizer();
+        [, $system, $tools] = agent_runner::run_conditions($userid, $contexttype, $contextid, $anonymizer);
         // The tools run with the permissions of the user, as in the scheduled run of the agent; the profiler records
         // their queries as a preview (of the agent being edited, if any), never as a run of the agent.
         $executor = new tool_executor($agentid, $userid, 'preview');
@@ -128,7 +132,7 @@ class preview_runner {
 
         $messages = [
             $system,
-            ['role' => 'user', 'content' => $prompt],
+            ['role' => 'user', 'content' => agent_runner::anonymised_instruction($anonymizer, $prompt)],
         ];
 
         // ... ── Check agent cache ─────────────────────────────────────────────────
@@ -153,9 +157,6 @@ class preview_runner {
         $toolcallcounts = [];
         $loopbroken = false;
         $content = '';
-        // As in the scheduled run, personal data returned by the tools reaches the AI anonymised with the level of the
-        // Privacy tab; the arguments it proposes and what the preview shows get the real values back.
-        $anonymizer = new anonymizer();
         // As in the scheduled run, tool results reach the AI as untrusted data.
         $untrusted = new \local_jedomi\local\untrusted();
 

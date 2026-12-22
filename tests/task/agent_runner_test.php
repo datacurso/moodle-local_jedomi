@@ -1519,6 +1519,37 @@ final class agent_runner_test extends \advanced_testcase {
     }
 
     /**
+     * JEDOMI404-SEC-014: the instruction of the agent and the name of its course reach the AI anonymised with the
+     * placeholders of the run, and the answer delivered to the creator gets the real name back.
+     */
+    public function test_agent_instruction_and_course_name_reach_the_ai_anonymised(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('anonymization_level', 'basic', 'local_jedomi');
+        $this->getDataGenerator()->create_user(['firstname' => 'Wilfrido', 'lastname' => 'Bustamante']);
+        $course = $this->getDataGenerator()->create_course(['fullname' => 'Tutoring with Wilfrido Bustamante']);
+        $agent = $this->create_due_agent((int) get_admin()->id);
+        $agent->prompt = 'Write a summary about Wilfrido Bustamante';
+        $agent->context_type = 'course';
+        $agent->context_id = (int) \context_course::instance($course->id)->id;
+        $DB->update_record('local_jedomi_agents', $agent);
+        $fake = new fake_ai_client();
+        $fake->enqueue_text('Summary for [person_1].');
+        client::set_instance_for_testing($fake);
+
+        $this->run_task();
+
+        $this->assertCount(1, $fake->calls);
+        $sent = json_encode($fake->calls[0]['messages'], JSON_UNESCAPED_UNICODE);
+        $this->assertStringNotContainsString('Wilfrido', $sent);
+        $this->assertStringNotContainsString('Bustamante', $sent);
+        $this->assertStringContainsString('[person_1]', (string) $fake->calls[0]['messages'][1]['content']);
+        $this->assertStringContainsString('Tutoring with [person_', (string) $fake->calls[0]['messages'][0]['content']);
+        $result = (string) $DB->get_field('local_jedomi_agents', 'lastresult', ['id' => $agent->id]);
+        $this->assertStringContainsString('Summary for Wilfrido', $result);
+    }
+
+    /**
      * JEDOMI-SEC-001: an approved write to a user outside the course of the agent is rejected and not held.
      */
     public function test_approved_write_out_of_scope_is_rejected(): void {

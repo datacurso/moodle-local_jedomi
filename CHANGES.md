@@ -147,6 +147,9 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
   owner approved are cleared, so they no longer run without confirmation for an instruction the owner did not write
 - The agent previews kept in the agent cache are exported and deleted with the data of the user who ran them, the export
   of the agent results includes their plan of tools, and the daily purge task removes the previews older than 7 days
+- The instruction of a scheduled agent and the name of its course reach the AI anonymised with the placeholders of the
+  run, in the scheduled run and in the agent preview, as the help of the anonymisation level says; the answer still gets
+  the real values back
 
 ### Upgrade notes
 
