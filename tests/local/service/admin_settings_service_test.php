@@ -318,6 +318,38 @@ final class admin_settings_service_test extends \advanced_testcase {
     }
 
     /**
+     * JEDOMI404-SEC-015: the privacy notice settings are saved and read back, the switch is on when never saved, and a
+     * policy address that is not http or https is not stored.
+     *
+     * @return void
+     */
+    public function test_save_privacy_notice_settings(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $this->assertSame(
+            ['privacy_notice_enabled' => 1, 'privacy_notice_text' => '', 'privacy_policy_url' => ''],
+            admin_settings_service::get_privacy_notice_settings()
+        );
+
+        admin_settings_service::save_privacy_notice_settings(false, '  Our notice.  ', 'https://example.com/policy');
+        $this->assertSame(
+            [
+                'privacy_notice_enabled' => 0,
+                'privacy_notice_text' => 'Our notice.',
+                'privacy_policy_url' => 'https://example.com/policy',
+            ],
+            admin_settings_service::get_privacy_notice_settings()
+        );
+
+        admin_settings_service::save_privacy_notice_settings(true, '', 'javascript:alert(1)');
+        $this->assertSame(
+            ['privacy_notice_enabled' => 1, 'privacy_notice_text' => '', 'privacy_policy_url' => ''],
+            admin_settings_service::get_privacy_notice_settings()
+        );
+    }
+
+    /**
      * MDL-UNIT-010: an unknown anonymization level is never stored; "basic" is kept instead.
      *
      * @return void

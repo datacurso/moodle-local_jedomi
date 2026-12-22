@@ -154,4 +154,32 @@ final class webhook_tool_log_test extends \advanced_testcase {
             $this->assertStringNotContainsString($marker, $log);
         }
     }
+
+    /**
+     * JEDOMI404-SEC-016: an answer that looks like a tool call but cannot be read is reported with its length and the
+     * class of the problem only, never with its text, which may hold personal data.
+     */
+    public function test_unparseable_tool_call_is_reported_without_its_text(): void {
+        $this->ai->enqueue_text('TOOL_CALL: lookup PRIVATE-ANSWER-MARKER of the student');
+
+        $this->say('Find the student');
+
+        $messages = array_map(static fn($debug): string => (string) $debug->message, $this->getDebuggingMessages());
+        $this->resetDebugging();
+        $reported = array_values(array_filter($messages, static fn(string $m): bool => str_contains($m, 'unparseable')));
+        $this->assertCount(1, $reported);
+        $this->assertStringNotContainsString('PRIVATE-ANSWER-MARKER', $reported[0]);
+        $this->assertStringContainsString('length=', $reported[0]);
+    }
+
+    /**
+     * JEDOMI404-SEC-016: a fatal error of the webhook is logged with its type, file name and line only, never with its
+     * message or the full path of the file.
+     */
+    public function test_fatal_error_is_logged_without_its_message_or_folder(): void {
+        $line = webhook_handler::fatal_log_line(['type' => E_ERROR, 'message' => 'Allowed memory of PRIVATE-MARKER',
+            'file' => '/var/www/html/local/jedomi/classes/telegram/webhook_handler.php', 'line' => 42]);
+
+        $this->assertSame('FATAL: type=1 in webhook_handler.php:42', $line);
+    }
 }

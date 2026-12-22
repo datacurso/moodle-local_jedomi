@@ -647,4 +647,89 @@ final class preview_runner_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('course_categories', ['name' => 'Preview category']));
         $this->assertSame('confirmation_required', $result['profiler'][0]['error'] ?? null);
     }
+
+    /**
+     * JEDOMI404-SEC-012: the daily purge task removes the agent previews older than PREVIEW_CACHE_TTL and keeps the
+     * recent ones and the results of real agents, whatever their age.
+     */
+    public function test_purge_task_expires_old_agent_previews(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $old = time() - preview_runner::PREVIEW_CACHE_TTL - HOURSECS;
+        $row = static fn(int $agentid, int $timecreated): int => (int) $DB->insert_record(
+            'local_jedomi_agent_cache',
+            (object) ['agentid' => $agentid, 'context_hash' => uniqid(), 'result_json' => '{"userid":2}',
+                'timecreated' => $timecreated]
+        );
+        $expired = $row(0, $old);
+        $recent = $row(0, time() - HOURSECS);
+        $agentresult = $row(42, $old);
+
+        ob_start();
+        (new \local_jedomi\task\purge_query_profiler())->execute();
+        ob_end_clean();
+
+        $this->assertFalse($DB->record_exists('local_jedomi_agent_cache', ['id' => $expired]));
+        $this->assertTrue($DB->record_exists('local_jedomi_agent_cache', ['id' => $recent]));
+        $this->assertTrue($DB->record_exists('local_jedomi_agent_cache', ['id' => $agentresult]));
+    }
+
+    /**
+     * JEDOMI404-SEC-014: in the preview, the instruction and the name of the course reach the AI anonymised with the
+     * placeholders of the run, and the answer shown gets the real name back.
+     */
+    public function test_preview_instruction_and_course_name_reach_the_ai_anonymised(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('anonymization_level', 'basic', 'local_jedomi');
+        $this->getDataGenerator()->create_user(['firstname' => 'Wilfrido', 'lastname' => 'Bustamante']);
+        $course = $this->getDataGenerator()->create_course(['fullname' => 'Tutoring with Wilfrido Bustamante']);
+        $fake = new fake_ai_client();
+        $fake->enqueue_text('Summary for [person_1].');
+        client::set_instance_for_testing($fake);
+
+        $preview = preview_runner::run(
+            'Write a summary about Wilfrido Bustamante',
+            (int) get_admin()->id,
+            'course',
+            (int) \context_course::instance($course->id)->id
+        );
+
+        $this->assertTrue($preview['ok']);
+        $sent = json_encode($fake->calls[0]['messages'], JSON_UNESCAPED_UNICODE);
+        $this->assertStringNotContainsString('Wilfrido', $sent);
+        $this->assertStringNotContainsString('Bustamante', $sent);
+        $this->assertStringContainsString('[person_1]', (string) $fake->calls[0]['messages'][1]['content']);
+        $this->assertStringContainsString('Tutoring with [person_', (string) $fake->calls[0]['messages'][0]['content']);
+        $this->assertStringContainsString('Summary for Wilfrido', $preview['answer']);
+    }
+
+    /**
+     * JEDOMI404-SEC-009: the preview refuses a context its user cannot access and an agent they cannot manage, before
+     * calling the AI.
+     */
+    public function test_preview_refuses_an_inaccessible_context_or_an_agent_of_another_user(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $manager = $generator->create_user();
+        $generator->role_assign('manager', $manager->id);
+        $course = $generator->create_course();
+        $student = $generator->create_and_enrol($course, 'student');
+        $foreign = \local_jedomi\agent\agent_manager::create_agent((object) ['userid' => (int) get_admin()->id,
+            'prompt' => 'Admin report', 'schedule_cron' => '0 8 * * *']);
+        $fake = new fake_ai_client();
+        client::set_instance_for_testing($fake);
+        $this->setUser($student);
+
+        $admincontext = (int) \context_user::instance((int) get_admin()->id)->id;
+        $context = preview_runner::run('Course report', (int) $student->id, 'user', $admincontext);
+        $this->setUser($manager);
+        $agent = preview_runner::run('Report', (int) $manager->id, 'site', null, $foreign);
+
+        $this->assertFalse($context['ok']);
+        $this->assertSame('context_denied', $context['error_code']);
+        $this->assertFalse($agent['ok']);
+        $this->assertSame('agent_denied', $agent['error_code']);
+        $this->assertSame([], $fake->calls);
+    }
 }

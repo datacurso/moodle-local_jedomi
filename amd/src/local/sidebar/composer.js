@@ -26,6 +26,7 @@ import {clearFile, clearImage, fileInfo, uploadErrorMessage} from './attachments
 import {runChat} from './chat';
 import {g} from './dom';
 import {addMessage} from './messages';
+import {privacyPending} from './privacy_notice';
 import {cfg, state} from './state';
 
 // Mark the message as being prepared while a file is read: the send button is disabled and the message field shows
@@ -125,7 +126,8 @@ export const sendMessage = async() => {
     const sendBtn = g('jedomi-send');
     const text = input?.value.trim() || '';
 
-    if ((!text && !state.pendingImage && !state.pendingFiles.length) || state.sending) {
+    // Nothing is sent before the privacy notice is accepted; the server refuses it too.
+    if (privacyPending() || (!text && !state.pendingImage && !state.pendingFiles.length) || state.sending) {
         return;
     }
 

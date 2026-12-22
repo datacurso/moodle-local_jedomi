@@ -134,10 +134,12 @@ class write_guard {
      * @param callable $execute Runs the tool and returns its result: function(?array $args = null): string. An approved
      *     web service write is run with the canonical arguments whose params are the validated parameters that were
      *     checked; any other call gets no arguments and runs as the model asked.
+     * @param bool $personal Whether the arguments the AI wrote carry personal data of the run as placeholders in a text:
+     *     an approved write that carries them is held for the creator, never run unattended (JEDOMI404-SEC-004).
      * @return string Tool result for the AI.
      * @throws write_cap_exceeded When this approved write would exceed the cap of approved writes or of recipients.
      */
-    public function run(string $tool, array $args, callable $execute): string {
+    public function run(string $tool, array $args, callable $execute, bool $personal = false): string {
         [$tool, $args] = pending_action_service::normalise($tool, $args);
         $severity = pending_action_service::severity($tool, $args);
         if ($severity === null) {
@@ -176,6 +178,10 @@ class write_guard {
         }
         if ($scope['status'] === write_scope::UNKNOWN) {
             return $this->hold($tool, $args, 'scope not verified');
+        }
+        if ($personal) {
+            // Content the agent read may ask it to send other people's data to a recipient in scope: the creator decides.
+            return $this->hold($tool, $args, 'carries personal data of the run');
         }
 
         $fingerprint = self::fingerprint($function, $params);

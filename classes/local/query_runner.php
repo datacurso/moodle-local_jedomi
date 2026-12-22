@@ -172,6 +172,10 @@ class query_runner {
             // the query and its parameters, which the debug info of the exception repeats.
             throw new \moodle_exception($code, 'local_jedomi', '', null, self::database_message($e));
         } catch (\Exception $e) {
+            if ($e instanceof \moodle_exception && $e->errorcode === 'sql_database_unsupported') {
+                // Refused before reaching the database, with its own clear message.
+                throw $e;
+            }
             if ($e instanceof \moodle_exception && $e->errorcode === 'sql_construct_rejected') {
                 // A limit that cannot be capped: refused before reaching the database.
                 \local_jedomi_log(sprintf(
@@ -208,6 +212,20 @@ class query_runner {
     }
 
     /**
+     * Refuse a query on a database whose time limit Jedomi cannot set (JEDOMI404-SEC-016): on SQL Server or Oracle a
+     * query could run without an end.
+     *
+     * @param string $variant Database variant (see db_variant()).
+     * @return void
+     * @throws \moodle_exception sql_database_unsupported.
+     */
+    public static function require_time_limit(string $variant): void {
+        if (!in_array($variant, ['mysql', 'mariadb', 'postgres'], true)) {
+            throw new \moodle_exception('sql_database_unsupported', 'local_jedomi');
+        }
+    }
+
+    /**
      * Run a read query with a time limit and read at most the given number of rows from the database.
      *
      * It does not check the query: the caller runs sql_guard first. The time limit only applies to this query and
@@ -225,6 +243,7 @@ class query_runner {
         global $DB;
 
         $variant = self::db_variant();
+        self::require_time_limit($variant);
         $query = self::bounded_query($sql, $variant, $timeoutms, $maxrows + 1);
         if ($query === null) {
             throw new \moodle_exception('sql_construct_rejected', 'local_jedomi');

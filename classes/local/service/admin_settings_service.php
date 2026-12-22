@@ -227,6 +227,35 @@ class admin_settings_service {
     }
 
     /**
+     * Settings of the privacy notice of the Privacy tab (JEDOMI404-SEC-015). The notice is on when never saved.
+     *
+     * @return array{privacy_notice_enabled: int, privacy_notice_text: string, privacy_policy_url: string}
+     */
+    public static function get_privacy_notice_settings(): array {
+        return [
+            'privacy_notice_enabled' => privacy_notice_service::is_enabled() ? 1 : 0,
+            'privacy_notice_text' => trim((string) get_config('local_jedomi', 'privacy_notice_text')),
+            'privacy_policy_url' => privacy_notice_service::policy_url(),
+        ];
+    }
+
+    /**
+     * Save the privacy notice settings of the Privacy tab (JEDOMI404-SEC-015), with a row in the config log of Moodle
+     * when a value changes. An empty text means the default language string; a policy address that is not http or https
+     * is stored empty.
+     *
+     * @param bool $enabled Whether the notice must be accepted before the chat.
+     * @param string $text Text of the notice (plain text with simple Markdown), or '' for the default one.
+     * @param string $url Address of the data processing policy, or ''.
+     * @return void
+     */
+    public static function save_privacy_notice_settings(bool $enabled, string $text, string $url): void {
+        self::save_logged('privacy_notice_enabled', $enabled ? '1' : '0');
+        self::save_logged('privacy_notice_text', trim($text));
+        self::save_logged('privacy_policy_url', privacy_notice_service::clean_url($url));
+    }
+
+    /**
      * Roles of the site that can use Jedomi, in sort order, with their display name.
      *
      * The guest role and the role of authenticated users on the site home are left out: guests never use Jedomi and the

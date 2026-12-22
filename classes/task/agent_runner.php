@@ -69,9 +69,16 @@ class agent_runner extends \core\task\scheduled_task {
      * @param int $userid Agent creator.
      * @param string $contexttype Context type of the agent (site, course, category or user).
      * @param int|null $contextid Id of the Moodle context of the agent (for a course agent, the course context).
+     * @param \local_jedomi\local\anonymizer|null $anonymizer Anonymiser of the run: the course name reaches the AI with
+     *     its placeholders (JEDOMI404-SEC-014); null keeps it as it is.
      * @return array{0: string, 1: array, 2: array} Role, system message and tool definitions.
      */
-    public static function run_conditions(int $userid, string $contexttype, ?int $contextid): array {
+    public static function run_conditions(
+        int $userid,
+        string $contexttype,
+        ?int $contextid,
+        ?\local_jedomi\local\anonymizer $anonymizer = null
+    ): array {
         $role = \local_jedomi_get_user_role_for_user($userid);
         // The agent stores the id of its Moodle context; the instructions need the course that context belongs to.
         $course = null;
@@ -85,14 +92,28 @@ class agent_runner extends \core\task\scheduled_task {
         $spt = [
             'course_id' => $course ? (int) $course->id : 0,
         ];
+        $coursename = $course ? format_string($course->fullname, true, ['context' => $coursecontext]) : '';
         $context = [
             'location' => $contexttype !== '' ? $contexttype : 'site',
-            'course_name' => $course ? format_string($course->fullname, true, ['context' => $coursecontext]) : '',
+            'course_name' => $anonymizer && $coursename !== '' ? $anonymizer->anonymize_text($coursename) : $coursename,
             'output' => 'telegram',
             'channel' => 'agent',
         ];
         $system = \local_jedomi\proxy\system_message::build($role, $spt, $context);
         return [$role, $system, \local_jedomi_get_tool_definitions($role, $userid, 'agent')];
+    }
+
+    /**
+     * Instruction of an agent as the AI receives it: anonymised with the placeholders of the run, as the messages of the
+     * web chat are (JEDOMI404-SEC-014).
+     *
+     * @param \local_jedomi\local\anonymizer $anonymizer Anonymiser of the run.
+     * @param string $prompt Instruction of the agent.
+     * @return string
+     */
+    public static function anonymised_instruction(\local_jedomi\local\anonymizer $anonymizer, string $prompt): string {
+        $messages = $anonymizer->anonymize_messages([['role' => 'user', 'content' => $prompt]]);
+        return (string) $messages[0]['content'];
     }
 
     /**
@@ -343,6 +364,17 @@ class agent_runner extends \core\task\scheduled_task {
                     continue;
                 }
 
+                // ... ── 1b) Does the creator still have the capability to manage agents? ──
+                // A creator who lost it cannot create or edit agents any more, so their agents do not run either
+                // (JEDOMI404-SEC-009). The run is skipped until the next scheduled hour and the agent stays enabled.
+                if (!has_capability('local/jedomi:manageagents', \context_system::instance(), $creator)) {
+                    mtrace("[AGENT] {$agentlabel} — creator {$creatorref} cannot manage agents — SKIPPED");
+                    \local_jedomi_log("[AGENT] {$agentlabel} — creator {$creatorref} cannot manage agents — SKIPPED");
+                    self::skip_until_next_run($agent, 'agent_skipped_capability');
+                    $fail++;
+                    continue;
+                }
+
                 // ... ── 2) Does the creator still have access to the agent context? ──
                 if (
                     !empty($agent->context_type) && $agent->context_type !== 'site'
@@ -396,11 +428,17 @@ class agent_runner extends \core\task\scheduled_task {
                 $contexthash = hash('sha256', serialize($contextdata));
 
                 // ... ── Pre-cache init (needed by both cache hit and miss paths) ──
+                // Personal data reaches the AI anonymised with the level of the Privacy tab: the instruction, the
+                // course name and the tool results get the placeholders of this anonymiser, and the arguments the AI
+                // proposes and its answer get the real values back from the same map (JEDOMI404-SEC-014).
+                $anonymizer = new \local_jedomi\local\anonymizer();
                 [, $system, $tools] = self::run_conditions(
                     (int) ($agent->userid ?? 0),
                     (string) ($agent->context_type ?? 'site'),
-                    isset($agent->context_id) ? (int) $agent->context_id : null
+                    isset($agent->context_id) ? (int) $agent->context_id : null,
+                    $anonymizer
                 );
+                $instruction = self::anonymised_instruction($anonymizer, (string) $agent->prompt);
 
                 // Every tool of this agent runs with the permissions of its creator, from the first run and
                 // whatever agent ran before it in the same cycle.
@@ -427,7 +465,6 @@ class agent_runner extends \core\task\scheduled_task {
                     \local_jedomi_log("[AGENT] {$agentlabel} — cache HIT plan ({$contexthash}) — replaying tools");
 
                     // Re-execute all tools from plan; the AI gets their results anonymised.
-                    $replayanonymizer = new \local_jedomi\local\anonymizer();
                     $freshresults = [];
                     $replayfailed = false;
                     foreach ($cachedplan['plan'] as $step) {
@@ -457,7 +494,7 @@ class agent_runner extends \core\task\scheduled_task {
                         }
                         $freshresults[] = [
                             'tool' => $step['tool'],
-                            'result' => $replayanonymizer->anonymize_tool_result($toolresult),
+                            'result' => $anonymizer->anonymize_tool_result($toolresult),
                         ];
                     }
 
@@ -477,7 +514,7 @@ class agent_runner extends \core\task\scheduled_task {
                             $system,
                             [
                                 'role' => 'user',
-                                'content' => $agent->prompt . "\n\n" . $datactx,
+                                'content' => $instruction . "\n\n" . $datactx,
                             ],
                         ];
 
@@ -501,7 +538,7 @@ class agent_runner extends \core\task\scheduled_task {
                         $finalcontent = trim(preg_replace(
                             '/(?:TOOL_CALL|call):\s*\w+\s*\n.*?\nEND_TOOL_CALL[^\n]*/si',
                             '',
-                            $replayanonymizer->restore((string) $replayanswer['content'])
+                            $anonymizer->restore((string) $replayanswer['content'])
                         ));
                         if ($finalcontent === '') {
                             throw new \local_jedomi\agent\run_failure(get_string('agent_error_empty_answer', 'local_jedomi'));
@@ -521,7 +558,7 @@ class agent_runner extends \core\task\scheduled_task {
                     // ... ── Build messages (same rich context as web chat) ──────
                     $messages = [
                         $system,
-                        ['role' => 'user', 'content' => $agent->prompt],
+                        ['role' => 'user', 'content' => $instruction],
                     ];
 
                     // ... ── Multi-turn AI loop ───────────────────────────────────
@@ -534,9 +571,6 @@ class agent_runner extends \core\task\scheduled_task {
                     // later), and an answer without text is asked again once.
                     $toolerrors = new \local_jedomi\local\repeated_tool_error();
                     $retriedempty = false;
-                    // Personal data returned by the tools reaches the AI anonymised with the level of the Privacy
-                    // tab; the arguments it proposes and the final answer get the real values back.
-                    $anonymizer = new \local_jedomi\local\anonymizer();
 
                     for ($round = 1; $round <= self::MAX_TOOL_ITERATIONS; $round++) {
                         $totalrounds = $round;
@@ -667,7 +701,9 @@ class agent_runner extends \core\task\scheduled_task {
                                         static fn(?array $checked = null): string => $executor->execute(
                                             $funcname,
                                             $checked === null ? $funcargs : json_encode($checked, JSON_UNESCAPED_UNICODE)
-                                        )
+                                        ),
+                                        // The arguments as the AI wrote them tell the personal data it puts in the write.
+                                        $anonymizer->carries_personal_data($realargs)
                                     );
                                 } else {
                                     // A tool that is not offered to the role of the creator is rejected, never held.

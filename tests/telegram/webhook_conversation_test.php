@@ -1275,4 +1275,58 @@ final class webhook_conversation_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('local_jedomi_agents', ['id' => $second]), 'The one left runs');
         $this->assertSame(0, $DB->count_records('local_jedomi_telegram_pending_actions'));
     }
+
+    /**
+     * JEDOMI404-SEC-006: a held action another request is already confirming is not run a second time.
+     */
+    public function test_action_claimed_by_another_request_does_not_run_again(): void {
+        global $CFG, $DB;
+        // A lock factory whose locks also hold inside one PHP process, as two workers see them.
+        $CFG->lock_factory = '\\core\\lock\\db_record_lock_factory';
+        [, $course, , $callbackid] = $this->held_rename_by_category_teacher('779000095');
+        $pending = $DB->get_record('local_jedomi_telegram_pending_actions', ['callbackid' => $callbackid], '*', MUST_EXIST);
+        $other = \core\lock\lock_config::get_lock_factory('local_jedomi')->get_lock('tpa_' . $pending->id, 0);
+        $this->assertNotFalse($other);
+
+        try {
+            $confirm = new \ReflectionMethod(webhook_handler::class, 'resolve_held_action');
+            $confirm->setAccessible(true);
+            $mode = new \ReflectionClassConstant(webhook_handler::class, 'RESOLVE_KEYWORD');
+            $message = $confirm->invoke(null, '779000095', $callbackid, $mode->getValue());
+        } finally {
+            $other->release();
+        }
+
+        $this->assertSame(get_string('pending_action_not_found', 'local_jedomi'), $message);
+        $this->assertSame('Original name', $DB->get_field('course', 'fullname', ['id' => $course->id]));
+        $this->assertTrue($DB->record_exists('local_jedomi_telegram_pending_actions', ['id' => $pending->id]));
+    }
+
+    /**
+     * JEDOMI404-SEC-008: linking an account to a new chat unlinks the previous chat with its conversation and held
+     * actions, and tells that chat.
+     */
+    public function test_linking_another_chat_unlinks_and_tells_the_previous_one(): void {
+        global $DB;
+        $user = $this->fresh_user();
+        $this->link((int) $user->id, '779100011');
+        $DB->insert_record('local_jedomi_telegram_sessions', (object) ['chatid' => '779100011', 'messages' => '[]',
+            'lastactivity' => time()]);
+
+        $this->say('779100012', '/start ' . manager::generate_link_code((int) $user->id));
+
+        $this->assertSame(['779100012'], array_values($DB->get_fieldset_select(
+            'local_jedomi_telegram_links',
+            'chatid',
+            'userid = ?',
+            [$user->id]
+        )));
+        $this->assertFalse($DB->record_exists('local_jedomi_telegram_sessions', ['chatid' => '779100011']));
+        $notices = array_values(array_filter(
+            $this->telegram->sent,
+            static fn(array $message): bool => (string) $message['chatid'] === '779100011'
+        ));
+        $this->assertCount(1, $notices);
+        $this->assertSame(get_string('telegram_msg_linked_elsewhere', 'local_jedomi'), $notices[0]['text']);
+    }
 }

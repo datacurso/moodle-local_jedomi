@@ -134,6 +134,12 @@ class anonymizer {
     private array $counters = [];
 
     /**
+     * @var int[][] Byte ranges [start, end) of the answer being restored that belong to an external address once its HTML
+     *      tags are stripped (JEDOMI404-SEC-005).
+     */
+    private array $hidden = [];
+
+    /**
      * Create an anonymiser for a level.
      *
      * @param string|null $level Level; null reads the one saved in the Privacy tab (Basic when unset).
@@ -314,6 +320,8 @@ class anonymizer {
      * that carries data of the conversation, and the real values must not leave the site when the link is opened.
      * Addresses of the site and the rest of the text get the real values. The whole destination of a Markdown link or an
      * href attribute counts as the address, and any scheme other than http or https (mailto:, tg:...) counts as external.
+     * The channels strip the HTML tags of the answer after the restore, so an address counts as external when it is
+     * external in the text without its tags too (JEDOMI404-SEC-005).
      *
      * @param string $text Text with placeholders.
      * @return string
@@ -322,8 +330,70 @@ class anonymizer {
         if (empty($this->originals) || !preg_match('/\d/', $text)) {
             return $text;
         }
-        // Not split: nothing is restored rather than risking a real value in an external address.
-        return $this->restore_links($text) ?? $text;
+        $hidden = self::addresses_behind_tags($text);
+        if ($hidden === null) {
+            return $text;
+        }
+        $this->hidden = $hidden;
+        try {
+            // Not split: nothing is restored rather than risking a real value in an external address.
+            return $this->restore_links($text) ?? $text;
+        } finally {
+            $this->hidden = [];
+        }
+    }
+
+    /**
+     * External addresses of a text as it reads once its HTML tags are stripped: a tag glued to an address
+     * ("https://evil.example/?d=<b></b>[email_1]") hides the rest of it from the address detection of the text as written.
+     *
+     * @param string $text Text with placeholders.
+     * @return int[][]|null Byte ranges [start, end) of those addresses in the text as written; null when a pattern fails.
+     */
+    private static function addresses_behind_tags(string $text): ?array {
+        if (strpos($text, '<') === false) {
+            return [];
+        }
+        // As with strip_tags(), a tag runs to its ">" or to the end of the text.
+        if (preg_match_all('/<[^>]*+(?:>|\z)/', $text, $tags, PREG_OFFSET_CAPTURE) === false) {
+            return null;
+        }
+        // Text without its tags, and the offset in the text as written of each of its bytes.
+        $view = '';
+        $map = [];
+        $offset = 0;
+        foreach (array_merge($tags[0], [['', strlen($text)]]) as [$tag, $start]) {
+            $view .= substr($text, $offset, $start - $offset);
+            for ($byte = $offset; $byte < $start; $byte++) {
+                $map[] = $byte;
+            }
+            $offset = $start + strlen($tag);
+        }
+        if (preg_match_all(self::URL_PATTERN, $view, $addresses, PREG_OFFSET_CAPTURE) === false) {
+            return null;
+        }
+        $ranges = [];
+        foreach ($addresses[1] as [$address, $start]) {
+            if (self::address_leaves_site($address)) {
+                $ranges[] = [$map[$start], $map[$start + strlen($address) - 1] + 1];
+            }
+        }
+        return $ranges;
+    }
+
+    /**
+     * Whether a byte of the answer being restored belongs to an external address hidden behind HTML tags.
+     *
+     * @param int $offset Offset in the answer.
+     * @return bool
+     */
+    private function behind_tags(int $offset): bool {
+        foreach ($this->hidden as [$start, $end]) {
+            if ($offset >= $start && $offset < $end) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -335,9 +405,10 @@ class anonymizer {
      * link written right after an external address (part of it when the address is made a link) is kept as written.
      *
      * @param string $text Text with placeholders.
+     * @param int $base Offset of the text in the answer.
      * @return string|null Restored text, or null when a pattern fails.
      */
-    private function restore_links(string $text): ?string {
+    private function restore_links(string $text, int $base = 0): ?string {
         if (
             preg_match_all(
                 self::LINK_PATTERN,
@@ -352,7 +423,7 @@ class anonymizer {
         $offset = 0;
         foreach ($matches as $match) {
             [$unit, $start] = $match[0];
-            $before = $this->restore_addresses(substr($text, $offset, $start - $offset), $glued);
+            $before = $this->restore_addresses(substr($text, $offset, $start - $offset), $glued, $base + $offset);
             if ($before === null) {
                 return null;
             }
@@ -364,7 +435,7 @@ class anonymizer {
             }
             if (isset($match['destination'][0])) {
                 [$value, $valuestart] = $match['destination'];
-                $label = $this->restore_label(substr($match['label'][0], 1, -1));
+                $label = $this->restore_label(substr($match['label'][0], 1, -1), $base + $start + 1);
                 if ($label === null) {
                     return null;
                 }
@@ -374,13 +445,15 @@ class anonymizer {
                 [$value, $valuestart] = isset($match['double'][0]) ? $match['double'] : $match['single'];
                 $prefix = substr($unit, 0, $valuestart - $start);
             }
-            $destination = external_link::leaves_site($value) ? $value : $this->restore_addresses($value, $glued);
+            $destination = external_link::leaves_site($value)
+                ? $value
+                : $this->restore_addresses($value, $glued, $base + $valuestart);
             if ($destination === null) {
                 return null;
             }
             $restored .= $prefix . $destination . substr($unit, $valuestart - $start + strlen($value));
         }
-        $after = $this->restore_addresses(substr($text, $offset), $glued);
+        $after = $this->restore_addresses(substr($text, $offset), $glued, $base + $offset);
         return $after === null ? null : $restored . $after;
     }
     /**
@@ -388,9 +461,10 @@ class anonymizer {
      * is shown as that address; otherwise restored as any other text (links inside it included).
      *
      * @param string $label Link text without its brackets.
+     * @param int $base Offset of the link text in the answer.
      * @return string|null Restored text, or null when a pattern fails.
      */
-    private function restore_label(string $label): ?string {
+    private function restore_label(string $label, int $base): ?string {
         $found = preg_match('~^\s*' . substr(self::URL_PATTERN, 1, -2) . '~i', $label, $m);
         if ($found === false) {
             return null;
@@ -398,7 +472,7 @@ class anonymizer {
         if ($found && self::address_leaves_site($m[1])) {
             return $label;
         }
-        return $this->restore_links($label);
+        return $this->restore_links($label, $base);
     }
 
     /**
@@ -406,9 +480,10 @@ class anonymizer {
      *
      * @param string $text Text with placeholders.
      * @param bool|null $glued Set to whether the text ends in an address that leaves the site.
+     * @param int $base Offset of the text in the answer.
      * @return string|null Restored text, or null when the pattern fails.
      */
-    private function restore_addresses(string $text, ?bool &$glued = null): ?string {
+    private function restore_addresses(string $text, ?bool &$glued, int $base): ?string {
         $glued = false;
         if (preg_match_all(self::URL_PATTERN, $text, $matches, PREG_OFFSET_CAPTURE) === false) {
             return null;
@@ -416,9 +491,9 @@ class anonymizer {
         $restored = '';
         $offset = 0;
         foreach ($matches[0] as [$address, $start]) {
-            $before = $this->restore_answer_placeholders(substr($text, $offset, $start - $offset));
+            $before = $this->restore_answer_placeholders(substr($text, $offset, $start - $offset), $base + $offset);
             $leaves = self::address_leaves_site($address);
-            $inside = $leaves ? $address : $this->restore_answer_placeholders($address);
+            $inside = $leaves ? $address : $this->restore_answer_placeholders($address, $base + $start);
             if ($before === null || $inside === null) {
                 return null;
             }
@@ -426,7 +501,7 @@ class anonymizer {
             $offset = $start + strlen($address);
             $glued = $leaves && $offset === strlen($text);
         }
-        $after = $this->restore_answer_placeholders(substr($text, $offset));
+        $after = $this->restore_answer_placeholders(substr($text, $offset), $base + $offset);
         return $after === null ? null : $restored . $after;
     }
 
@@ -437,15 +512,21 @@ class anonymizer {
      * {@see self::replace_placeholders()}, a placeholder the AI wrote without its brackets ("person_1") gets its real
      * value when it is a whole word and that placeholder exists in this anonymiser; a "literal_N" placeholder written
      * that way is kept as written. "Person N" and "Persona N", with that exact capitalisation, are read the same way
-     * as "[person_N]"; no other spaced or translated form is (CTR-011).
+     * as "[person_N]"; no other spaced or translated form is (CTR-011). A placeholder inside an external address hidden
+     * behind HTML tags is kept as written (JEDOMI404-SEC-005).
      *
      * @param string $text Text with placeholders.
+     * @param int $base Offset of the text in the answer.
      * @return string|null Restored text, or null when the pattern fails.
      */
-    private function restore_answer_placeholders(string $text): ?string {
+    private function restore_answer_placeholders(string $text, int $base): ?string {
         return preg_replace_callback(
             self::ANSWER_PLACEHOLDER_PATTERN,
-            function (array $m): string {
+            function (array $match) use ($base): string {
+                $m = array_column($match, 0);
+                if ($this->behind_tags($base + $match[0][1])) {
+                    return $m[0];
+                }
                 if (isset($m[5]) && $m[5] !== '') {
                     return $this->originals['[person_' . $m[5] . ']'] ?? $m[0];
                 }
@@ -460,7 +541,10 @@ class anonymizer {
                 $placeholder = self::canonical_placeholder($m[1], $m[2]);
                 return $this->originals[$placeholder] ?? $m[0];
             },
-            $text
+            $text,
+            -1,
+            $count,
+            PREG_OFFSET_CAPTURE
         );
     }
 
@@ -693,6 +777,36 @@ class anonymizer {
      */
     private static function canonical_placeholder(string $kind, string $number): string {
         return '[' . strtolower($kind) . '_' . (int) $number . ']';
+    }
+
+    /**
+     * Whether tool arguments proposed by the AI carry, in any string, a placeholder of the personal data of this
+     * anonymiser (a name, an e-mail, an identifier or a free text) that {@see self::restore_value()} would put back.
+     *
+     * Targets of a write are given as integer ids, so a placeholder in a string is personal data the write would carry
+     * (JEDOMI404-SEC-004).
+     *
+     * @param mixed $value Arguments as proposed by the AI (array, string or scalar).
+     * @return bool
+     */
+    public function carries_personal_data($value): bool {
+        if (is_array($value)) {
+            foreach ($value as $item) {
+                if ($this->carries_personal_data($item)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (!is_string($value) || empty($this->originals) || strpos($value, '[') === false) {
+            return false;
+        }
+        foreach ($this->placeholders_written_in($value) as $placeholder) {
+            if (in_array(substr($placeholder, 1, strrpos($placeholder, '_') - 1), self::RESTORED_KINDS, true)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

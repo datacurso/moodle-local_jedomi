@@ -64,6 +64,8 @@ final class plugin_disabled_test extends \advanced_testcase {
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
+        // The privacy notice of the web chat is covered by handler_privacy_notice_test.
+        set_config('privacy_notice_enabled', 0, 'local_jedomi');
         $this->ai = new fake_ai_client();
         client::set_instance_for_testing($this->ai);
         $this->telegram = new fake_telegram_api_client();

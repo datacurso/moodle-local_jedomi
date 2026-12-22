@@ -106,6 +106,18 @@ class pending_action_service {
         'send', 'set', 'submit', 'toggle', 'unassign', 'unblock', 'unenrol', 'unlock', 'update', 'upload', 'write'];
 
     /**
+     * @var string[] Words of a web service function name, after its component, that mark a function declared as reading
+     *     but changing state (JEDOMI404-SEC-011): it starts something for the user (tool_usertours_fetch_and_start_tour)
+     *     or triggers an event. Besides these words, a name that starts with "view" (core_blog_view_entries,
+     *     mod_lti_view_lti) or has the word "viewed" without starting with "get" (core_competency_competency_viewed) logs a
+     *     view and may mark an activity as complete, so it is held too; a calendar view
+     *     (core_calendar_get_calendar_monthly_view) or a check (core_reportbuilder_can_view_system_report) is not. The
+     *     words "mark" and "set" are in WRITE_WORDS. core_message_get_messages is not held: in Moodle 4.4 its "read"
+     *     argument only chooses which messages are returned, it marks nothing as read.
+     */
+    private const STATE_WORDS = ['start', 'trigger'];
+
+    /**
      * Severity of a tool call, or null when it runs without confirmation.
      *
      * @param string $tool Tool name as the model called it.
@@ -208,7 +220,8 @@ class pending_action_service {
 
     /**
      * Whether the name of a web service function, without its component, has a write word as a whole word: "add" in
-     * mod_forum_can_add_discussion, but not "updates" in core_course_get_updates_since.
+     * mod_forum_can_add_discussion, but not "updates" in core_course_get_updates_since; or marks a function that changes
+     * state although it is declared as reading (see STATE_WORDS).
      *
      * @param string $wsname Function name.
      * @param string $component Its component ("moodle" for the core functions).
@@ -221,7 +234,12 @@ class pending_action_service {
         } else if (preg_match('/^core_[a-z0-9]+_(.*)$/', $name, $match)) {
             $name = $match[1];
         }
-        return !empty(array_intersect(explode('_', $name), self::WRITE_WORDS));
+        $words = explode('_', $name);
+        if (!empty(array_intersect($words, self::WRITE_WORDS)) || !empty(array_intersect($words, self::STATE_WORDS))) {
+            return true;
+        }
+        // A function that logs a view (see STATE_WORDS).
+        return $words[0] === 'view' || (in_array('viewed', $words, true) && $words[0] !== 'get');
     }
 
     /**
@@ -525,6 +543,40 @@ class pending_action_service {
      *     pending_action_too_long or confirm_keyword_required.
      */
     public static function resolve(int $id, int $userid, bool $confirm, string $keyword = ''): array {
+        // Two confirmations of one action at once (two tabs, a double click) run it only once (JEDOMI404-SEC-006): the
+        // action is claimed under a lock and read again inside it, so the second request finds it busy or gone.
+        $lock = self::claim('pa_' . $id);
+        if ($lock === false) {
+            throw new \moodle_exception('pending_action_not_found', 'local_jedomi');
+        }
+        try {
+            return self::resolve_claimed($id, $userid, $confirm, $keyword);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Take the lock of one held action without waiting, so only one request resolves it.
+     *
+     * @param string $resource Lock resource of the action: 'pa_' or 'tpa_' followed by its id.
+     * @return \core\lock\lock|false The lock, or false when another request holds it.
+     */
+    public static function claim(string $resource) {
+        return \core\lock\lock_config::get_lock_factory('local_jedomi')->get_lock($resource, 0);
+    }
+
+    /**
+     * Resolve a held action once its lock is held: see resolve().
+     *
+     * @param int $id Pending action id.
+     * @param int $userid User resolving it.
+     * @param bool $confirm True to run it, false to cancel it.
+     * @param string $keyword Confirmation keyword typed by the user (critical actions).
+     * @return array{status: string, message: string, sent: int, failed: int, result: string}
+     * @throws \moodle_exception See resolve().
+     */
+    private static function resolve_claimed(int $id, int $userid, bool $confirm, string $keyword): array {
         global $DB;
 
         $record = $DB->get_record(self::TABLE, ['id' => $id]);

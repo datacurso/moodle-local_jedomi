@@ -319,4 +319,56 @@ final class sql_activity_guard_test extends \advanced_testcase {
         $result = query_runner::run('SELECT name FROM {course_categories}', [], (int) get_admin()->id, 50);
         $this->assertContains('HIDDEN-CATEGORY', array_column($result['rows'], 'name'));
     }
+
+    /**
+     * JEDOMI404-SEC-010: a teacher reads the names of users only through the course membership or the rows of each
+     * student (grades, submissions), never through the logs or the calendar events, which also hold users who are not
+     * in the course, such as administrators.
+     */
+    public function test_user_names_are_tied_to_the_course_membership(): void {
+        $s = $this->scenario();
+        $refused = [
+            'logs' => 'SELECT u.firstname, u.lastname FROM {logstore_standard_log} l JOIN {user} u ON u.id = l.userid '
+                . 'WHERE l.courseid = OWN',
+            'events' => 'SELECT u.firstname, u.lastname FROM {event} ev JOIN {user} u ON u.id = ev.userid '
+                . 'WHERE ev.courseid = OWN',
+            'related user of the logs' => 'SELECT u.firstname FROM {logstore_standard_log} l '
+                . 'JOIN {user} u ON u.id = l.relateduserid WHERE l.courseid = OWN',
+        ];
+        foreach ($refused as $name => $sql) {
+            $this->assertSame('sql_table_not_allowed', sql_guard::rejection_reason(
+                self::own($sql, $s['course']),
+                $s['teacher']
+            ), $name);
+        }
+        $allowed = [
+            'logs of the enrolled users' => 'SELECT u.firstname, l.eventname FROM {logstore_standard_log} l '
+                . 'JOIN {enrol} e ON e.courseid = l.courseid JOIN {user_enrolments} ue ON ue.enrolid = e.id '
+                . 'AND ue.userid = l.userid JOIN {user} u ON u.id = ue.userid WHERE l.courseid = OWN',
+            'submissions' => 'SELECT u.firstname, s.status FROM {assign} a JOIN {assign_submission} s '
+                . 'ON s.assignment = a.id JOIN {user} u ON u.id = s.userid WHERE a.course = OWN',
+            'participants' => 'SELECT u.firstname FROM {user_enrolments} ue JOIN {enrol} e ON e.id = ue.enrolid '
+                . 'JOIN {user} u ON u.id = ue.userid WHERE e.courseid = OWN',
+        ];
+        foreach ($allowed as $name => $sql) {
+            $this->assertNull(sql_guard::rejection_reason(self::own($sql, $s['course']), $s['teacher']), $name);
+        }
+    }
+
+    /**
+     * JEDOMI404-SEC-010: in separate groups mode a teacher without moodle/site:accessallgroups does not read the calendar
+     * events of the course, which include the events of each user and group.
+     */
+    public function test_separate_groups_without_accessallgroups_refuses_events(): void {
+        global $DB;
+        $s = $this->scenario();
+        $DB->set_field('course', 'groupmode', SEPARATEGROUPS, ['id' => $s['course']->id]);
+        rebuild_course_cache($s['course']->id, true);
+        $this->override('moodle/site:accessallgroups', CAP_PROHIBIT, \context_course::instance($s['course']->id));
+
+        $this->assertSame('sql_separate_groups_rejected', sql_guard::rejection_reason(
+            self::own('SELECT ev.name, ev.userid, ev.groupid FROM {event} ev WHERE ev.courseid = OWN', $s['course']),
+            $s['teacher']
+        ));
+    }
 }

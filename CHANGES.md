@@ -126,6 +126,59 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - The agent preview no longer shows the system prompt, shows the results of the tools in the collapsed details of each
   call and shows the answer formatted (Markdown) instead of raw text
 
+### Security
+
+- The SQL tool of the agents accepts only `SELECT`, like every other channel, and the query guard refuses, for every
+  user including site administrators, any query that changes data or the database structure (`INSERT`, `UPDATE`,
+  `DELETE`, `CREATE`, `DROP`, `SELECT INTO` and similar, also inside a CTE) and the PostgreSQL functions with side
+  effects (`pg_terminate_backend`, `setval`, `set_config`, `lo_*` and similar)
+- The query guard refuses, for every user including site administrators, a query that reads whole rows of a table,
+  which carried the columns it refuses by name such as the password hash: `row_to_json` and the other JSON and XML
+  exports of rows, tables or queries, a table alias used alone as a value and `ROW(u.*)`
+- The chat of a visitor keeps only the latest 12 messages and refuses a history, questions and answers together,
+  longer than 10 times the maximum length of a visitor message, so forged long answers no longer reach the AI
+- An approved write of a scheduled agent that carries in its text the personal data the run read (a name, an e-mail or
+  an identifier) is held for the creator instead of running without confirmation, so content the agent reads cannot make
+  it send other people's data
+- The answer of every channel keeps the placeholders of a web address of another site hidden behind HTML tags
+  (`https://evil.example/?d=<b></b>[email_1]`), so stripping the tags after the restore no longer rebuilds the address
+  with the real values
+- When someone other than the owner changes the instruction, the context or the role filter of an agent, the writes the
+  owner approved are cleared, so they no longer run without confirmation for an instruction the owner did not write
+- The agent previews kept in the agent cache are exported and deleted with the data of the user who ran them, the export
+  of the agent results includes their plan of tools, and the daily purge task removes the previews older than 7 days
+- The instruction of a scheduled agent and the name of its course reach the AI anonymised with the placeholders of the
+  run, in the scheduled run and in the agent preview, as the help of the anonymisation level says; the answer still gets
+  the real values back
+- Two confirmations of one held action at the same time, in the web chat or in Telegram, run it only once: the
+  action is claimed under a lock and read again before it runs, and the second confirmation gets the not found message
+- Linking a Moodle account to a new Telegram chat unlinks its previous chat, with its conversation and held actions,
+  and tells that chat; forwarded messages, their captions and forwarded voice messages reach the AI as untrusted data;
+  a password change also invalidates the link code the user still had
+- A scheduled agent whose creator no longer has the capability to manage agents is skipped; the agent preview refuses
+  a context its user cannot access and an agent they cannot manage; the list and delete agent tools need that
+  capability; a course backup of the companion runs as the requesting user with the backup capability of the course;
+  the synchronous task run accepts scheduled tasks only and returns a safe message for any error
+- A user who is not a site administrator reads the names of users only through the course membership or the rows of
+  each student (grades, submissions, attempts, completion), never through the logs or the calendar events, and in
+  separate groups mode without access to all groups no longer reads the calendar events of the course
+- Web service functions declared as reading that change state are held for confirmation too: those that log a view
+  (a name that starts with view or has viewed, such as core_blog_view_entries or mod_lti_view_lti) and those that start
+  or trigger something
+- One address of the anonymous visitors may send at most three times its hourly limit per UTC day, so it cannot use
+  the whole daily quota of the site, and the first time in a day the shared quota runs out the event
+  visitor_quota_reached is logged, without personal data
+- The technical log keeps only the length of an unreadable tool call of the Telegram bot, the type, file name and
+  line of a fatal error of the webhook and the file name of a missing document; the database errors sent to the AI
+  replace the quoted values with ?; database queries are refused on databases whose query time cannot be limited; the
+  schema of the companion is read with the database API on every database and leaves out the sensitive tables
+- A graded assignment is notified on Telegram, and its grade listed to the student, only while the student is still
+  actively enrolled in the course and can see the assignment
+- The web chat shows a privacy notice that every user, including visitors and site administrators, must accept before
+  anything they write or attach is sent to the AI service; the server refuses the chat, the file and the speech
+  requests until then, a changed notice must be accepted again, and the Privacy tab sets its switch (on by default),
+  its text and the address of the data processing policy
+
 ### Upgrade notes
 
 - Upgrade step `2026120401` forces the AI service to the custom service. Sites that used the Datacurso service, or never

@@ -40,6 +40,7 @@ import {loadConversationFromServer} from './local/sidebar/history';
 import {restoreConversationUI} from './local/sidebar/messages';
 import {openSidebar} from './local/sidebar/panel';
 import {fetchConfig, setPermissionsExpiry} from './local/sidebar/permissions';
+import {initPrivacyNotice} from './local/sidebar/privacy_notice';
 import {loadQuickActions, updateContextLabel} from './local/sidebar/quick_actions';
 import {cfg, resetState, setConfig, state} from './local/sidebar/state';
 
@@ -165,8 +166,12 @@ const injectHTML = async() => {
         audio_enabled: !!cfg.audio_enabled,
         attach_enabled: !!(cfg.files_enabled || cfg.audio_enabled),
         voice_enabled: !!(cfg.voice_enabled && cfg.audio_enabled && cfg.speech_url),
+        // The text of the notice was formatted and cleaned on the server.
+        privacy_notice: cfg.privacy_notice || {required: false},
     });
     Templates.appendNodeContents(document.body, html, js);
+    // Before the quick actions are loaded, so they are rendered locked while the notice is pending.
+    initPrivacyNotice();
     applyTriggerPosition();
     updateContextLabel();
     loadQuickActions();

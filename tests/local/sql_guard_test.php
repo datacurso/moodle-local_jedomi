@@ -250,7 +250,168 @@ final class sql_guard_test extends \advanced_testcase {
             'PostgreSQL database name' => ['SELECT current_database()'],
             'PostgreSQL server setting' => ["SELECT current_setting('data_directory')"],
             'PostgreSQL server address' => ['SELECT inet_server_addr()'],
+            'PostgreSQL backend termination' => ['SELECT pg_terminate_backend(1)'],
+            'PostgreSQL query cancellation' => ['SELECT pg_cancel_backend(1)'],
+            'PostgreSQL advisory lock' => ['SELECT pg_advisory_lock(1)'],
+            'PostgreSQL advisory lock try' => ['SELECT pg_try_advisory_lock(1)'],
+            'PostgreSQL sequence reset' => ["SELECT setval('mdl_course_id_seq', 1)"],
+            'PostgreSQL sequence advance' => ["SELECT nextval('mdl_course_id_seq')"],
+            'PostgreSQL setting change' => ["SELECT set_config('statement_timeout', '0', false)"],
+            'PostgreSQL large object removal' => ['SELECT lo_unlink(1)'],
+            'PostgreSQL large object creation' => ["SELECT lo_from_bytea(0, 'x')"],
+            'PostgreSQL large object creation with spaces' => ['SELECT LO_CREATE (0)'],
+            'PostgreSQL directory listing' => ["SELECT pg_ls_dir('.')"],
+            'PostgreSQL file status' => ["SELECT pg_stat_file('postgresql.conf')"],
         ];
+    }
+
+    /**
+     * Queries that change data or the schema, written as a read query or hidden in a CTE, a subquery or a clause.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function write_statement_provider(): array {
+        return [
+            'update in a CTE' => ["WITH d AS (UPDATE {course} SET fullname = 'x' WHERE id = 1 RETURNING id) SELECT count(*) FROM d"],
+            'delete in a CTE' => ['WITH d AS (DELETE FROM {course} WHERE id = 1 RETURNING id) SELECT count(*) FROM d'],
+            'insert in a CTE' => ["WITH d AS (INSERT INTO {course} (fullname) VALUES ('x') RETURNING id) SELECT * FROM d"],
+            'update after a select' => ["SELECT 1; UPDATE {course} SET fullname = 'x'"],
+            'update with comments and mixed case' => ["SELECT 1 FROM (/* x */ UpDaTe {course} SET fullname = 'x') t"],
+            'merge' => ['SELECT 1 FROM {course} c WHERE c.id IN (MERGE INTO {course} USING {course} s ON true)'],
+            'truncate' => ['SELECT 1; TRUNCATE {course}'],
+            'alter' => ['SELECT 1; ALTER TABLE {course} ADD x int'],
+            'drop' => ['SELECT 1; DROP TABLE {course}'],
+            'create' => ['SELECT 1; CREATE TABLE x (id int)'],
+            'grant' => ['SELECT 1; GRANT ALL ON {course} TO public'],
+            'revoke' => ['SELECT 1; REVOKE ALL ON {course} FROM public'],
+            'call' => ['SELECT 1; CALL x()'],
+            'vacuum' => ['SELECT 1; VACUUM {course}'],
+            'reindex' => ['SELECT 1; REINDEX TABLE {course}'],
+            'cluster' => ['SELECT 1; CLUSTER {course}'],
+            'refresh' => ['SELECT 1; REFRESH MATERIALIZED VIEW x'],
+            'replace into' => ["SELECT 1; REPLACE INTO {course} (id) VALUES (1)"],
+            'select into a new table' => ['SELECT id INTO x FROM {course}'],
+            'upsert clause' => ['SELECT 1 FROM {course} ON DUPLICATE KEY UPDATE id = 1'],
+        ];
+    }
+
+    /**
+     * JEDOMI404-SEC-001: a query that changes data or the schema is rejected for every user, site administrators
+     * included, wherever the statement is written in the query.
+     *
+     * @dataProvider write_statement_provider
+     * @param string $sql Query.
+     */
+    public function test_write_statements_are_rejected_for_every_user(string $sql): void {
+        [$teacher] = $this->teacher();
+
+        foreach ([(int) get_admin()->id, $teacher, 0] as $userid) {
+            $this->assertSame('sql_write_rejected', sql_guard::rejection_reason($sql, $userid), "User {$userid}");
+        }
+    }
+
+    /**
+     * Queries that read whole rows of a table, which would carry columns the guard refuses by name (such as the password
+     * hash of the user table): JSON and XML exports, a bare table alias or name used as a value, and alias.* inside a
+     * call, a row constructor or a cast. PREFIX stands for the prefix of the tables.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function whole_row_provider(): array {
+        return [
+            'row to JSON' => ['SELECT row_to_json(u) AS r FROM {user} u WHERE u.id = 2'],
+            'row to JSON with spaces and case' => ["SELECT Row_To_Json /* x */ (u) AS r FROM {user} u"],
+            'to JSON' => ['SELECT to_json(u) AS r FROM {user} u'],
+            'to JSONB' => ['SELECT to_jsonb(u) AS r FROM {user} u'],
+            'JSON aggregate' => ['SELECT json_agg(u) AS r FROM {user} u'],
+            'JSONB aggregate' => ['SELECT jsonb_agg(u) AS r FROM {user} u'],
+            'JSON object aggregate' => ['SELECT json_object_agg(u.id, u) AS r FROM {user} u'],
+            'JSONB object aggregate' => ['SELECT jsonb_object_agg(u.id, u) AS r FROM {user} u'],
+            'array to JSON' => ['SELECT array_to_json(array_agg(u)) AS r FROM {user} u'],
+            'query to XML' => ["SELECT query_to_xml('select * from mdl_config_plugins', true, false, '') AS x"],
+            'query to XML and schema' => ["SELECT query_to_xml_and_xmlschema('select 1', true, false, '') AS x"],
+            'table to XML' => ["SELECT table_to_xml('mdl_user', true, false, '') AS x"],
+            'cursor to XML' => ["SELECT cursor_to_xml('c', 1, false, true, '') AS x"],
+            'schema to XML' => ["SELECT schema_to_xml('public', true, false, '') AS x"],
+            'database to XML' => ['SELECT database_to_xml(true, false, \'\') AS x'],
+            'bare alias' => ['SELECT u FROM {user} u'],
+            'bare alias with a column alias' => ['SELECT u.id, u AS r FROM {user} u'],
+            'bare alias in a cast' => ['SELECT u::text AS r FROM {user} u'],
+            'bare alias in an aggregate' => ["SELECT string_agg(u::text, ',') AS r FROM {user} u"],
+            'bare alias in parentheses' => ['SELECT (u).id AS r FROM {user} u'],
+            'bare alias of a joined table' => ['SELECT c.id, u FROM {course} c JOIN {user} u ON u.id = c.id'],
+            'bare alias of a derived table' => ['SELECT t FROM (SELECT x.* FROM {user} x) t'],
+            'bare table name' => ['SELECT {user} AS r FROM {user}'],
+            'bare prefixed table name' => ['SELECT PREFIXuser AS r FROM PREFIXuser'],
+            'bare table name in a comma join' => ['SELECT {user} AS r FROM {course}, {user}'],
+            'row constructor of alias star' => ['SELECT row(u.*) AS r FROM {user} u'],
+            'alias star in a call' => ['SELECT hstore(u.*) AS r FROM {user} u'],
+            'alias star among arguments' => ['SELECT concat_ws(1, u.*, 2) AS r FROM {user} u'],
+            'alias star in a cast' => ['SELECT (u.*)::text AS r FROM {user} u'],
+        ];
+    }
+
+    /**
+     * JEDOMI404-SEC-002: a query that reads whole rows of a table is rejected for every user, site administrators
+     * included, so columns refused by name never leave inside a row value.
+     *
+     * @dataProvider whole_row_provider
+     * @param string $sql Query.
+     */
+    public function test_whole_row_reads_are_rejected_for_every_user(string $sql): void {
+        global $DB;
+        [$teacher] = $this->teacher();
+        $sql = str_replace('PREFIX', $DB->get_prefix(), $sql);
+
+        foreach ([(int) get_admin()->id, $teacher, 0] as $userid) {
+            $this->assertSame('sql_whole_row_rejected', sql_guard::rejection_reason($sql, $userid), "User {$userid}");
+        }
+    }
+
+    /**
+     * JEDOMI404-SEC-002: column lists, aliases used as qualifiers, the star of the select list, derived tables, column
+     * aliases and functions in the FROM clause still pass for an administrator.
+     */
+    public function test_queries_without_whole_rows_pass(): void {
+        $this->resetAfterTest();
+        $admin = (int) get_admin()->id;
+
+        $queries = [
+            'SELECT u.id, u.firstname FROM {user} u WHERE u.deleted = 0 ORDER BY u.id',
+            'SELECT u.* FROM {user} u',
+            'SELECT * FROM {user}',
+            'SELECT c.*, e.id AS enrolid FROM {course} c JOIN {enrol} e ON e.courseid = c.id',
+            'SELECT t.id FROM (SELECT u.id FROM {user} u) t',
+            'SELECT t.* FROM (SELECT u.* FROM {user} u) AS t',
+            'SELECT count(*) AS n, max(c.id) AS m FROM {course} c',
+            'SELECT c.id AS course FROM {course} c ORDER BY course',
+            'SELECT course, count(1) AS n FROM {course_modules} cm GROUP BY course',
+            'SELECT id FROM {course} WHERE id IN (SELECT courseid FROM {enrol})',
+            "SELECT json_build_object('id', u.id) AS r FROM {user} u",
+        ];
+        foreach ($queries as $sql) {
+            $this->assertNull(sql_guard::rejection_reason($sql, $admin), $sql);
+        }
+    }
+
+    /**
+     * JEDOMI404-SEC-001: read queries of an administrator with columns, functions and texts named like the write
+     * statements still pass.
+     */
+    public function test_read_queries_with_words_like_write_statements_pass(): void {
+        $this->resetAfterTest();
+        $admin = (int) get_admin()->id;
+
+        $queries = [
+            'SELECT id, timemodified, timecreated FROM {course}',
+            'SELECT id, deleted, suspended FROM {user} WHERE deleted = 0',
+            "SELECT replace(fullname, 'a', 'b') AS name FROM {course}",
+            "SELECT id FROM {course} WHERE fullname = 'update, delete or drop'",
+            'SELECT u.id AS created, u.timemodified AS updated FROM {user} u',
+        ];
+        foreach ($queries as $sql) {
+            $this->assertNull(sql_guard::rejection_reason($sql, $admin), $sql);
+        }
     }
 
     /**

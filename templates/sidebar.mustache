@@ -30,6 +30,8 @@
     * data-region="local_jedomi/sidebar/voice-mode-state" - State of the voice conversation, updated by JS
     * data-region="local_jedomi/sidebar/voice-mode-level" - Indicator scaled by JS with the microphone level
     * jedomi-file-preview - Filled by JS with local_jedomi/local/sidebar/file_chips, one chip per attached file
+    * jedomi-privacy-notice, jedomi-privacy-accept - Privacy notice and its accept button, wired by
+      local_jedomi/local/sidebar/privacy_notice
 
     Context variables required for this template:
     * greeting string - Welcome message of a new conversation, plain text with its placeholders resolved; its line
@@ -45,6 +47,10 @@
     * audio_enabled bool - Audio processing is on: microphone, voice message bar and audio attach option
     * attach_enabled bool - At least one of the two is on: attach button and drop zone
     * voice_enabled bool - The voice conversation is on: its button next to the microphone and its view
+    * privacy_notice object - From local_jedomi_get_sidebar_config(): required (the notice must be accepted before the
+      chat), title, text_html (formatted and cleaned on the server), policy_url (optional), policy_link_label and
+      accept_label. While it is required, the notice is shown above the quick actions and local_jedomi/sidebar keeps the
+      composer and the quick actions locked until the user accepts it (JEDOMI404-SEC-015)
 
     Example context (json):
     {
@@ -56,7 +62,10 @@
         "documents_enabled": true,
         "audio_enabled": false,
         "attach_enabled": true,
-        "voice_enabled": false
+        "voice_enabled": false,
+        "privacy_notice": {"required": true, "title": "Before you start", "text_html": "<p>This assistant uses an AI service.</p>",
+            "policy_url": "https://example.com/policy", "policy_link_label": "Read the data processing policy",
+            "accept_label": "I accept"}
     }
 }}
 <button type="button" id="jedomi-trigger" class="jedomi-trigger jedomi-fab-{{assistant.corner}}" aria-label="{{strings.open_sidebar}}" title="{{strings.keyboard_shortcuts}}"
@@ -110,6 +119,18 @@
         </div>
     </div>
 
+    {{#privacy_notice.required}}
+    <section id="jedomi-privacy-notice" class="jedomi-privacy-notice" role="region" aria-labelledby="jedomi-privacy-notice-title">
+        <h2 id="jedomi-privacy-notice-title" class="jedomi-privacy-notice-title">{{privacy_notice.title}}</h2>
+        <div class="jedomi-privacy-notice-text">{{{privacy_notice.text_html}}}</div>
+        {{#privacy_notice.policy_url}}
+        <p class="jedomi-privacy-notice-policy"><a href="{{privacy_notice.policy_url}}" target="_blank" rel="noopener noreferrer">{{privacy_notice.policy_link_label}}</a></p>
+        {{/privacy_notice.policy_url}}
+        <button type="button" id="jedomi-privacy-accept" class="jedomi-privacy-accept">
+            {{privacy_notice.accept_label}}
+        </button>
+    </section>
+    {{/privacy_notice.required}}
     <div id="jedomi-quick-actions" class="jedomi-quick-actions"></div>
 
     <div class="jedomi-input-area">

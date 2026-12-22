@@ -92,6 +92,53 @@ final class sidebar_templates_test extends \advanced_testcase {
     }
 
     /**
+     * JEDOMI404-SEC-015: when the privacy notice must be accepted, the panel shows it as a labelled region with its
+     * heading, the server-formatted text, the policy link in a new tab and the accept button; otherwise it is absent.
+     * The panel keeps the composer and the quick actions locked until the notice is accepted, and accepts it by POST
+     * to the configuration endpoint with the session key.
+     *
+     * @return void
+     */
+    public function test_sidebar_privacy_notice(): void {
+        $this->resetAfterTest();
+        $notice = [
+            'required' => true,
+            'title' => 'Before you start',
+            'text_html' => '<p>The <strong>notice</strong>.</p>',
+            'policy_url' => 'https://example.com/policy',
+            'policy_link_label' => 'Read the data processing policy',
+            'accept_label' => 'I accept',
+        ];
+
+        $html = $this->render('sidebar', ['strings' => [], 'privacy_notice' => $notice]);
+
+        $this->assertMatchesRegularExpression(
+            '/<section id="jedomi-privacy-notice"[^>]*role="region"[^>]*aria-labelledby="jedomi-privacy-notice-title"/',
+            $html
+        );
+        $this->assertStringContainsString('id="jedomi-privacy-notice-title"', $html);
+        $this->assertStringContainsString('>Before you start<', $html);
+        $this->assertStringContainsString('<p>The <strong>notice</strong>.</p>', $html);
+        $this->assertMatchesRegularExpression(
+            '#<a href="https://example.com/policy" target="_blank" rel="noopener noreferrer">Read the data processing policy#',
+            $html
+        );
+        $this->assertMatchesRegularExpression('/<button type="button" id="jedomi-privacy-accept"[^>]*>\\s*I accept/', $html);
+
+        $notice['required'] = false;
+        $html = $this->render('sidebar', ['strings' => [], 'privacy_notice' => $notice]);
+        $this->assertStringNotContainsString('jedomi-privacy-notice', $html);
+
+        $source = self::sidebar_source('privacy_notice');
+        $this->assertStringContainsString("'action', 'accept_privacy'", $source);
+        $this->assertStringContainsString("method: 'POST'", $source);
+        $this->assertStringContainsString('sesskey', $source);
+        foreach (['composer', 'quick_actions', 'attach_controls'] as $module) {
+            $this->assertStringContainsString('privacyPending', self::sidebar_source($module), $module);
+        }
+    }
+
+    /**
      * Quick actions carry the message and the requested icon, escaped.
      *
      * @return void

@@ -39,6 +39,9 @@ class preview_runner {
     /** @var int Total timeout of each AI call, in seconds. */
     private const AI_TIMEOUT = 120;
 
+    /** @var int Seconds a preview result is kept in the preview cache before the daily purge removes it. */
+    public const PREVIEW_CACHE_TTL = 7 * DAYSECS;
+
     /**
      * Cache key of the preview of a prompt: the saved result of a preview is private to the user who ran it.
      *
@@ -94,6 +97,33 @@ class preview_runner {
     }
 
     /**
+     * Refusal of a preview in a context its user cannot access, or for an agent they cannot manage.
+     *
+     * @param int $userid User the preview runs for.
+     * @param int|null $contextid Context instance of the agent; null or 0 for none.
+     * @param int $agentid Agent being edited; 0 for a new agent.
+     * @return array|null The error response, or null when the preview may run.
+     */
+    private static function denied(int $userid, ?int $contextid, int $agentid): ?array {
+        $user = \core_user::get_user($userid);
+        if (!$user) {
+            return ['ok' => false, 'error' => get_string('agent_preview_context_denied', 'local_jedomi'),
+                'error_code' => 'context_denied'];
+        }
+        if ((int) $contextid > 0 && !agent_runner::creator_can_access_context($user, (int) $contextid)) {
+            return ['ok' => false, 'error' => get_string('agent_preview_context_denied', 'local_jedomi'),
+                'error_code' => 'context_denied'];
+        }
+        if ($agentid > 0) {
+            $agent = agent_manager::get_agent($agentid);
+            if (!$agent || !agent_manager::can_manage_agent($agent, $userid)) {
+                return ['ok' => false, 'error' => get_string('agent_not_found', 'local_jedomi'), 'error_code' => 'agent_denied'];
+            }
+        }
+        return null;
+    }
+
+    /**
      * Run a preview: the response of {@see run} before it is prepared for the page.
      *
      * @param string $prompt Agent prompt.
@@ -117,7 +147,16 @@ class preview_runner {
             return ['ok' => false, 'error' => get_string('agent_invalid_context_excluded', 'local_jedomi'),
                 'error_code' => 'course_excluded'];
         }
-        [, $system, $tools] = agent_runner::run_conditions($userid, $contexttype, $contextid);
+        // The preview runs only in a context its user can access and for an agent they can manage (JEDOMI404-SEC-009).
+        $denied = self::denied($userid, $contextid, $agentid);
+        if ($denied !== null) {
+            return $denied;
+        }
+        // As in the scheduled run, personal data reaches the AI anonymised with the level of the Privacy tab: the
+        // instruction, the course name and the tool results get the placeholders of this anonymiser, and the arguments
+        // the AI proposes and what the preview shows get the real values back (JEDOMI404-SEC-014).
+        $anonymizer = new anonymizer();
+        [, $system, $tools] = agent_runner::run_conditions($userid, $contexttype, $contextid, $anonymizer);
         // The tools run with the permissions of the user, as in the scheduled run of the agent; the profiler records
         // their queries as a preview (of the agent being edited, if any), never as a run of the agent.
         $executor = new tool_executor($agentid, $userid, 'preview');
@@ -125,7 +164,7 @@ class preview_runner {
 
         $messages = [
             $system,
-            ['role' => 'user', 'content' => $prompt],
+            ['role' => 'user', 'content' => agent_runner::anonymised_instruction($anonymizer, $prompt)],
         ];
 
         // ... ── Check agent cache ─────────────────────────────────────────────────
@@ -150,9 +189,6 @@ class preview_runner {
         $toolcallcounts = [];
         $loopbroken = false;
         $content = '';
-        // As in the scheduled run, personal data returned by the tools reaches the AI anonymised with the level of the
-        // Privacy tab; the arguments it proposes and what the preview shows get the real values back.
-        $anonymizer = new anonymizer();
         // As in the scheduled run, tool results reach the AI as untrusted data.
         $untrusted = new \local_jedomi\local\untrusted();
 
@@ -426,6 +462,21 @@ class preview_runner {
             ];
         }
         return null;
+    }
+
+    /**
+     * Remove the preview results older than PREVIEW_CACHE_TTL from the preview cache (agentid 0); the results of the
+     * scheduled agents are kept.
+     *
+     * @return int Preview results removed.
+     */
+    public static function purge_cache(): int {
+        global $DB;
+        $select = 'agentid = 0 AND timecreated < :cutoff';
+        $params = ['cutoff' => time() - self::PREVIEW_CACHE_TTL];
+        $count = $DB->count_records_select('local_jedomi_agent_cache', $select, $params);
+        $DB->delete_records_select('local_jedomi_agent_cache', $select, $params);
+        return $count;
     }
 
     /**

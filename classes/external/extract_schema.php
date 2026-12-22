@@ -20,7 +20,8 @@
  * Requirement CWS-SCHEMA-01:
  *  - Returns the complete Moodle DB schema in the same JSON format as moodle_schema.json
  *  - Handles 515+ tables without timeout (120s limit)
- *  - Optional row counts via SHOW TABLE STATUS (adds ~2s max)
+ *  - Read with the database API, so it works on every supported database; sensitive tables are left out
+ *  - Optional approximate row counts from the table statistics (MySQL and PostgreSQL)
  *  - Optional domain filter (table name prefix matching)
  *
  * @package    local_jedomi
@@ -101,9 +102,9 @@ class extract_schema extends external_api {
     // -------------------------------------------------------------------------.
 
     /**
-     * Authenticate the request and build the database schema from INFORMATION_SCHEMA.
+     * Authenticate the request and build the database schema with the database API.
      *
-     * @param  bool   $includerowcounts Include approximate row counts from SHOW TABLE STATUS.
+     * @param  bool   $includerowcounts Include approximate row counts from the table statistics.
      * @param  array  $domains            Substring filters applied to table names; empty for all tables.
      * @param  string $hmacsignature     HMAC-SHA256 hex signature from the gateway.
      * @param  int    $hmactimestamp     Unix timestamp from the request header.
@@ -158,38 +159,21 @@ class extract_schema extends external_api {
 
         $start = microtime(true);
 
-        // ... --- Fetch table list from INFORMATION_SCHEMA ---
-        $dbname = $CFG->dbname;
-
-        $tablesrs = $DB->get_recordset_sql(
-            "SELECT TABLE_NAME, TABLE_COMMENT
-               FROM INFORMATION_SCHEMA.TABLES
-              WHERE TABLE_SCHEMA = ?
-                AND TABLE_TYPE = 'BASE TABLE'
-              ORDER BY TABLE_NAME",
-            [$dbname]
-        );
-
-        // ... --- Optional: row counts from SHOW TABLE STATUS ---
-        $rowcounts = [];
-        if ($includerowcounts) {
-            $statusrs = $DB->get_recordset_sql("SHOW TABLE STATUS FROM `{$dbname}`");
-            foreach ($statusrs as $row) {
-                $rowcounts[$row->name] = (int) $row->rows;
-            }
-            $statusrs->close();
-        }
-
-        // ... --- Build schema ---
+        // ... --- Tables and columns through the database API, so every supported database works ---
+        // The sensitive tables (configuration, sessions, tokens...) are left out (JEDOMI404-SEC-016).
+        $rowcounts = $includerowcounts ? self::row_counts($DB) : [];
         $schema = [];
-        foreach ($tablesrs as $tablerow) {
-            $tablename = $tablerow->table_name;
-
+        $tables = $DB->get_tables(false);
+        ksort($tables);
+        foreach ($tables as $table) {
+            if (\local_jedomi\local\sql_guard::is_sensitive_table($table)) {
+                continue;
+            }
             // Domain filter (substring match on table name).
             if (!empty($domains)) {
                 $match = false;
                 foreach ($domains as $domain) {
-                    if (stripos($tablename, $domain) !== false) {
+                    if (stripos($table, $domain) !== false) {
                         $match = true;
                         break;
                     }
@@ -199,13 +183,12 @@ class extract_schema extends external_api {
                 }
             }
 
-            $schema[$tablename] = self::describe_table($DB, $dbname, $tablename, $tablerow->table_comment ?? '');
-
+            $tablename = $CFG->prefix . $table;
+            $schema[$tablename] = self::describe_table($DB, $table);
             if ($includerowcounts && isset($rowcounts[$tablename])) {
                 $schema[$tablename]['row_count'] = $rowcounts[$tablename];
             }
         }
-        $tablesrs->close();
 
         $executionms  = (int) ((microtime(true) - $start) * 1000);
         $totaltables  = count($schema);
@@ -242,67 +225,72 @@ class extract_schema extends external_api {
     // -------------------------------------------------------------------------.
 
     /**
-     * Describe one table: its columns (type, nullability, keys) and foreign keys.
+     * Approximate row counts of the tables, keyed by the full table name: from the table statistics on MySQL and
+     * PostgreSQL; none on other databases.
      *
-     * @param  \moodle_database $DB         Database connection used for the INFORMATION_SCHEMA queries.
-     * @param  string           $dbname     Database (schema) name to inspect.
-     * @param  string           $tablename Table to describe.
-     * @param  string           $comment    Table comment from INFORMATION_SCHEMA.TABLES.
+     * @param  \moodle_database $DB Database connection.
+     * @return array<string, int>
+     */
+    private static function row_counts(\moodle_database $DB): array {
+        global $CFG;
+        $counts = [];
+        $family = $DB->get_dbfamily();
+        if ($family === 'mysql') {
+            $rs = $DB->get_recordset_sql('SHOW TABLE STATUS FROM `' . str_replace('`', '', $CFG->dbname) . '`');
+            foreach ($rs as $row) {
+                $counts[$row->name] = (int) $row->rows;
+            }
+            $rs->close();
+        } else if ($family === 'postgres') {
+            $rs = $DB->get_recordset_sql(
+                "SELECT c.relname AS name, c.reltuples AS total
+                   FROM pg_catalog.pg_class c
+                   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                  WHERE c.relkind = 'r' AND n.nspname = current_schema()"
+            );
+            foreach ($rs as $row) {
+                $counts[$row->name] = max(0, (int) $row->total);
+            }
+            $rs->close();
+        }
+        return $counts;
+    }
+
+    /**
+     * Describe one table: its columns (type, nullability, keys), in the shape of the earlier MySQL version. Moodle
+     * declares no foreign keys in the database, so the list is empty, and comments are not read.
+     *
+     * @param  \moodle_database $DB    Database connection.
+     * @param  string           $table Table name without prefix.
      * @return array Table comment, column definitions and foreign key list.
      */
-    private static function describe_table(\moodle_database $DB, string $dbname, string $tablename, string $comment): array {
-        // Columns.
-        $colsrs = $DB->get_recordset_sql(
-            "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_COMMENT, COLUMN_KEY, EXTRA
-               FROM INFORMATION_SCHEMA.COLUMNS
-              WHERE TABLE_SCHEMA = ?
-                AND TABLE_NAME   = ?
-              ORDER BY ORDINAL_POSITION",
-            [$dbname, $tablename]
-        );
-
+    private static function describe_table(\moodle_database $DB, string $table): array {
         $columns = [];
-        foreach ($colsrs as $col) {
-            $columns[$col->column_name] = [
-                'type'     => $col->column_type,
-                'nullable' => ($col->is_nullable === 'YES'),
-                'default'  => $col->column_default,
-                'comment'  => $col->column_comment ?: null,
-                'key'      => $col->column_key ?: null, // PRI, UNI, MUL.
-                'extra'    => $col->extra ?: null, // Auto_increment, etc.
+        foreach ($DB->get_columns($table, false) as $name => $col) {
+            $type = (string) $col->type;
+            if (!empty($col->max_length) && (int) $col->max_length > 0) {
+                $type .= '(' . (int) $col->max_length . (!empty($col->scale) ? ',' . (int) $col->scale : '') . ')';
+            }
+            $key = null;
+            if (!empty($col->primary_key)) {
+                $key = 'PRI';
+            } else if (!empty($col->unique)) {
+                $key = 'UNI';
+            }
+            $columns[$name] = [
+                'type'     => $type,
+                'nullable' => empty($col->not_null),
+                'default'  => !empty($col->has_default) ? $col->default_value : null,
+                'comment'  => null,
+                'key'      => $key,
+                'extra'    => !empty($col->auto_increment) ? 'auto_increment' : null,
             ];
         }
-        $colsrs->close();
-
-        // Foreign keys.
-        $fksrs = $DB->get_recordset_sql(
-            "SELECT kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME
-               FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu
-               JOIN INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc
-                    ON tc.CONSTRAINT_NAME   = kcu.CONSTRAINT_NAME
-                   AND tc.TABLE_SCHEMA      = kcu.TABLE_SCHEMA
-                   AND tc.TABLE_NAME        = kcu.TABLE_NAME
-              WHERE kcu.TABLE_SCHEMA           = ?
-                AND kcu.TABLE_NAME             = ?
-                AND tc.CONSTRAINT_TYPE         = 'FOREIGN KEY'
-                AND kcu.REFERENCED_TABLE_NAME IS NOT NULL",
-            [$dbname, $tablename]
-        );
-
-        $foreignkeys = [];
-        foreach ($fksrs as $fk) {
-            $foreignkeys[] = [
-                'column'            => $fk->column_name,
-                'references_table'  => $fk->referenced_table_name,
-                'references_column' => $fk->referenced_column_name,
-            ];
-        }
-        $fksrs->close();
 
         return [
-            'comment'     => $comment,
-            'columns'     => $columns,
-            'foreign_keys' => $foreignkeys,
+            'comment'      => '',
+            'columns'      => $columns,
+            'foreign_keys' => [],
         ];
     }
 }

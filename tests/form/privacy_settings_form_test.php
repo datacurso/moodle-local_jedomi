@@ -58,4 +58,51 @@ final class privacy_settings_form_test extends \advanced_testcase {
 
         $this->assertNull((new privacy_settings_form(null))->get_data());
     }
+
+    /**
+     * JEDOMI404-SEC-015: the form returns the privacy notice switch, its text and the policy address, and the switch is
+     * on when nothing was saved.
+     *
+     * @return void
+     */
+    public function test_form_returns_the_privacy_notice_settings(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $html = (new privacy_settings_form(null))->render();
+        $this->assertMatchesRegularExpression(
+            '/<input type="checkbox"[^>]*name="privacy_notice_enabled"[^>]*checked/',
+            $html,
+            'On by default'
+        );
+
+        privacy_settings_form::mock_submit([
+            'anonymization_level' => 'basic',
+            'privacy_notice_enabled' => 0,
+            'privacy_notice_text' => 'Our **notice**.',
+            'privacy_policy_url' => 'https://example.com/policy',
+        ]);
+
+        $data = (new privacy_settings_form(null))->get_data();
+
+        $this->assertSame(0, (int) $data->privacy_notice_enabled);
+        $this->assertSame('Our **notice**.', $data->privacy_notice_text);
+        $this->assertSame('https://example.com/policy', $data->privacy_policy_url);
+    }
+
+    /**
+     * JEDOMI404-SEC-015: a policy address that is not http or https is rejected.
+     *
+     * @return void
+     */
+    public function test_policy_url_must_be_http(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        privacy_settings_form::mock_submit([
+            'anonymization_level' => 'basic',
+            'privacy_notice_enabled' => 1,
+            'privacy_policy_url' => 'ftp://example.com/policy',
+        ]);
+
+        $this->assertNull((new privacy_settings_form(null))->get_data());
+    }
 }

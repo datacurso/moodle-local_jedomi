@@ -70,7 +70,31 @@ final class agent_runner_test extends \advanced_testcase {
             'timemodified' => $now,
         ];
         $record->id = $DB->insert_record('local_jedomi_agents', $record);
+        $this->allow_agents($userid);
         return $record;
+    }
+
+    /**
+     * Give a user the capability to manage agents, which the creator of an agent needs for it to run, through a role
+     * that changes nothing else (the Jedomi role of the user stays the same).
+     *
+     * @param int $userid User; nothing is done for a user who already has it or does not exist.
+     * @return void
+     */
+    private function allow_agents(int $userid): void {
+        global $DB;
+        if (
+            !$DB->record_exists('user', ['id' => $userid, 'deleted' => 0])
+                || has_capability('local/jedomi:manageagents', \context_system::instance(), $userid)
+        ) {
+            return;
+        }
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'jedomiagentcreator']);
+        if ($roleid === 0) {
+            $roleid = create_role('Agent creator', 'jedomiagentcreator', '');
+            assign_capability('local/jedomi:manageagents', CAP_ALLOW, $roleid, \context_system::instance()->id);
+        }
+        role_assign($roleid, $userid, \context_system::instance()->id);
     }
 
     /**
@@ -1416,6 +1440,140 @@ final class agent_runner_test extends \advanced_testcase {
     }
 
     /**
+     * Queue a read of the name and forum posts of a user, then a message to another user with a text, then a final text.
+     *
+     * @param fake_ai_client $fake AI client.
+     * @param int $courseid Course of the posts.
+     * @param int $readid User whose name and forum posts the agent reads.
+     * @param int $toid Recipient of the message.
+     * @param string $text Text of the message, as the AI writes it.
+     */
+    private function enqueue_read_then_message(fake_ai_client $fake, int $courseid, int $readid, int $toid, string $text): void {
+        $query = 'SELECT u.id, u.firstname, u.lastname, p.message FROM {user} u JOIN {forum_posts} p ON p.userid = u.id'
+            . ' JOIN {forum_discussions} d ON d.id = p.discussion WHERE d.course = ' . $courseid . ' AND u.id = ' . $readid;
+        $fake->enqueue_tool_calls([['id' => 'call_read', 'type' => 'function', 'function' => ['name' => 'execute_sql',
+            'arguments' => json_encode(['query' => $query])]]]);
+        $this->enqueue_named_tool_call($fake, 'ws_execute', [
+            'wsname' => 'core_message_send_instant_messages',
+            'params' => json_encode(['messages' => [['touserid' => $toid, 'text' => $text]]]),
+        ]);
+    }
+
+    /**
+     * Create a forum discussion of a user in a course.
+     *
+     * @param \stdClass $course Course.
+     * @param \stdClass $user Author.
+     * @param string $message Message of the post.
+     */
+    private function create_post_of(\stdClass $course, \stdClass $user, string $message): void {
+        $gen = $this->getDataGenerator();
+        $forum = $gen->create_module('forum', ['course' => $course->id]);
+        $gen->get_plugin_generator('mod_forum')->create_discussion(['course' => $course->id, 'forum' => $forum->id,
+            'userid' => $user->id, 'message' => $message]);
+    }
+
+    /**
+     * JEDOMI404-SEC-004: an approved write whose text carries a placeholder of personal data read in the run is held for
+     * the creator instead of running, so content the agent read cannot make it send other people's data unattended.
+     *
+     * @dataProvider personal_placeholder_provider
+     * @param string $text Text of the message, as the AI writes it.
+     */
+    public function test_approved_write_carrying_personal_data_of_the_run_is_held(string $text): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('anonymization_level', 'basic', 'local_jedomi');
+        [$agent, $course] = $this->create_messaging_course_agent(['core_message_send_instant_messages']);
+        $gen = $this->getDataGenerator();
+        $victim = $gen->create_and_enrol($course, 'student', ['firstname' => 'Zuleima', 'lastname' => 'Arboleda',
+            'email' => 'zuleima.arboleda@example.com']);
+        $student = $gen->create_and_enrol($course, 'student');
+        $this->create_post_of($course, $victim, 'My grade is 2.0, write to zuleima.arboleda@example.com');
+        $fake = new fake_ai_client();
+        $this->enqueue_read_then_message($fake, (int) $course->id, (int) $victim->id, (int) $student->id, $text);
+        client::set_instance_for_testing($fake);
+        $sink = $this->redirectMessages();
+
+        $this->run_task();
+
+        $read = array_values(array_filter($fake->calls[1]['messages'], static fn(array $m): bool => $m['role'] === 'tool'));
+        $this->assertStringNotContainsString('zuleima.arboleda@example.com', (string) $read[0]['content']);
+        $this->assertSame([], $this->messages_to($sink, (int) $student->id), 'The write must not run unattended');
+        $this->assertSame('confirmation_required', $this->last_tool_result($fake->calls[2])['error'] ?? null);
+        $held = $DB->count_records(\local_jedomi\local\service\pending_action_service::TABLE, ['agentid' => $agent->id]);
+        $this->assertSame(1, $held);
+    }
+
+    /**
+     * Texts of a message carrying a placeholder of the personal data read in the run.
+     *
+     * @return array
+     */
+    public static function personal_placeholder_provider(): array {
+        return [
+            'person' => ['Grades of [person_1]: 2.0'],
+            'email' => ['Write to [email_1] for the grades'],
+        ];
+    }
+
+    /**
+     * JEDOMI404-SEC-004: the same approved write with a plain text still runs without confirmation.
+     */
+    public function test_approved_write_with_plain_text_still_runs_after_a_read(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('anonymization_level', 'basic', 'local_jedomi');
+        [$agent, $course] = $this->create_messaging_course_agent(['core_message_send_instant_messages']);
+        $gen = $this->getDataGenerator();
+        $victim = $gen->create_and_enrol($course, 'student', ['firstname' => 'Zuleima', 'lastname' => 'Arboleda',
+            'email' => 'zuleima.arboleda@example.com']);
+        $student = $gen->create_and_enrol($course, 'student');
+        $this->create_post_of($course, $victim, 'My grade is 2.0, write to zuleima.arboleda@example.com');
+        $fake = new fake_ai_client();
+        $this->enqueue_read_then_message($fake, (int) $course->id, (int) $victim->id, (int) $student->id, 'Please submit your work');
+        client::set_instance_for_testing($fake);
+        $sink = $this->redirectMessages();
+
+        $this->run_task();
+
+        $this->assertCount(1, $this->messages_to($sink, (int) $student->id, 'moodle'), 'The approved message is sent');
+        $held = $DB->count_records(\local_jedomi\local\service\pending_action_service::TABLE, ['agentid' => $agent->id]);
+        $this->assertSame(0, $held);
+    }
+
+    /**
+     * JEDOMI404-SEC-014: the instruction of the agent and the name of its course reach the AI anonymised with the
+     * placeholders of the run, and the answer delivered to the creator gets the real name back.
+     */
+    public function test_agent_instruction_and_course_name_reach_the_ai_anonymised(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('anonymization_level', 'basic', 'local_jedomi');
+        $this->getDataGenerator()->create_user(['firstname' => 'Wilfrido', 'lastname' => 'Bustamante']);
+        $course = $this->getDataGenerator()->create_course(['fullname' => 'Tutoring with Wilfrido Bustamante']);
+        $agent = $this->create_due_agent((int) get_admin()->id);
+        $agent->prompt = 'Write a summary about Wilfrido Bustamante';
+        $agent->context_type = 'course';
+        $agent->context_id = (int) \context_course::instance($course->id)->id;
+        $DB->update_record('local_jedomi_agents', $agent);
+        $fake = new fake_ai_client();
+        $fake->enqueue_text('Summary for [person_1].');
+        client::set_instance_for_testing($fake);
+
+        $this->run_task();
+
+        $this->assertCount(1, $fake->calls);
+        $sent = json_encode($fake->calls[0]['messages'], JSON_UNESCAPED_UNICODE);
+        $this->assertStringNotContainsString('Wilfrido', $sent);
+        $this->assertStringNotContainsString('Bustamante', $sent);
+        $this->assertStringContainsString('[person_1]', (string) $fake->calls[0]['messages'][1]['content']);
+        $this->assertStringContainsString('Tutoring with [person_', (string) $fake->calls[0]['messages'][0]['content']);
+        $result = (string) $DB->get_field('local_jedomi_agents', 'lastresult', ['id' => $agent->id]);
+        $this->assertStringContainsString('Summary for Wilfrido', $result);
+    }
+
+    /**
      * JEDOMI-SEC-001: an approved write to a user outside the course of the agent is rejected and not held.
      */
     public function test_approved_write_out_of_scope_is_rejected(): void {
@@ -1705,5 +1863,30 @@ final class agent_runner_test extends \advanced_testcase {
         $ran = $DB->get_record('local_jedomi_agents', ['id' => $healthy->id]);
         $this->assertSame('There are 3 users.', $ran->lastresult);
         $this->assertStringContainsString('1 ok, 1 fail', $output);
+    }
+
+    /**
+     * JEDOMI404-SEC-009: an agent whose creator no longer has the capability to manage agents does not run; it stays
+     * enabled and says why, so it runs again if the capability comes back.
+     */
+    public function test_agent_of_a_creator_without_the_agent_capability_does_not_run(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $creator = $this->getDataGenerator()->create_user();
+        $agent = $this->create_due_agent((int) $creator->id);
+        role_unassign_all(['userid' => $creator->id, 'contextid' => \context_system::instance()->id]);
+        $fake = new fake_ai_client();
+        client::set_instance_for_testing($fake);
+
+        $output = $this->run_task();
+
+        $this->assertSame([], $fake->calls);
+        $this->assertStringContainsString('SKIPPED', $output);
+        $this->assertSame(1, (int) $DB->get_field('local_jedomi_agents', 'enabled', ['id' => $agent->id]));
+        $this->assertSame(
+            get_string('agent_skipped_capability', 'local_jedomi'),
+            $DB->get_field('local_jedomi_agents', 'lasterror', ['id' => $agent->id])
+        );
+        $this->assertGreaterThan(time(), (int) $DB->get_field('local_jedomi_agents', 'nextrun', ['id' => $agent->id]));
     }
 }

@@ -88,6 +88,8 @@ const initialState = () => ({
     expandMode: 'normal',
     // Drag events over the panel not yet left, to show the drop zone while a file is dragged over it.
     dropCounter: 0,
+    // True while the privacy notice must be accepted: nothing can be sent (see local_jedomi/local/sidebar/privacy_notice).
+    privacyPending: false,
 });
 
 /**

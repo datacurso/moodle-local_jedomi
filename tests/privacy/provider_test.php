@@ -399,6 +399,87 @@ final class provider_test extends provider_testcase {
     }
 
     /**
+     * Store a row of the agent preview cache (agentid 0) for a user, as the preview does.
+     *
+     * @param int $userid User the preview ran for.
+     * @param string $answer Answer of the preview.
+     * @param int $timecreated When it was stored.
+     * @return int Row id.
+     */
+    private function create_preview_cache(int $userid, string $answer, int $timecreated = 0): int {
+        global $DB;
+        return (int) $DB->insert_record('local_jedomi_agent_cache', (object) [
+            'agentid' => 0,
+            'context_hash' => sha1($userid . $answer),
+            'result_json' => json_encode(['userid' => $userid, 'answer' => $answer, 'profiler' => [],
+                'conversation' => [], 'anonymizer' => ['[person_1]' => 'Ximena']]),
+            'plan_json' => json_encode([['tool' => 'execute_sql', 'arguments' => '{"query":"SELECT 1"}']]),
+            'timecreated' => $timecreated ?: time(),
+        ]);
+    }
+
+    /**
+     * JEDOMI404-SEC-012: the agent previews of a user (cache rows with agentid 0, the owner inside the JSON) are found,
+     * exported with their plan and deleted like the rest of their data; those of other users and the results of real
+     * agents are kept. The plan of the results of real agents is exported too.
+     */
+    public function test_agent_previews_are_found_exported_and_deleted(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $other = $this->getDataGenerator()->create_user();
+        $mine = $this->create_preview_cache((int) $user->id, 'Answer about Ximena for the user');
+        $theirs = $this->create_preview_cache((int) $other->id, 'Answer for another user');
+        $context = \context_user::instance($user->id);
+
+        $this->assertSame([(int) $context->id], array_map('intval', provider::get_contexts_for_userid((int) $user->id)
+            ->get_contextids()), 'A user with only an agent preview has data');
+        $userlist = new userlist($context, 'local_jedomi');
+        provider::get_users_in_context($userlist);
+        $this->assertSame([(int) $user->id], array_map('intval', $userlist->get_userids()));
+
+        provider::export_user_data(new approved_contextlist($user, 'local_jedomi', [$context->id]));
+        $exported = writer::with_context($context)->get_data([get_string('privacy_agent_previews', 'local_jedomi')]);
+        $this->assertNotEmpty($exported, 'The previews are exported');
+        $json = json_encode($exported);
+        $this->assertStringContainsString('Answer about Ximena for the user', $json);
+        $this->assertStringContainsString('execute_sql', $json, 'The plan is exported');
+        $this->assertStringNotContainsString('Answer for another user', $json);
+
+        provider::delete_data_for_user(new approved_contextlist($user, 'local_jedomi', [$context->id]));
+        $this->assertFalse($DB->record_exists('local_jedomi_agent_cache', ['id' => $mine]));
+        $this->assertTrue($DB->record_exists('local_jedomi_agent_cache', ['id' => $theirs]));
+
+        $this->create_preview_cache((int) $user->id, 'Second preview');
+        provider::delete_data_for_users(new approved_userlist($context, 'local_jedomi', [(int) $user->id]));
+        $this->assertSame(1, $DB->count_records('local_jedomi_agent_cache', ['agentid' => 0]));
+
+        $this->create_preview_cache((int) $user->id, 'Third preview');
+        provider::delete_data_for_all_users_in_context($context);
+        $this->assertSame(1, $DB->count_records('local_jedomi_agent_cache', ['agentid' => 0]));
+        $this->assertTrue($DB->record_exists('local_jedomi_agent_cache', ['id' => $theirs]));
+    }
+
+    /**
+     * JEDOMI404-SEC-012: the export of an agent result includes the plan of tools it kept.
+     */
+    public function test_export_of_agent_results_includes_their_plan(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $this->create_telegram_and_agent_data($user, '880000009');
+        $agentid = (int) $DB->get_field('local_jedomi_agents', 'id', ['userid' => $user->id]);
+        $DB->insert_record('local_jedomi_agent_cache', (object) ['agentid' => $agentid, 'context_hash' => 'h',
+            'result_json' => '{"answer":"Done"}', 'plan_json' => '[{"tool":"list_courses_planned"}]', 'timecreated' => time()]);
+        $context = \context_user::instance($user->id);
+
+        provider::export_user_data(new approved_contextlist($user, 'local_jedomi', [$context->id]));
+
+        $agents = writer::with_context($context)->get_data([get_string('privacy_agents', 'local_jedomi')]);
+        $this->assertStringContainsString('list_courses_planned', json_encode($agents));
+    }
+
+    /**
      * MDL-INT-109: the privacy declaration includes the technical log with the data it keeps (pseudonyms of users and
      * Telegram chats, and IP addresses of security failures), its retention and its deletion; the log keeps pseudonyms,
      * never the ids.
@@ -471,5 +552,30 @@ final class provider_test extends provider_testcase {
 
         provider::delete_data_for_user(new approved_contextlist($user, 'local_jedomi', [$context->id]));
         $this->assertFalse($DB->record_exists('local_jedomi_telegram_links', ['userid' => $user->id]));
+    }
+
+    /**
+     * JEDOMI404-SEC-015: the accepted version of the privacy notice is declared and exported as a user preference.
+     *
+     * @return void
+     */
+    public function test_privacy_notice_preference_is_declared_and_exported(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $names = [];
+        foreach (provider::get_metadata(new collection('local_jedomi'))->get_collection() as $item) {
+            $names[] = $item->get_name();
+        }
+        $this->assertContains('local_jedomi_privacy_accepted', $names);
+
+        $version = \local_jedomi\local\service\privacy_notice_service::accept((int) $user->id);
+        provider::export_user_preferences((int) $user->id);
+
+        $preferences = writer::with_context(\context_system::instance())->get_user_preferences('local_jedomi');
+        $this->assertSame($version, $preferences->local_jedomi_privacy_accepted->value);
+        $this->assertSame(
+            get_string('privacy:metadata:preference:local_jedomi_privacy_accepted', 'local_jedomi'),
+            $preferences->local_jedomi_privacy_accepted->description
+        );
     }
 }

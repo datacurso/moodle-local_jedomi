@@ -124,7 +124,7 @@ final class safe_error {
     public static function for_model(\Throwable $e): string {
         if (($e instanceof \dml_read_exception || $e instanceof \dml_write_exception) && trim((string) $e->error) !== '') {
             // The error of the database itself, apart from the query and the parameters its debug information repeats.
-            return get_string('execute_sql_error', 'local_jedomi') . ' ' . self::first_line((string) $e->error);
+            return get_string('execute_sql_error', 'local_jedomi') . ' ' . self::without_values(self::first_line((string) $e->error));
         }
         if ($e instanceof \dml_exception) {
             // Other database exceptions (a missing record...) quote the query in their debug information: only their
@@ -166,6 +166,23 @@ final class safe_error {
     public static function first_line(string $text): string {
         $line = trim((string) strtok(trim($text), "\r\n"));
         return \core_text::substr($line, 0, self::MAX_DETAIL);
+    }
+
+    /**
+     * A database error without the values it quotes (JEDOMI404-SEC-016): a quoted text that is not a plain name of a
+     * column or table ("nosuchcolumn", 'field list' is kept as a name only when it has no spaces) may come from the data,
+     * such as a value a cast failed on, and becomes '?'.
+     *
+     * @param string $line First line of a database error.
+     * @return string
+     */
+    public static function without_values(string $line): string {
+        return (string) preg_replace_callback(
+            '/([\'"])(.*?)\1/s',
+            static fn(array $match): string => preg_match('/^[A-Za-z_][A-Za-z0-9_.]{0,63}$/', $match[2])
+                ? $match[0] : $match[1] . '?' . $match[1],
+            $line
+        );
     }
 
     /**

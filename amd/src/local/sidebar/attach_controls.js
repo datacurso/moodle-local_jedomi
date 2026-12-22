@@ -23,6 +23,7 @@
 
 import {handleDroppedFiles} from './attachments';
 import {g} from './dom';
+import {privacyPending} from './privacy_notice';
 import {state} from './state';
 
 // Show the drop zone while files are dragged over the panel, and attach the dropped files.
@@ -53,7 +54,8 @@ export const initDropZone = () => {
         state.dropCounter = 0;
         zone.classList.add('jedomi-hidden');
         const files = e.dataTransfer?.files;
-        if (!files || files.length === 0) {
+        // Nothing is attached before the privacy notice is accepted.
+        if (privacyPending() || !files || files.length === 0) {
             return;
         }
         handleDroppedFiles(files);

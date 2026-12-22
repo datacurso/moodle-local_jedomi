@@ -176,6 +176,8 @@ final class sql_params_guard_test extends \advanced_testcase {
         ]]]);
         $fake->enqueue_text('done');
         client::set_instance_for_testing($fake);
+        // The privacy notice of the web chat is covered by handler_privacy_notice_test.
+        set_config('privacy_notice_enabled', 0, 'local_jedomi');
         $input = ['messages' => [['role' => 'user', 'content' => 'grades please']],
             'context' => ['course_id' => $s['a']->id, 'location' => 'course']];
 

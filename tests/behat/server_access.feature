@@ -5,7 +5,10 @@ Feature: The server applies the course availability and the role visibility of J
   I need the server to refuse the requests the panel would not allow, and not only hide the button
 
   Background:
-    Given the following "users" exist:
+    # The privacy notice (on by default) is covered by privacy_notice.feature.
+    Given the following config values are set as admin:
+      | privacy_notice_enabled | 0 | local_jedomi |
+    And the following "users" exist:
       | username | firstname | lastname |
       | student1 | Sam       | Student  |
       | creator1 | Cora      | Creator  |

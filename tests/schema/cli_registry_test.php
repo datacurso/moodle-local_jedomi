@@ -405,4 +405,41 @@ final class cli_registry_test extends \advanced_testcase {
         $this->assertSame('error_course_excluded', $result['error'] ?? null);
         $this->assertSame(get_string('error_course_excluded', 'local_jedomi'), $result['usermessage'] ?? null);
     }
+
+    /**
+     * JEDOMI404-SEC-009: a backup runs as the user who asks for it, never as the administrator, and needs the backup
+     * capability in the course.
+     */
+    public function test_backup_runs_as_the_requesting_user_and_needs_the_backup_capability(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $user = $generator->create_user();
+        $system = \context_system::instance();
+        $roleid = create_role('Configurer', 'jedomiconfigurer', '');
+        assign_capability('moodle/site:config', CAP_ALLOW, $roleid, $system->id);
+        assign_capability('moodle/backup:backupcourse', CAP_ALLOW, $roleid, $system->id);
+        role_assign($roleid, $user->id, $system->id);
+        $this->setUser($user);
+
+        $allowed = cli_registry::execute('backup', ['courseid' => (int) $course->id], (int) $user->id);
+
+        $this->assertTrue($allowed['success'] ?? false, json_encode($allowed));
+        $this->assertSame([(int) $user->id], array_map('intval', $DB->get_fieldset_select(
+            'backup_controllers',
+            'DISTINCT userid',
+            'itemid = ?',
+            [$course->id]
+        )));
+
+        assign_capability('moodle/backup:backupcourse', CAP_PROHIBIT, $roleid, $system->id, true);
+        $before = $DB->count_records('backup_controllers');
+
+        $refused = cli_registry::execute('backup', ['courseid' => (int) $course->id], (int) $user->id);
+
+        $this->assertArrayHasKey('error', $refused);
+        $this->assertSame(get_string('cli_error_backup_permission', 'local_jedomi'), $refused['usermessage'] ?? null);
+        $this->assertSame($before, $DB->count_records('backup_controllers'), 'No backup was started');
+    }
 }

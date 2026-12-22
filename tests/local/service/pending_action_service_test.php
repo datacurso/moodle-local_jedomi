@@ -89,6 +89,13 @@ final class pending_action_service_test extends \advanced_testcase {
             'role unassignment' => ['core_role_unassign_roles', 'critical'],
             'user creation' => ['core_user_create_users', 'critical'],
             'user update' => ['core_user_update_users', 'critical'],
+            'read that logs a blog view' => ['core_blog_view_entries', 'high'],
+            'read that logs an activity view' => ['mod_lti_view_lti', 'high'],
+            'read that logs a competency view' => ['core_competency_competency_viewed', 'high'],
+            'read that starts a user tour' => ['tool_usertours_fetch_and_start_tour', 'high'],
+            'read of a calendar view' => ['core_calendar_get_calendar_monthly_view', null],
+            'read of the viewed pages' => ['mod_lesson_get_content_pages_viewed', null],
+            'read that checks a view permission' => ['core_reportbuilder_can_view_system_report', null],
         ];
     }
 
@@ -856,5 +863,34 @@ final class pending_action_service_test extends \advanced_testcase {
         foreach (['local_jedomi_pending_actions', 'local_jedomi_telegram_pending_actions'] as $table) {
             $this->assertTrue($dbman->field_exists(new \xmldb_table($table), new \xmldb_field('courseid')), $table);
         }
+    }
+
+    /**
+     * JEDOMI404-SEC-006: a held action another request is already confirming is not run a second time, and an action
+     * that request already removed is not found.
+     */
+    public function test_action_claimed_by_another_request_does_not_run_again(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+        // A lock factory whose locks also hold inside one PHP process, as two web requests see them.
+        $CFG->lock_factory = '\\core\\lock\\db_record_lock_factory';
+        $id = $this->hold_course_creation('claimed1');
+        $other = \core\lock\lock_config::get_lock_factory('local_jedomi')->get_lock('pa_' . $id, 0);
+        $this->assertNotFalse($other);
+
+        try {
+            $this->confirm_as_admin($id);
+            $this->fail('An action another request holds must not run');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('pending_action_not_found', $e->errorcode);
+        } finally {
+            $other->release();
+        }
+        $this->assertFalse($DB->record_exists('course', ['shortname' => 'claimed1']));
+        $this->assertTrue($DB->record_exists(pending_action_service::TABLE, ['id' => $id]));
+
+        $this->assertSame('executed', $this->confirm_as_admin($id)['status']);
+        $this->expectException(\moodle_exception::class);
+        $this->confirm_as_admin($id);
     }
 }

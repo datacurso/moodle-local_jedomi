@@ -232,7 +232,7 @@ class cli_registry {
         }
 
         return match ($name) {
-            'backup'         => self::execute_backup($params),
+            'backup'         => self::execute_backup($params, $userid),
             'scheduled_task' => self::execute_scheduled_task($params),
             'purge_caches'   => self::execute_purge_caches($params),
             'create_mod'     => self::execute_create_mod($params, $userid),
@@ -361,12 +361,14 @@ class cli_registry {
     }
 
     /**
-     * Execute a course backup.
+     * Execute a course backup as the user who asks for it (JEDOMI404-SEC-009): it needs the backup capability in the
+     * course, and the user data is included only when the user may back it up (Moodle locks it otherwise).
      *
      * @param  array $params Operation parameters (courseid, destination).
+     * @param  int   $userid Moodle user id performing the operation.
      * @return array         Result with success/error + data.
      */
-    private static function execute_backup(array $params): array {
+    private static function execute_backup(array $params, int $userid): array {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
 
@@ -395,9 +397,8 @@ class cli_registry {
             );
         }
 
-        $admin = get_admin();
-        if (!$admin) {
-            return self::fail('no admin account found', self::reason('cli_error_admin_missing'));
+        if (!has_capability('moodle/backup:backupcourse', \context_course::instance($course->id), $userid)) {
+            return self::fail('permission denied: moodle/backup:backupcourse', self::reason('cli_error_backup_permission'));
         }
 
         try {
@@ -407,7 +408,7 @@ class cli_registry {
                 \backup::FORMAT_MOODLE,
                 \backup::INTERACTIVE_YES,
                 \backup::MODE_GENERAL,
-                $admin->id
+                $userid
             );
 
             $format  = $bc->get_format();

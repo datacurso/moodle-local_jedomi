@@ -131,4 +131,97 @@ final class visitor_rate_limit_service_test extends \advanced_testcase {
         $this->assertSame('visitor_message_too_long', visitor_rate_limit_service::too_long_refusal($parts)['code']);
         $this->assertNull(visitor_rate_limit_service::too_long_refusal([['role' => 'user', 'content' => 'éééééééééé']]));
     }
+
+    /**
+     * JEDOMI404-SEC-003: the whole history a visitor sends, questions and answers, is bounded by a multiple of the
+     * maximum length of a question.
+     */
+    public function test_history_length(): void {
+        set_config('visitor_max_chars', '10', 'local_jedomi');
+        $bound = 10 * visitor_rate_limit_service::VISITOR_HISTORY_FACTOR;
+        $fits = [
+            ['role' => 'assistant', 'content' => str_repeat('a', $bound - 10)],
+            ['role' => 'user', 'content' => [['type' => 'text', 'text' => '0123456789']]],
+        ];
+        $this->assertNull(visitor_rate_limit_service::history_too_long_refusal($fits));
+
+        $over = [
+            ['role' => 'assistant', 'content' => str_repeat('a', $bound - 9)],
+            ['role' => 'user', 'content' => '0123456789'],
+        ];
+        $refusal = visitor_rate_limit_service::history_too_long_refusal($over);
+        $this->assertSame('visitor_message_too_long', $refusal['code']);
+        $this->assertSame(get_string('chat_error_visitor_history_too_long', 'local_jedomi'), $refusal['message']);
+    }
+
+    /**
+     * JEDOMI404-SEC-003: only the latest messages of a visitor are kept.
+     */
+    public function test_latest_messages(): void {
+        $messages = [];
+        for ($i = 0; $i < 30; $i++) {
+            $messages[] = ['role' => $i % 2 ? 'assistant' : 'user', 'content' => "m{$i}"];
+        }
+
+        $kept = visitor_rate_limit_service::latest_messages($messages);
+
+        $this->assertCount(visitor_rate_limit_service::VISITOR_MAX_MESSAGES, $kept);
+        $this->assertSame(array_slice($messages, -visitor_rate_limit_service::VISITOR_MAX_MESSAGES), $kept);
+        $this->assertSame($messages[29], end($kept));
+    }
+
+    /**
+     * JEDOMI404-SEC-013: one address also has a daily limit of three times its hourly limit, so it cannot use the whole
+     * daily budget of the site by spreading its messages over the hours; another address is not affected.
+     */
+    public function test_ip_daily_limit(): void {
+        set_config('visitor_limit_session', '0', 'local_jedomi');
+        set_config('visitor_limit_ip', '2', 'local_jedomi');
+        $this->assertSame(6, visitor_rate_limit_service::ip_day_limit());
+        $start = intdiv(self::NOW, 86400) * 86400;
+        for ($hour = 0; $hour < 3; $hour++) {
+            for ($i = 0; $i < 2; $i++) {
+                $this->assertNull(visitor_rate_limit_service::refusal('10.3.0.1', $start + $hour * 3601 + $i), "{$hour}/{$i}");
+            }
+        }
+
+        $refusal = visitor_rate_limit_service::refusal('10.3.0.1', $start + 4 * 3601);
+
+        $this->assertSame('visitor_rate_limited', $refusal['code']);
+        $this->assertGreaterThan(3600, $refusal['seconds'], 'The address waits until the next UTC day');
+        $this->assertNull(visitor_rate_limit_service::refusal('10.3.0.2', $start + 4 * 3601));
+        $this->assertNull(visitor_rate_limit_service::refusal('10.3.0.1', $start + 86400));
+    }
+
+    /**
+     * JEDOMI404-SEC-013: the first time in a day the shared quota of the visitors runs out, an event without personal data
+     * is logged; the next refusals of that day log nothing more.
+     */
+    public function test_reaching_the_shared_quota_is_logged_once_a_day(): void {
+        set_config('visitor_limit_session', '0', 'local_jedomi');
+        set_config('visitor_limit_ip', '0', 'local_jedomi');
+        set_config('visitor_limit_global', '1', 'local_jedomi');
+        $sink = $this->redirectEvents();
+
+        visitor_rate_limit_service::refusal('10.4.0.1', self::NOW);
+        visitor_rate_limit_service::refusal('10.4.0.2', self::NOW + 1);
+        visitor_rate_limit_service::refusal('10.4.0.3', self::NOW + 2);
+
+        $events = array_values(array_filter(
+            $sink->get_events(),
+            static fn($event): bool => $event instanceof \local_jedomi\event\visitor_quota_reached
+        ));
+        $this->assertCount(1, $events);
+        $this->assertSame(\context_system::instance()->id, $events[0]->get_context()->id);
+        $this->assertSame(1, $events[0]->other['limit']);
+        $this->assertNull($events[0]->relateduserid);
+        $this->assertStringNotContainsString('10.4.0', json_encode($events[0]->get_data()));
+
+        visitor_rate_limit_service::refusal('10.4.0.4', self::NOW + 86400);
+        visitor_rate_limit_service::refusal('10.4.0.5', self::NOW + 86401);
+        $this->assertCount(2, array_filter(
+            $sink->get_events(),
+            static fn($event): bool => $event instanceof \local_jedomi\event\visitor_quota_reached
+        ), 'Once again the next day');
+    }
 }

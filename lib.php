@@ -410,6 +410,8 @@ function local_jedomi_get_sidebar_config(array $page = []): array {
             unset($config['strings']['qa_student_' . $action . '_label'], $config['strings']['qa_student_' . $action . '_msg']);
         }
     }
+    // The privacy notice the user must accept before the chat sends anything to the AI (JEDOMI404-SEC-015).
+    $config['privacy_notice'] = \local_jedomi\local\service\privacy_notice_service::sidebar_config((int) ($USER->id ?? 0));
     if ($voiceenabled) {
         // The endpoint of the spoken answers is only handed out while the voice conversation is on; it refuses otherwise.
         $config['speech_url'] = $CFG->wwwroot . '/local/jedomi/speech.php';

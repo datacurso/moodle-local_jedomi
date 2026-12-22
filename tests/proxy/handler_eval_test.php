@@ -108,6 +108,8 @@ final class handler_eval_test extends \advanced_testcase {
     private function ask(string $datasetrole, string $question, array $extra = []): array {
         $user = $this->users[$datasetrole];
         $this->setUser($user);
+        // The user accepted the privacy notice of the chat (JEDOMI404-SEC-015).
+        \local_jedomi\local\service\privacy_notice_service::accept((int) $user->id);
         $role = \local_jedomi_get_user_role();
         $spt = \local_jedomi_generate_spt($role);
         $captured = '';
