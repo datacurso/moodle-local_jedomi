@@ -39,6 +39,9 @@ class preview_runner {
     /** @var int Total timeout of each AI call, in seconds. */
     private const AI_TIMEOUT = 120;
 
+    /** @var int Seconds a preview result is kept in the preview cache before the daily purge removes it. */
+    public const PREVIEW_CACHE_TTL = 7 * DAYSECS;
+
     /**
      * Cache key of the preview of a prompt: the saved result of a preview is private to the user who ran it.
      *
@@ -426,6 +429,21 @@ class preview_runner {
             ];
         }
         return null;
+    }
+
+    /**
+     * Remove the preview results older than PREVIEW_CACHE_TTL from the preview cache (agentid 0); the results of the
+     * scheduled agents are kept.
+     *
+     * @return int Preview results removed.
+     */
+    public static function purge_cache(): int {
+        global $DB;
+        $select = 'agentid = 0 AND timecreated < :cutoff';
+        $params = ['cutoff' => time() - self::PREVIEW_CACHE_TTL];
+        $count = $DB->count_records_select('local_jedomi_agent_cache', $select, $params);
+        $DB->delete_records_select('local_jedomi_agent_cache', $select, $params);
+        return $count;
     }
 
     /**

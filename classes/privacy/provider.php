@@ -108,6 +108,7 @@ class provider implements
         $collection->add_database_table('local_jedomi_agent_cache', [
             'agentid' => 'privacy:metadata:local_jedomi_agent_cache:agentid',
             'result_json' => 'privacy:metadata:local_jedomi_agent_cache:result_json',
+            'plan_json' => 'privacy:metadata:local_jedomi_agent_cache:plan_json',
             'timecreated' => 'privacy:metadata:local_jedomi_agent_cache:timecreated',
         ], 'privacy:metadata:local_jedomi_agent_cache');
 
@@ -234,6 +235,18 @@ class provider implements
                 $writer->export_data([get_string('privacy_agents', 'local_jedomi')], (object) ['agents' => $agents]);
             }
 
+            $previews = array_values(array_map(static fn(\stdClass $preview): array => [
+                'result' => $preview->result_json,
+                'plan' => $preview->plan_json,
+                'timecreated' => transform::datetime($preview->timecreated),
+            ], self::agent_previews($userid)));
+            if (!empty($previews)) {
+                $writer->export_data(
+                    [get_string('privacy_agent_previews', 'local_jedomi')],
+                    (object) ['previews' => $previews]
+                );
+            }
+
             // Queries the AI ran for the user in the chat channels and the previews of agents.
             $queries = array_values(array_map(static fn(\stdClass $query): array => [
                 'channel' => $query->channel,
@@ -300,7 +313,28 @@ class provider implements
             || pending_action_service::user_has_actions($userid)
             || $DB->record_exists('local_jedomi_telegram_links', ['userid' => $userid])
             || $DB->record_exists('local_jedomi_agents', ['userid' => $userid])
-            || $DB->record_exists('local_jedomi_query_log', ['userid' => $userid]);
+            || $DB->record_exists('local_jedomi_query_log', ['userid' => $userid])
+            || !empty(self::agent_previews($userid));
+    }
+
+    /**
+     * Agent previews of a user: rows of the agent cache with agentid 0, whose owner is only kept inside their JSON.
+     *
+     * @param int $userid User id.
+     * @return \stdClass[] Rows by id, oldest first.
+     */
+    private static function agent_previews(int $userid): array {
+        global $DB;
+        $previews = [];
+        $rows = $DB->get_recordset('local_jedomi_agent_cache', ['agentid' => 0], 'timecreated ASC, id ASC');
+        foreach ($rows as $row) {
+            $decoded = json_decode((string) $row->result_json, true);
+            if (is_array($decoded) && (int) ($decoded['userid'] ?? 0) === $userid) {
+                $previews[$row->id] = $row;
+            }
+        }
+        $rows->close();
+        return $previews;
     }
 
     /**
@@ -375,6 +409,7 @@ class provider implements
                 'timecreated' => transform::datetime($agent->timecreated),
                 'results' => array_values(array_map(static fn(\stdClass $result): array => [
                     'result' => $result->result_json,
+                    'plan' => $result->plan_json,
                     'timecreated' => transform::datetime($result->timecreated),
                 ], $results)),
                 'queries' => array_values(array_map(static fn(\stdClass $query): array => [
@@ -387,7 +422,8 @@ class provider implements
     }
 
     /**
-     * Delete every record of a user: ratings, pending actions, Telegram data and agents with their results and queries.
+     * Delete every record of a user: ratings, pending actions, Telegram data, agents with their results and queries, and
+     * agent previews.
      *
      * @param int $userid User id.
      * @return void
@@ -403,5 +439,9 @@ class provider implements
             agent_manager::delete_agent((int) $agentid);
         }
         $DB->delete_records('local_jedomi_query_log', ['userid' => $userid]);
+        $previewids = array_keys(self::agent_previews($userid));
+        if (!empty($previewids)) {
+            $DB->delete_records_list('local_jedomi_agent_cache', 'id', $previewids);
+        }
     }
 }

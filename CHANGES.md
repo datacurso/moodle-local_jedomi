@@ -145,6 +145,8 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
   with the real values
 - When someone other than the owner changes the instruction, the context or the role filter of an agent, the writes the
   owner approved are cleared, so they no longer run without confirmation for an instruction the owner did not write
+- The agent previews kept in the agent cache are exported and deleted with the data of the user who ran them, the export
+  of the agent results includes their plan of tools, and the daily purge task removes the previews older than 7 days
 
 ### Upgrade notes
 

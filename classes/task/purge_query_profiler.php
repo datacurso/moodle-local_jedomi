@@ -25,7 +25,7 @@
 namespace local_jedomi\task;
 
 /**
- * Scheduled task that removes the query profiler records older than the retention setting.
+ * Scheduled task that removes the query profiler records older than the retention setting and the old agent previews.
  */
 class purge_query_profiler extends \core\task\scheduled_task {
     /**
@@ -38,7 +38,8 @@ class purge_query_profiler extends \core\task\scheduled_task {
     }
 
     /**
-     * Delete the profiler records older than the retention setting (30 days by default).
+     * Delete the profiler records older than the retention setting (30 days by default) and the agent preview results
+     * older than {@see \local_jedomi\agent\preview_runner::PREVIEW_CACHE_TTL}.
      *
      * @return void
      */
@@ -46,5 +47,8 @@ class purge_query_profiler extends \core\task\scheduled_task {
         $days = \local_jedomi\agent\query_profiler::retention_days();
         $count = \local_jedomi\agent\query_profiler::purge($days);
         mtrace("Deleted {$count} query profiler record(s) older than {$days} day(s).");
+        // The agent previews keep real values of the data they read: they expire too (JEDOMI404-SEC-012).
+        $previews = \local_jedomi\agent\preview_runner::purge_cache();
+        mtrace("Deleted {$previews} agent preview result(s).");
     }
 }

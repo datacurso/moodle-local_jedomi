@@ -647,4 +647,30 @@ final class preview_runner_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('course_categories', ['name' => 'Preview category']));
         $this->assertSame('confirmation_required', $result['profiler'][0]['error'] ?? null);
     }
+
+    /**
+     * JEDOMI404-SEC-012: the daily purge task removes the agent previews older than PREVIEW_CACHE_TTL and keeps the
+     * recent ones and the results of real agents, whatever their age.
+     */
+    public function test_purge_task_expires_old_agent_previews(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $old = time() - preview_runner::PREVIEW_CACHE_TTL - HOURSECS;
+        $row = static fn(int $agentid, int $timecreated): int => (int) $DB->insert_record(
+            'local_jedomi_agent_cache',
+            (object) ['agentid' => $agentid, 'context_hash' => uniqid(), 'result_json' => '{"userid":2}',
+                'timecreated' => $timecreated]
+        );
+        $expired = $row(0, $old);
+        $recent = $row(0, time() - HOURSECS);
+        $agentresult = $row(42, $old);
+
+        ob_start();
+        (new \local_jedomi\task\purge_query_profiler())->execute();
+        ob_end_clean();
+
+        $this->assertFalse($DB->record_exists('local_jedomi_agent_cache', ['id' => $expired]));
+        $this->assertTrue($DB->record_exists('local_jedomi_agent_cache', ['id' => $recent]));
+        $this->assertTrue($DB->record_exists('local_jedomi_agent_cache', ['id' => $agentresult]));
+    }
 }
