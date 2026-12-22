@@ -410,4 +410,25 @@ final class api_client_test extends \advanced_testcase {
             $this->assertSame('true', $params['disable_web_page_preview'], $method);
         }
     }
+
+    /**
+     * JEDOMI404-SEC-016: a document that cannot be read is logged with its file name only, never the path of the data
+     * folder.
+     */
+    public function test_missing_document_is_logged_without_its_folder(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $logfile = $CFG->dataroot . '/local/jedomi/jedomi.log';
+        if (file_exists($logfile)) {
+            unlink($logfile);
+        }
+        $path = $CFG->dataroot . '/temp/jedomi_private_folder/answer.txt';
+
+        $this->assertFalse(self::recording_client(200, '{"ok":true}')->send_document('42', $path));
+
+        $log = file_exists($logfile) ? (string) file_get_contents($logfile) : '';
+        $this->assertStringContainsString('answer.txt', $log);
+        $this->assertStringNotContainsString('jedomi_private_folder', $log);
+        $this->assertStringNotContainsString($CFG->dataroot, $log);
+    }
 }

@@ -168,6 +168,10 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
 - One address of the anonymous visitors may send at most three times its hourly limit per UTC day, so it cannot use
   the whole daily quota of the site, and the first time in a day the shared quota runs out the event
   visitor_quota_reached is logged, without personal data
+- The technical log keeps only the length of an unreadable tool call of the Telegram bot, the type, file name and
+  line of a fatal error of the webhook and the file name of a missing document; the database errors sent to the AI
+  replace the quoted values with ?; database queries are refused on databases whose query time cannot be limited; the
+  schema of the companion is read with the database API on every database and leaves out the sensitive tables
 
 ### Upgrade notes
 

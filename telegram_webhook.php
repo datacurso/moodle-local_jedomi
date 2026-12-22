@@ -106,8 +106,7 @@ webhook_handler::acknowledge();
 register_shutdown_function(function () use ($update): void {
     $error = error_get_last();
     if ($error !== null && in_array($error['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR])) {
-        $msg = 'FATAL: ' . $error['message'] . ' in ' . $error['file'] . ':' . $error['line'];
-        local_jedomi_log($msg);
+        local_jedomi_log(webhook_handler::fatal_log_line($error));
     }
 });
 

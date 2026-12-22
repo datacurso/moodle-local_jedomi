@@ -1990,8 +1990,9 @@ class webhook_handler {
                     $hastools = true;
                 } else if (preg_match('/\b(?:TOOL_CALL|call):\s*\w+/i', $content)) {
                     // Log when content looks like it should have tool calls but none parsed.
+                    // Only the length and the kind of problem: the answer may hold personal data (JEDOMI404-SEC-016).
                     debugging(
-                        'Telegram: unparseable tool call in content — ' . mb_substr($content, 0, 500),
+                        'Telegram: unparseable tool call in content (class=text_tool_call length=' . mb_strlen($content) . ')',
                         DEBUG_DEVELOPER
                     );
                 }
@@ -2864,6 +2865,18 @@ class webhook_handler {
     }
 
     // ... ── Helpers ──────────────────────────────────────────────────────────────
+
+    /**
+     * Line of the technical log for a fatal error of the webhook: its type, file name and line only, never its message
+     * (it may quote data) nor the full path of the file (JEDOMI404-SEC-016).
+     *
+     * @param array $error Error as error_get_last() returns it.
+     * @return string
+     */
+    public static function fatal_log_line(array $error): string {
+        return 'FATAL: type=' . (int) ($error['type'] ?? 0) . ' in ' . basename((string) ($error['file'] ?? ''))
+            . ':' . (int) ($error['line'] ?? 0);
+    }
 
     /**
      * Release tool_loop lock and send error message to user.

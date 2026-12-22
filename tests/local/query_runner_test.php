@@ -438,4 +438,20 @@ final class query_runner_test extends \advanced_testcase {
         set_config('sql_row_limit_web', 'abc', 'local_jedomi');
         $this->assertSame(100, query_runner::row_limit('web'));
     }
+
+    /**
+     * JEDOMI404-SEC-016: a query runs only on a database whose time limit Jedomi can set; on any other (SQL Server,
+     * Oracle) it is refused with a clear error before it reaches the database.
+     */
+    public function test_query_is_refused_on_a_database_without_a_time_limit(): void {
+        foreach (['mysql', 'mariadb', 'postgres'] as $variant) {
+            query_runner::require_time_limit($variant);
+        }
+        try {
+            query_runner::require_time_limit('none');
+            $this->fail('A database without a time limit must be refused');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('sql_database_unsupported', $e->errorcode);
+        }
+    }
 }

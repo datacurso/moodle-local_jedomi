@@ -159,4 +159,23 @@ final class safe_error_test extends \advanced_testcase {
         };
         $this->assertSame('elsewhere.php:12', safe_error::where($outside));
     }
+
+    /**
+     * JEDOMI404-SEC-016: the first line of a database error reaches the model without the values it quotes, which may
+     * come from the data; names of columns and tables are kept, so the model can still fix its query.
+     */
+    public function test_model_gets_the_database_error_without_quoted_values(): void {
+        $this->resetAfterTest();
+        $errors = [
+            'ERROR:  invalid input syntax for type integer: "$2y$10$Secret/Hash.Value"' => 'Secret/Hash',
+            "Truncated incorrect DOUBLE value: 'private value@example.com'" => 'private value',
+        ];
+        foreach ($errors as $error => $secret) {
+            $message = safe_error::for_model(new \dml_read_exception($error, 'SELECT 1', []));
+            $this->assertStringNotContainsString($secret, $message, $error);
+            $this->assertStringStartsWith(get_string('execute_sql_error', 'local_jedomi'), $message, $error);
+        }
+        $message = safe_error::for_model(new \dml_read_exception("Unknown column 'nosuchcolumn' in 'field list'", 'SELECT', []));
+        $this->assertStringContainsString("'nosuchcolumn'", $message);
+    }
 }

@@ -587,7 +587,8 @@ class api_client {
      */
     public function send_document(int|string $chatid, string $filepath, string $caption = ''): bool {
         if (!file_exists($filepath) || !is_readable($filepath)) {
-            \local_jedomi_log('E004: send_document file not found: ' . $filepath);
+            // The file name only: the path would show the data folder of the site (JEDOMI404-SEC-016).
+            \local_jedomi_log('E004: send_document file not found: ' . basename($filepath));
             return false;
         }
 
