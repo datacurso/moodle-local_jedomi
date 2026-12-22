@@ -384,6 +384,34 @@ final class query_runner_test extends \advanced_testcase {
     }
 
     /**
+     * JEDOMI404-SEC-002: on the real database an administrator cannot read the password hash inside a whole row (JSON,
+     * XML or a bare alias), while a query with a column list still returns its rows.
+     */
+    public function test_whole_user_row_is_refused_on_the_real_database(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $adminid = (int) get_admin()->id;
+
+        $queries = [
+            "SELECT row_to_json(u) AS r FROM {user} u WHERE u.id = {$adminid}",
+            "SELECT u AS r FROM {user} u WHERE u.id = {$adminid}",
+            "SELECT row(u.*) AS r FROM {user} u WHERE u.id = {$adminid}",
+            "SELECT query_to_xml('select * from {user}', true, false, '') AS x",
+        ];
+        foreach ($queries as $sql) {
+            try {
+                query_runner::run($sql, [], $adminid, 5, 'web');
+                $this->fail('The query ran: ' . $sql);
+            } catch (\moodle_exception $e) {
+                $this->assertSame('sql_whole_row_rejected', $e->errorcode, $sql);
+            }
+        }
+
+        $result = query_runner::run("SELECT u.id, u.username FROM {user} u WHERE u.id = {$adminid}", [], $adminid, 5, 'web');
+        $this->assertSame('admin', $result['rows'][0]['username']);
+    }
+
+    /**
      * The row limit of the web chat is the setting of the General tab (10 to 1000, 100 by default); the other channels
      * keep their fixed limits.
      *

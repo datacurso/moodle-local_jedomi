@@ -311,6 +311,90 @@ final class sql_guard_test extends \advanced_testcase {
     }
 
     /**
+     * Queries that read whole rows of a table, which would carry columns the guard refuses by name (such as the password
+     * hash of the user table): JSON and XML exports, a bare table alias or name used as a value, and alias.* inside a
+     * call, a row constructor or a cast. PREFIX stands for the prefix of the tables.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function whole_row_provider(): array {
+        return [
+            'row to JSON' => ['SELECT row_to_json(u) AS r FROM {user} u WHERE u.id = 2'],
+            'row to JSON with spaces and case' => ["SELECT Row_To_Json /* x */ (u) AS r FROM {user} u"],
+            'to JSON' => ['SELECT to_json(u) AS r FROM {user} u'],
+            'to JSONB' => ['SELECT to_jsonb(u) AS r FROM {user} u'],
+            'JSON aggregate' => ['SELECT json_agg(u) AS r FROM {user} u'],
+            'JSONB aggregate' => ['SELECT jsonb_agg(u) AS r FROM {user} u'],
+            'JSON object aggregate' => ['SELECT json_object_agg(u.id, u) AS r FROM {user} u'],
+            'JSONB object aggregate' => ['SELECT jsonb_object_agg(u.id, u) AS r FROM {user} u'],
+            'array to JSON' => ['SELECT array_to_json(array_agg(u)) AS r FROM {user} u'],
+            'query to XML' => ["SELECT query_to_xml('select * from mdl_config_plugins', true, false, '') AS x"],
+            'query to XML and schema' => ["SELECT query_to_xml_and_xmlschema('select 1', true, false, '') AS x"],
+            'table to XML' => ["SELECT table_to_xml('mdl_user', true, false, '') AS x"],
+            'cursor to XML' => ["SELECT cursor_to_xml('c', 1, false, true, '') AS x"],
+            'schema to XML' => ["SELECT schema_to_xml('public', true, false, '') AS x"],
+            'database to XML' => ['SELECT database_to_xml(true, false, \'\') AS x'],
+            'bare alias' => ['SELECT u FROM {user} u'],
+            'bare alias with a column alias' => ['SELECT u.id, u AS r FROM {user} u'],
+            'bare alias in a cast' => ['SELECT u::text AS r FROM {user} u'],
+            'bare alias in an aggregate' => ["SELECT string_agg(u::text, ',') AS r FROM {user} u"],
+            'bare alias in parentheses' => ['SELECT (u).id AS r FROM {user} u'],
+            'bare alias of a joined table' => ['SELECT c.id, u FROM {course} c JOIN {user} u ON u.id = c.id'],
+            'bare alias of a derived table' => ['SELECT t FROM (SELECT x.* FROM {user} x) t'],
+            'bare table name' => ['SELECT {user} AS r FROM {user}'],
+            'bare prefixed table name' => ['SELECT PREFIXuser AS r FROM PREFIXuser'],
+            'bare table name in a comma join' => ['SELECT {user} AS r FROM {course}, {user}'],
+            'row constructor of alias star' => ['SELECT row(u.*) AS r FROM {user} u'],
+            'alias star in a call' => ['SELECT hstore(u.*) AS r FROM {user} u'],
+            'alias star among arguments' => ['SELECT concat_ws(1, u.*, 2) AS r FROM {user} u'],
+            'alias star in a cast' => ['SELECT (u.*)::text AS r FROM {user} u'],
+        ];
+    }
+
+    /**
+     * JEDOMI404-SEC-002: a query that reads whole rows of a table is rejected for every user, site administrators
+     * included, so columns refused by name never leave inside a row value.
+     *
+     * @dataProvider whole_row_provider
+     * @param string $sql Query.
+     */
+    public function test_whole_row_reads_are_rejected_for_every_user(string $sql): void {
+        global $DB;
+        [$teacher] = $this->teacher();
+        $sql = str_replace('PREFIX', $DB->get_prefix(), $sql);
+
+        foreach ([(int) get_admin()->id, $teacher, 0] as $userid) {
+            $this->assertSame('sql_whole_row_rejected', sql_guard::rejection_reason($sql, $userid), "User {$userid}");
+        }
+    }
+
+    /**
+     * JEDOMI404-SEC-002: column lists, aliases used as qualifiers, the star of the select list, derived tables, column
+     * aliases and functions in the FROM clause still pass for an administrator.
+     */
+    public function test_queries_without_whole_rows_pass(): void {
+        $this->resetAfterTest();
+        $admin = (int) get_admin()->id;
+
+        $queries = [
+            'SELECT u.id, u.firstname FROM {user} u WHERE u.deleted = 0 ORDER BY u.id',
+            'SELECT u.* FROM {user} u',
+            'SELECT * FROM {user}',
+            'SELECT c.*, e.id AS enrolid FROM {course} c JOIN {enrol} e ON e.courseid = c.id',
+            'SELECT t.id FROM (SELECT u.id FROM {user} u) t',
+            'SELECT t.* FROM (SELECT u.* FROM {user} u) AS t',
+            'SELECT count(*) AS n, max(c.id) AS m FROM {course} c',
+            'SELECT c.id AS course FROM {course} c ORDER BY course',
+            'SELECT course, count(1) AS n FROM {course_modules} cm GROUP BY course',
+            'SELECT id FROM {course} WHERE id IN (SELECT courseid FROM {enrol})',
+            "SELECT json_build_object('id', u.id) AS r FROM {user} u",
+        ];
+        foreach ($queries as $sql) {
+            $this->assertNull(sql_guard::rejection_reason($sql, $admin), $sql);
+        }
+    }
+
+    /**
      * JEDOMI404-SEC-001: read queries of an administrator with columns, functions and texts named like the write
      * statements still pass.
      */

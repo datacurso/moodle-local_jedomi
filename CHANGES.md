@@ -132,6 +132,9 @@ limits, (4) the `course_catalogue` tool and (5) the `faq_search` tool. See `docs
   user including site administrators, any query that changes data or the database structure (`INSERT`, `UPDATE`,
   `DELETE`, `CREATE`, `DROP`, `SELECT INTO` and similar, also inside a CTE) and the PostgreSQL functions with side
   effects (`pg_terminate_backend`, `setval`, `set_config`, `lo_*` and similar)
+- The query guard refuses, for every user including site administrators, a query that reads whole rows of a table,
+  which carried the columns it refuses by name such as the password hash: `row_to_json` and the other JSON and XML
+  exports of rows, tables or queries, a table alias used alone as a value and `ROW(u.*)`
 
 ### Upgrade notes
 

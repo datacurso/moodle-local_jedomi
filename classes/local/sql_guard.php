@@ -215,6 +215,29 @@ class sql_guard {
         'revoke', 'copy', 'call', 'vacuum', 'reindex', 'cluster', 'refresh', 'into'];
 
     /**
+     * @var string[] Patterns of the functions rejected for every user when called (JEDOMI404-SEC-002): they turn whole
+     *      rows, tables or queries into one JSON or XML value, so the columns refused by name (such as the password hash)
+     *      would leave inside it, and the XML functions read tables named inside string literals the guard cannot see.
+     */
+    private const ROW_EXPORT_FUNCTIONS = ['row_to_json', 'to_json', 'to_jsonb', 'json_agg', 'jsonb_agg', 'json_object_agg',
+        'jsonb_object_agg', 'array_to_json', 'query_to_xml\w*', 'table_to_xml\w*', 'cursor_to_xml\w*', 'schema_to_xml\w*',
+        'database_to_xml\w*'];
+
+    /** @var string[] Words that end a FROM clause or a table: never the alias of a table. */
+    private const NOT_ALIASES = ['where', 'join', 'left', 'right', 'inner', 'outer', 'full', 'cross', 'natural', 'on',
+        'using', 'group', 'order', 'having', 'limit', 'offset', 'union', 'intersect', 'except', 'window', 'lateral',
+        'tablesample', 'for', 'fetch', 'and', 'as', 'select', 'from'];
+
+    /**
+     * @var array<string, string> Words that start a clause, and the clause they start: the tables of a FROM clause
+     *      (and of a join) are read as tables, the other clauses as values.
+     */
+    private const CLAUSE_WORDS = ['select' => 'select', 'from' => 'from', 'join' => 'from', 'where' => 'other',
+        'on' => 'other', 'using' => 'other', 'group' => 'other', 'having' => 'other', 'order' => 'other',
+        'limit' => 'other', 'offset' => 'other', 'union' => 'other', 'intersect' => 'other', 'except' => 'other',
+        'window' => 'other'];
+
+    /**
      * @var string[] Functions rejected for every user when called (followed by "("), because they reveal the database
      *      server: its version, account, database, schema, connection, settings or address. Without "(" these names are
      *      ordinary columns (such as version) and are accepted.
@@ -290,6 +313,9 @@ class sql_guard {
             if (self::is_sensitive_column($identifier)) {
                 return 'sql_sensitive_rejected';
             }
+        }
+        if (self::reads_whole_rows($code)) {
+            return 'sql_whole_row_rejected';
         }
         if ($userid > 0 && !is_siteadmin($userid)) {
             return self::course_rejection($sql, $userid, $params);
@@ -1206,6 +1232,121 @@ class sql_guard {
             $tables = array_merge($tables, $matches[1]);
         }
         return array_unique($tables);
+    }
+
+    /**
+     * Tell whether a query reads whole rows of a table (JEDOMI404-SEC-002), which would carry the columns refused by name.
+     *
+     * Rejected: a call of ROW_EXPORT_FUNCTIONS; a table, or the alias of a table or of a derived table, used as a value
+     * (not followed or preceded by a dot), as PostgreSQL then returns the whole row; and alias.* inside parentheses that
+     * do not start a subquery (a call or a row constructor) or followed by a cast. The star of a select list and
+     * alias.column stay allowed: the runner drops the sensitive columns of the result by their name.
+     *
+     * @param string $code Lowercase query without literals and comments.
+     * @return bool
+     */
+    private static function reads_whole_rows(string $code): bool {
+        $code = str_replace(self::BACKQUOTE, '', $code);
+        if (preg_match('/\b(?:' . implode('|', self::ROW_EXPORT_FUNCTIONS) . ')\s*\(/', $code) !== 0) {
+            return true;
+        }
+        preg_match_all('/\{\s*[a-z0-9_]+\s*\}|[a-z_][a-z0-9_$]*|[0-9]+|::|\S/', $code, $matches);
+        $tokens = array_map(static fn(string $token): string => preg_replace('/\s+/', '', $token), $matches[0]);
+        [$sources, $declarations] = self::row_sources($tokens);
+        foreach ($tokens as $index => $token) {
+            $previous = $tokens[$index - 1] ?? '';
+            $next = $tokens[$index + 1] ?? '';
+            $qualified = $previous === '.' || $next === '.' || $previous === 'as';
+            if (isset($sources[$token]) && !isset($declarations[$index]) && !$qualified) {
+                return true;
+            }
+        }
+        return self::has_row_star($tokens);
+    }
+
+    /**
+     * Tables and aliases of the FROM clauses of a query, and the positions where they are declared.
+     *
+     * @param string[] $tokens Tokens of the query.
+     * @return array{0: array<string, bool>, 1: array<int, bool>} Names of the row sources and positions of their
+     *      declarations.
+     */
+    private static function row_sources(array $tokens): array {
+        $sources = [];
+        $declarations = [];
+        $clauses = ['other'];
+        $opened = [];
+        foreach ($tokens as $index => $token) {
+            $depth = count($clauses) - 1;
+            $previous = $tokens[$index - 1] ?? '';
+            if ($token === '(') {
+                $clauses[] = $clauses[$depth];
+                $opened[] = ($tokens[$index + 1] ?? '') === 'select';
+                continue;
+            }
+            if ($token === ')') {
+                $subquery = (bool) array_pop($opened);
+                if (count($clauses) > 1) {
+                    array_pop($clauses);
+                }
+                if ($subquery && $clauses[count($clauses) - 1] === 'from') {
+                    self::add_alias($tokens, $index, $sources, $declarations);
+                }
+                continue;
+            }
+            if (isset(self::CLAUSE_WORDS[$token])) {
+                $clauses[$depth] = self::CLAUSE_WORDS[$token];
+                continue;
+            }
+            $istable = preg_match('/^(?:\{[a-z0-9_]+\}|[a-z_][a-z0-9_$]*)$/', $token) === 1
+                && !in_array($token, self::NOT_ALIASES, true) && !in_array($tokens[$index + 1] ?? '', ['(', '.'], true);
+            if ($istable && $clauses[$depth] === 'from' && in_array($previous, ['from', 'join', ',', '(', 'only'], true)) {
+                $sources[$token] = true;
+                $declarations[$index] = true;
+                self::add_alias($tokens, $index, $sources, $declarations);
+            }
+        }
+        return [$sources, $declarations];
+    }
+
+    /**
+     * Record the alias written after a table or a derived table, if any.
+     *
+     * @param string[] $tokens Tokens of the query.
+     * @param int $index Position of the table, or of the parenthesis closing the derived table.
+     * @param bool[] $sources Names of the row sources, as keys.
+     * @param bool[] $declarations Positions of the declarations, as keys.
+     */
+    private static function add_alias(array $tokens, int $index, array &$sources, array &$declarations): void {
+        $position = ($tokens[$index + 1] ?? '') === 'as' ? $index + 2 : $index + 1;
+        $alias = $tokens[$position] ?? '';
+        if (preg_match('/^[a-z_][a-z0-9_$]*$/', $alias) === 1 && !in_array($alias, self::NOT_ALIASES, true)) {
+            $sources[$alias] = true;
+            $declarations[$position] = true;
+        }
+    }
+
+    /**
+     * Tell whether alias.* is written inside parentheses that do not start a subquery, or followed by a cast.
+     *
+     * @param string[] $tokens Tokens of the query.
+     * @return bool
+     */
+    private static function has_row_star(array $tokens): bool {
+        $subqueries = [];
+        foreach ($tokens as $index => $token) {
+            if ($token === '(') {
+                $subqueries[] = ($tokens[$index + 1] ?? '') === 'select';
+            } else if ($token === ')') {
+                array_pop($subqueries);
+            } else if ($token === '*' && ($tokens[$index - 1] ?? '') === '.') {
+                $inside = $subqueries !== [] && !end($subqueries);
+                if ($inside || ($tokens[$index + 1] ?? '') === '::') {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

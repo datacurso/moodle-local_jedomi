@@ -960,6 +960,7 @@ $string['sql_separate_groups_rejected'] = 'The query reads students, grades or s
 $string['sql_table_not_allowed'] = 'The query reads a table that is not available for the courses you manage (such as messages, notifications, user preferences or the whole user list), so it was not run. Read course tables limited to your courses, and read user names only by joining {user} to the enrolments, roles or grades of one of your courses (for example JOIN {user_enrolments} ue ON ue.userid = u.id JOIN {enrol} e ON e.id = ue.enrolid WHERE e.courseid = 12).';
 $string['sql_too_long_rejected'] = 'The query is longer than 8000 characters, so it was not run. Write a shorter query.';
 $string['sql_user_column_rejected'] = 'The query reads user columns other than the id and the names (such as the e-mail, phone, address or last IP), or every column with *, so it was not run. List only u.id, u.firstname, u.lastname, u.middlename, u.alternatename, u.firstnamephonetic or u.lastnamephonetic.';
+$string['sql_whole_row_rejected'] = 'The query reads whole rows of a table (such as row_to_json(u), a table alias used alone as a value, ROW(u.*) or an XML or JSON export of a table or query), so it was not run. List the columns you need, such as u.id or u.firstname.';
 $string['sql_write_rejected'] = 'The query changes data or the database structure (such as INSERT, UPDATE, DELETE, CREATE, DROP or SELECT INTO), so it was not run. Only read queries are allowed.';
 $string['still_working'] = 'Jedomi is still working on your answer…';
 $string['stop_answer'] = 'Stop the answer';
