@@ -1032,13 +1032,14 @@ final class webhook_conversation_test extends \advanced_testcase {
                 int $userid,
                 array $tools = [],
                 ?int $timeout = null,
-                ?float $temperature = null
+                ?float $temperature = null,
+                bool $followup = false
             ): array {
                 if ($this->during !== null) {
                     ($this->during)();
                     $this->during = null;
                 }
-                return parent::complete($messages, $userid, $tools, $timeout, $temperature);
+                return parent::complete($messages, $userid, $tools, $timeout, $temperature, $followup);
             }
         };
         $studentrole = (string) $DB->get_field('role', 'id', ['shortname' => 'student']);

@@ -221,4 +221,63 @@ final class client_test extends \advanced_testcase {
         }
         $this->assertSame([], $curl->calls);
     }
+
+    /**
+     * The tool rounds of a question follow its first call: they name it in X-Follow-Up-Of with the provider, and the
+     * first call and a new question follow nothing.
+     */
+    public function test_tool_rounds_follow_the_first_call_of_the_question(): void {
+        $this->resetAfterTest();
+        $GLOBALS['CFG']->forced_plugin_settings['aiprovider_datacurso']['licensekey'] = 'test-license';
+        $user = $this->getDataGenerator()->create_user();
+        $curl = new fake_curl();
+        for ($i = 0; $i < 4; $i++) {
+            $curl->enqueue($this->answer(['role' => 'assistant', 'content' => 'ok']));
+        }
+        $client = $this->make_client($curl);
+        if (!method_exists(\aiprovider_datacurso\httpclient\ai_services_api::class, 'mark_follow_up_of')) {
+            $this->markTestSkipped('The installed provider cannot mark follow-up rounds.');
+        }
+        $messages = [['role' => 'user', 'content' => 'Hi']];
+
+        $client->complete($messages, (int) $user->id, [], 30);
+        $client->complete($messages, (int) $user->id, [], 30, null, true);
+        $client->complete($messages, (int) $user->id, [], 30, null, true);
+        $client->complete($messages, (int) $user->id, [], 30);
+
+        $header = static function (array $call, string $name): ?string {
+            foreach ($call['options']['CURLOPT_HTTPHEADER'] as $line) {
+                if (str_starts_with($line, $name . ': ')) {
+                    return substr($line, strlen($name) + 2);
+                }
+            }
+            return null;
+        };
+        $calls = $curl->calls;
+        $firstid = $header($calls[0], 'X-Request-Id');
+        $this->assertNotNull($firstid);
+        $this->assertNull($header($calls[0], 'X-Follow-Up-Of'));
+        $this->assertSame($firstid, $header($calls[1], 'X-Follow-Up-Of'));
+        $this->assertSame($firstid, $header($calls[2], 'X-Follow-Up-Of'));
+        $this->assertNotSame($firstid, $header($calls[1], 'X-Request-Id'));
+        $this->assertNull($header($calls[3], 'X-Follow-Up-Of'), 'A new question follows nothing.');
+    }
+
+    /**
+     * The chat handler asks for the client on every round of a question ({@see client::instance()}), so the client has to
+     * be the same object each time: it is the one that remembers the first call the later rounds follow. A new client per
+     * call forgets it, no round names X-Follow-Up-Of and the services count every round as a new question.
+     */
+    public function test_instance_is_shared_so_the_rounds_of_a_question_follow_its_first_call(): void {
+        $this->assertSame(client::instance(), client::instance());
+    }
+
+    /**
+     * Replacing the client for a test, and restoring it, also drops the shared one: no question state leaks between tests.
+     */
+    public function test_restoring_the_instance_drops_the_shared_client(): void {
+        $first = client::instance();
+        client::set_instance_for_testing(null);
+        $this->assertNotSame($first, client::instance());
+    }
 }

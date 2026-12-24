@@ -139,6 +139,21 @@ final class e2e_check_test extends \advanced_testcase {
     }
 
     /**
+     * The tool round of the check is a follow-up of the question, so the request limit counts the question once.
+     */
+    public function test_tool_round_is_marked_as_follow_up_of_the_question(): void {
+        $fake = new fake_ai_client();
+        $fake->enqueue_tool_calls(self::search_tables_call());
+        $fake->enqueue_text('The users are stored in the user table.');
+
+        $this->make_check($fake)->run((int) get_admin()->id);
+
+        $this->assertCount(2, $fake->calls);
+        $this->assertFalse($fake->calls[0]['followup']);
+        $this->assertTrue($fake->calls[1]['followup']);
+    }
+
+    /**
      * MDL-INT-003: the diagnostic reports the provider disabled without calling the service.
      * MDL-UNIT-084: with the provider disabled the first step fails without calling the service.
      * I7: with the provider disabled the first step fails with its code and layer, and nothing is sent.
@@ -167,6 +182,9 @@ final class e2e_check_test extends \advanced_testcase {
             'no credit' => ['notenoughtokens', null, 'no_credit', 'notenoughtokens', e2e_check::LAYER_BILLING],
             'window limit' => [
                 'error_ratelimit_exceeded', '', 'rate_limited', 'error_ratelimit_exceeded', e2e_check::LAYER_BILLING,
+            ],
+            'request in progress' => [
+                'error_request_in_progress', null, 'rate_limited', 'error_request_in_progress', e2e_check::LAYER_BILLING,
             ],
             'license not allowed' => ['license_not_allowed', null, 'license', 'license_not_allowed', e2e_check::LAYER_BILLING],
             'missing license' => ['invalidlicensekey', null, 'license', 'invalidlicensekey', e2e_check::LAYER_PROVIDER],

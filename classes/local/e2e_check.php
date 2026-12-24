@@ -169,7 +169,7 @@ class e2e_check {
         $messages[] = ['role' => 'assistant', 'content' => $answer['content'], 'tool_calls' => [$toolcall]];
         $messages[] = ['role' => 'tool', 'tool_call_id' => $toolcall['id'], 'content' => $toolresult];
 
-        $final = $this->complete(self::STEP_FINAL, $messages, $userid, $tools);
+        $final = $this->complete(self::STEP_FINAL, $messages, $userid, $tools, true);
         if ($final === null) {
             return false;
         }
@@ -192,11 +192,12 @@ class e2e_check {
      * @param array $messages Conversation.
      * @param int $userid User the call is made for.
      * @param array $tools Tool definitions.
+     * @param bool $followup True for the round after the tool result, which the request limit does not count again.
      * @return array|null The answer, or null when the call failed.
      */
-    private function complete(string $step, array $messages, int $userid, array $tools): ?array {
+    private function complete(string $step, array $messages, int $userid, array $tools, bool $followup = false): ?array {
         try {
-            return $this->client->complete($messages, $userid, $tools);
+            return $this->client->complete($messages, $userid, $tools, null, null, $followup);
         } catch (\Throwable $e) {
             $error = error_message::from_exception($e, 'en');
             $source = $e instanceof \moodle_exception ? $e->module . '/' . $e->errorcode : get_class($e);
@@ -225,6 +226,7 @@ class e2e_check {
         switch ($e->errorcode) {
             case 'notenoughtokens':
             case 'error_ratelimit_exceeded':
+            case 'error_request_in_progress':
             case 'license_not_allowed':
             case 'forbidden':
                 return self::LAYER_BILLING;

@@ -36,7 +36,7 @@ class fake_ai_client extends client {
     /** @var array<int, array|\Throwable> Queued answers (normalised message arrays) or exceptions. */
     public array $queue = [];
 
-    /** @var array<int, array{messages: array, userid: int, tools: array, timeout: ?int, temperature: ?float}> */
+    /** @var array<int, array{messages: array, userid: int, tools: array, timeout: ?int, temperature: ?float, followup: bool}> */
     public array $calls = [];
 
     /** @var \Closure|null Run on every call before the answer is handed out, as a slow AI service would wait. */
@@ -85,7 +85,8 @@ class fake_ai_client extends client {
         int $userid,
         array $tools = [],
         ?int $timeout = null,
-        ?float $temperature = null
+        ?float $temperature = null,
+        bool $followup = false
     ): array {
         $this->calls[] = [
             'messages' => $messages,
@@ -93,6 +94,7 @@ class fake_ai_client extends client {
             'tools' => $tools,
             'timeout' => $timeout,
             'temperature' => $temperature,
+            'followup' => $followup,
         ];
         if ($this->oncall !== null) {
             ($this->oncall)(count($this->calls));

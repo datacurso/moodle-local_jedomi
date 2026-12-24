@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+
+## 1.0.2 (2026-12-18)
+
+Request limit v2, privacy fixes and clearer messages when the AI usage limit is reached. The AI provider now words the refusals in plain language and tells the moment to try again as "today at 9:03 PM", "tomorrow at 8:00 AM" or "on Monday 21 December at 8:00 AM", in the time zone and language of the user, without the year.
+
+The usage limit message uses the provider helper for the moment to try again, in the language of the user or of the Telegram chat (requires the provider 2026121800). It no longer says "after 18 December" without the article.
+
+- Changed: the refusals of the request limit that the provider words for the user and Jedomi did not list (license over its site limit, request counter unavailable, signature not accepted) show the provider's message, in the language of the user, instead of the generic error; they are reported as `license` and `unavailable` and never as a usage limit (`error_message_test`)
+- Changed: a question refused because the user already has one running (`error_request_in_progress` of the provider) shows the
+  provider's message, in the language of the user, instead of the generic error, and the end to end check reports it as a
+  usage limit failure
+- Changed: the request limit is counted by the Datacurso services, not by the provider in Moodle: the test of that counter is
+  removed. The rounds of a question after the first one are marked as follow-ups of the first call
+  (`X-Follow-Up-Of`) through the provider, so the services count one question
+- Changed: the request limit of the Datacurso AI provider counts one question, not each round: the first call of a question is
+  counted and the following rounds (after a tool result) are marked as follow-ups in the web chat, Telegram, the agent
+  preview and the scheduled agents. The provider enables the limit by default (100 questions per user per day for
+  Jedomi, documented in the README)
+- Changed: a question refused by the limit shows the time to try again in the web chat and Telegram. A scheduled agent refused by
+  it waits for that time instead of counting a failure, so the limit never disables an agent
 - Changed: the visible name of the plugin is only "Jedomi AI" in English and Spanish ("Jedomi AI Sidebar" and "Panel lateral de IA Jedomi" before)
 - Fixed: the legend of the "Agents by role" chart showed "undefined: undefined" instead of each role with its number of agents
 - Changed: the README explains where Jedomi works (whole site, only some courses, inside a course and its activities) and shows annotated screenshots of the chat panel, the options menu, the settings menu, the course availability section and the agent panel

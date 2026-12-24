@@ -799,6 +799,32 @@ class agent_manager {
     // ... ── CRUD: Mark run ───────────────────────────────────────────────────────
 
     /**
+     * Postpone an agent run that the request limit of the AI provider refused.
+     *
+     * The run is not a failure: the failure count is not increased, so the agent is never disabled by the limit. The
+     * next run waits for the window of the limit to reopen (at least FAIL_BACKOFF_BASE seconds) and the message with the
+     * time to try again is kept as the last error, where the creator reads it.
+     *
+     * @param int $id Agent id.
+     * @param int $resetat Moment (unix time) the limit allows a new question; 0 when unknown.
+     * @param string $detail Message of the refusal.
+     */
+    public static function postpone_run(int $id, int $resetat, string $detail): void {
+        global $DB;
+
+        if (!self::get_agent($id)) {
+            return;
+        }
+        $now = time();
+        $update = new \stdClass();
+        $update->id = $id;
+        $update->timemodified = $now;
+        $update->nextrun = max($now + self::FAIL_BACKOFF_BASE, $resetat);
+        $update->lasterror = \core_text::substr($detail, 0, 1000);
+        $DB->update_record('local_jedomi_agents', $update);
+    }
+
+    /**
      * Record an execution result for an agent.
      *
      * On success: updates lastrun, keeps the answer as the last result, calculates nextrun and resets failcount.

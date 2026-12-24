@@ -119,7 +119,7 @@ class preview_runner {
 
         for ($round = 1; $round <= $maxrounds; $round++) {
             try {
-                $answer = client::instance()->complete($messages, $userid, $tools, self::AI_TIMEOUT);
+                $answer = client::instance()->complete($messages, $userid, $tools, self::AI_TIMEOUT, null, $round > 1);
             } catch (\Throwable $e) {
                 $error = error_message::from_exception($e);
                 return ['ok' => false, 'error' => $error['message'], 'error_code' => $error['code']];

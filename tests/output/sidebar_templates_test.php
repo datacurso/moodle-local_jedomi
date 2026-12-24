@@ -180,7 +180,7 @@ final class sidebar_templates_test extends \advanced_testcase {
         $this->assertSame(1, preg_match($pattern, $html, $more));
         $this->assertStringContainsString('type="button"', $more[0]);
         $this->assertStringContainsString('aria-expanded="false"', $more[0]);
-        $this->assertStringContainsString('aria-controls="jedomi-quick-actions"', $more[0]);
+        $this->assertStringNotContainsString('aria-controls', $more[0], 'The partial has no target of its own to point at');
         $this->assertMatchesRegularExpression('~\bhidden\b~', $more[0]);
     }
 

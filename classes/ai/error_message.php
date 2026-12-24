@@ -55,6 +55,37 @@ class error_message {
     public const CODE_GENERIC = 'generic';
 
     /**
+     * Refusals of the request limit whose message the provider writes for the user, by error code.
+     *
+     * Each entry is the stable code the refusal is reported under; the message is the string of the provider with the
+     * same name as the error code, so it is shown in the language of the user as it comes.
+     */
+    private const PROVIDER_MESSAGE_REFUSALS = [
+        'error_request_in_progress' => self::CODE_RATE_LIMITED,
+        'request_site_limit_reached' => self::CODE_LICENSE,
+        'request_limit_unavailable' => self::CODE_UNAVAILABLE,
+        'request_signature_invalid' => self::CODE_UNAVAILABLE,
+    ];
+
+    /**
+     * Moment a refused question may be asked again, when the failure is a refusal of the request limit.
+     *
+     * @param \Throwable $e Failure raised by the AI client.
+     * @return int Unix time; 0 when the failure is not a refusal of the request limit or carries no time.
+     */
+    public static function retry_time(\Throwable $e): int {
+        if (
+            $e instanceof \moodle_exception
+            && $e->module === 'aiprovider_datacurso'
+            && $e->errorcode === 'error_ratelimit_exceeded'
+            && isset($e->resetat)
+        ) {
+            return max(0, (int) $e->resetat);
+        }
+        return 0;
+    }
+
+    /**
      * Code and message for a failure.
      *
      * @param \Throwable $e Failure raised by the AI client.
@@ -62,8 +93,9 @@ class error_message {
      * @return array{code: string, message: string}
      */
     public static function from_exception(\Throwable $e, ?string $lang = null): array {
-        [$code, $key, $a, $component] = self::classify($e);
-        $message = get_string_manager()->get_string($key, $component, $a, $lang ?? current_language());
+        $lang = $lang ?? current_language();
+        [$code, $key, $a, $component] = self::classify($e, $lang);
+        $message = get_string_manager()->get_string($key, $component, $a, $lang);
         return ['code' => $code, 'message' => $message];
     }
 
@@ -71,23 +103,50 @@ class error_message {
      * Map a failure to its code, language string key, string parameter and string component.
      *
      * @param \Throwable $e Failure raised by the AI client.
+     * @param string $lang Language of the message, which words the moment to try again.
      * @return array{0: string, 1: string, 2: mixed, 3: string}
      */
-    private static function classify(\Throwable $e): array {
+    private static function classify(\Throwable $e, string $lang): array {
         if ($e instanceof \moodle_exception && $e->module === 'aiprovider_datacurso' && $e->errorcode === 'providerdisabled') {
             // The provider's own message says where an administrator enables it.
             return [self::CODE_PROVIDER_DISABLED, 'providerdisabled', null, 'aiprovider_datacurso'];
         }
-        return array_merge(self::classify_jedomi($e), ['local_jedomi']);
+        $refusal = self::provider_message_refusal($e);
+        if ($refusal !== null) {
+            // The provider's own message says what happened: wait for the running request, contact support, or try again.
+            return [$refusal[0], $refusal[1], null, 'aiprovider_datacurso'];
+        }
+        return array_merge(self::classify_jedomi($e, $lang), ['local_jedomi']);
+    }
+
+    /**
+     * The stable code and provider string of a refusal whose message the provider writes for the user.
+     *
+     * @param \Throwable $e Failure raised by the AI client.
+     * @return array{0: string, 1: string}|null Code and string key, null for any other failure.
+     */
+    private static function provider_message_refusal(\Throwable $e): ?array {
+        if (!$e instanceof \moodle_exception || $e->module !== 'aiprovider_datacurso') {
+            return null;
+        }
+        $errorcode = $e->errorcode;
+        if ($e instanceof \aiprovider_datacurso\local\request_limit_unavailable) {
+            // The provider raises this refusal under the code of the generic HTTP error of a 503.
+            $errorcode = 'request_limit_unavailable';
+        }
+        return isset(self::PROVIDER_MESSAGE_REFUSALS[$errorcode])
+            ? [self::PROVIDER_MESSAGE_REFUSALS[$errorcode], $errorcode]
+            : null;
     }
 
     /**
      * Map a failure shown with a Jedomi string to its code, language string key and string parameter.
      *
      * @param \Throwable $e Failure raised by the AI client.
+     * @param string $lang Language of the message.
      * @return array{0: string, 1: string, 2: mixed}
      */
-    private static function classify_jedomi(\Throwable $e): array {
+    private static function classify_jedomi(\Throwable $e, string $lang): array {
         if ($e instanceof \moodle_exception && $e->module === 'local_jedomi') {
             return self::classify_custom_service($e);
         }
@@ -99,7 +158,7 @@ class error_message {
             case 'notenoughtokens':
                 return [self::CODE_NO_CREDIT, 'ai_error_nocredit', null];
             case 'error_ratelimit_exceeded':
-                $retryat = is_scalar($e->a) ? trim((string) $e->a) : '';
+                $retryat = self::retry_text($e, $lang);
                 return $retryat !== ''
                     ? [self::CODE_RATE_LIMITED, 'ai_error_ratelimit', $retryat]
                     : [self::CODE_RATE_LIMITED, 'ai_error_ratelimit_noretry', null];
@@ -123,6 +182,21 @@ class error_message {
             default:
                 return [self::CODE_GENERIC, 'ai_error_generic', null];
         }
+    }
+
+    /**
+     * The moment a refused question may be asked again, worded for the user by the provider helper.
+     *
+     * @param \moodle_exception $e Request limit refusal of the provider.
+     * @param string $lang Language of the message.
+     * @return string Empty when the refusal carries no moment.
+     */
+    private static function retry_text(\moodle_exception $e, string $lang): string {
+        $resetat = self::retry_time($e);
+        if ($resetat > 0) {
+            return \aiprovider_datacurso\local\reset_time::format($resetat, $lang);
+        }
+        return is_scalar($e->a) ? trim((string) $e->a) : '';
     }
 
     /**

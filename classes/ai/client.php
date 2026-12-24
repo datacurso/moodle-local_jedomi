@@ -29,6 +29,9 @@ require_once(__DIR__ . '/../../lib.php');
  * POST {url}/v1/chat/completions directly ({@see custom_api}), without the user id and outside the Datacurso credits,
  * consumption history and rate limit.
  * The messages are anonymised by the callers in the same way for both services.
+ * The request limit of the services counts one question: the first round is counted and the following rounds of the
+ * same question are marked as follow-ups ({@see self::complete()}). A refusal is a \moodle_exception of the provider
+ * with the time to try again, which {@see error_message} turns into the message of the user.
  * Calls are not streamed: the client reads the whole answer.
  *
  * @package    local_jedomi
@@ -51,8 +54,14 @@ class client {
     /** @var client|null Replacement used by tests. */
     private static ?client $testinstance = null;
 
+    /** @var client|null Client shared by the callers of a request, so a question keeps its first call between rounds. */
+    private static ?client $shared = null;
+
     /** @var \Closure Builds the provider client for a given timeout: fn(int $timeout): provider_api. */
     private \Closure $apifactory;
+
+    /** @var array|null First request of the question in progress, for its tool rounds to follow (see complete()). */
+    private ?array $firstrequest = null;
 
     /** @var \Closure Builds the custom service client: fn(): custom_api. */
     private \Closure $customfactory;
@@ -69,12 +78,15 @@ class client {
     }
 
     /**
-     * Client to use: the test replacement when one is set, otherwise a default client.
+     * Client to use: the test replacement when one is set, otherwise the default client of this request.
+     *
+     * It is one object per request on purpose: the client remembers the first call of the question in progress, and the
+     * later rounds name it in X-Follow-Up-Of so the services count the question once. A new client per call forgot it.
      *
      * @return client
      */
     public static function instance(): client {
-        return self::$testinstance ?? new client();
+        return self::$testinstance ?? (self::$shared ??= new client());
     }
 
     /**
@@ -87,6 +99,7 @@ class client {
             throw new \coding_exception('client::set_instance_for_testing() is only for PHPUnit tests');
         }
         self::$testinstance = $client;
+        self::$shared = null;
     }
 
     /**
@@ -98,6 +111,9 @@ class client {
      * @param int|null $timeout Total request timeout in seconds; null for the AI request timeout of the settings
      *        ({@see self::configured_timeout()}), as the web chat and the CLI do.
      * @param float|null $temperature Sampling temperature; null for the model default.
+     * @param bool $followup True when this call is a further round of a question whose first round was already sent
+     *        (after a tool result, or the retry of an empty answer). It must come from the loop of the caller, never
+     *        from the browser. The services count one question: the first round counts and each later round names it in X-Follow-Up-Of.
      * @return array{content: string, tool_calls: array, finish_reason: string, reasoning: string}
      * @throws \moodle_exception Provider errors (component aiprovider_datacurso), custom service errors (custom_error_*,
      *         ai_error_tools_unsupported), or an answer without choices.
@@ -107,7 +123,8 @@ class client {
         int $userid,
         array $tools = [],
         ?int $timeout = null,
-        ?float $temperature = null
+        ?float $temperature = null,
+        bool $followup = false
     ): array {
         $service = ai_service::get_active();
         $model = model_settings::get_model();
@@ -141,7 +158,17 @@ class client {
                 $response = ($this->customfactory)()->chat($payload, $timeout);
             } else {
                 $api = ($this->apifactory)($timeout);
-                $response = $api->request('POST', self::PATH, $payload);
+                if ($followup && method_exists($api, 'mark_follow_up_of')) {
+                    // The services count the first round of a question; the next ones say which request they follow.
+                    $api->mark_follow_up_of($this->firstrequest);
+                }
+                try {
+                    $response = $api->request('POST', self::PATH, $payload);
+                } finally {
+                    if (!$followup) {
+                        $this->firstrequest = method_exists($api, 'get_last_request') ? $api->get_last_request() : null;
+                    }
+                }
             }
         } catch (\moodle_exception $e) {
             \local_jedomi_log('AI_ERROR', [
